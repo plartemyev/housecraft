@@ -1,0 +1,119 @@
+' Housecraft — inventory: catalog, space, lots, units, stock levels
+@startuml
+title Inventory: catalog, space, lots, units, stock levels
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "category" as category {
+  * id : TEXT <<PK>>
+  --
+  parent_id : TEXT <<FK>>
+  spec_schema : JSON
+  position : INTEGER
+}
+entity "measure_unit" as measure_unit {
+  * code : TEXT <<PK>>
+  --
+  dimension : TEXT
+  factor : INTEGER
+}
+entity "kind" as kind {
+  * id : TEXT <<PK>>
+  --
+  category_id : TEXT <<FK>>
+  base_unit : TEXT <<FK>>
+  tracking : TEXT
+  specs : JSON
+  pack_size : INTEGER
+  pack_unit : TEXT
+  shelf_life_unopened_days : INTEGER
+  shelf_life_opened_days : INTEGER
+  storage_class : TEXT
+  reorder : JSON
+}
+entity "kind_alias" as kind_alias {
+  * id : TEXT <<PK>>
+  --
+  kind_id : TEXT <<FK>>
+  scheme : TEXT
+  value : TEXT
+}
+entity "kind_tag" as kind_tag {
+  * kind_id : TEXT <<PK>>
+  * tagset : TEXT <<PK>>
+  * tag : TEXT <<PK>>
+}
+entity "kind_part" as kind_part {
+  * kind_id : TEXT <<PK>>
+  * part_kind_id : TEXT <<PK>>
+  --
+  role : TEXT
+}
+entity "location" as location {
+  * id : TEXT <<PK>>
+  --
+  parent_id : TEXT <<FK>>
+  code : TEXT
+  type : TEXT
+  environment : TEXT
+  position : INTEGER
+}
+entity "lot" as lot {
+  * id : TEXT <<PK>>
+  --
+  kind_id : TEXT <<FK>>
+  qty_initial : INTEGER
+  produced_on : DATE
+  expires_on : DATE
+  opened_on : DATE
+  batch_code : TEXT
+  unit_cost_minor : INTEGER
+  currency : TEXT
+}
+entity "unit" as unit {
+  * id : TEXT <<PK>>
+  --
+  kind_id : TEXT <<FK>>
+  serial : TEXT
+  status : TEXT
+  acquired_on : DATE
+  price_minor : INTEGER
+  currency : TEXT
+  warranty_until : DATE
+  home_location_id : TEXT <<FK>>
+  current_location_id : TEXT <<FK>>
+  holder_person_id : TEXT <<FK>>
+  parent_unit_id : TEXT <<FK>>
+  expected_life_months : INTEGER
+}
+entity "stock_level" as stock_level {
+  * kind_id : TEXT <<PK>>
+  * lot_id : TEXT <<PK>>
+  * location_id : TEXT <<PK>>
+  --
+  qty : INTEGER
+  last_count_hlc : TEXT
+}
+
+category |o--o{ category : "parent of"
+category |o--o{ kind : "classifies"
+measure_unit ||--o{ kind : "base unit"
+kind ||--o{ kind_alias
+kind ||--o{ kind_tag
+kind ||--o{ kind_part : "consumes or fits"
+location |o--o{ location : "contains"
+kind ||--o{ lot
+kind ||--o{ unit
+unit |o--o{ unit : "installed in"
+location |o--o{ unit : "home"
+location |o--o{ unit : "current"
+lot }o--|| stock_level
+kind ||--o{ stock_level
+location ||--o{ stock_level
+
+legend right
+  <b>stock_level</b> is one row per (kind, lot, location);
+  <b>lot_id</b> is an empty string for kinds tracked in bulk.
+endlegend
+@enduml

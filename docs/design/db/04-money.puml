@@ -1,0 +1,88 @@
+' Housecraft — money: accounts, double-entry transactions, rules, rates, assumptions
+@startuml
+title Money: accounts, double-entry transactions, rules, rates, assumptions, scenarios
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "account" as account {
+  * id : TEXT <<PK>>
+  --
+  parent_id : TEXT <<FK>>
+  type : TEXT
+  currency : TEXT
+  closed_on : DATE
+}
+entity "fx_rate" as fx_rate {
+  * on : DATE <<PK>>
+  * base_currency : TEXT <<PK>>
+  * quote_currency : TEXT <<PK>>
+  --
+  rate_micro : INTEGER
+  source : TEXT
+}
+entity "transaction" as transaction {
+  * id : TEXT <<PK>>
+  --
+  on : DATE
+  currency : TEXT
+  payee : TEXT
+  origin : TEXT
+  reversed_by : TEXT <<FK>>
+}
+entity "split" as split {
+  * id : TEXT <<PK>>
+  --
+  transaction_id : TEXT <<FK>>
+  account_id : TEXT <<FK>>
+  amount_minor : INTEGER
+  person_id : TEXT <<FK>>
+  kind_id : TEXT <<FK>>
+  location_id : TEXT <<FK>>
+}
+entity "recurring_rule" as recurring_rule {
+  * id : TEXT <<PK>>
+  --
+  template : JSON
+  frequency : TEXT
+  next_on : DATE
+  indexation_ppm : INTEGER
+  end_on : DATE
+}
+entity "assumption" as assumption {
+  * id : TEXT <<PK>>
+  --
+  key : TEXT
+  value_low_micro : INTEGER
+  value_high_micro : INTEGER
+  unit : TEXT
+  valid_from : DATE
+  valid_to : DATE
+  source : TEXT
+  confidence : TEXT
+}
+entity "scenario" as scenario {
+  * id : TEXT <<PK>>
+  --
+  overrides : JSON
+}
+entity "projection_cache" as projection_cache {
+  * key : TEXT <<PK>>
+  --
+  computed_at : TEXT
+  baseline_hlc : TEXT
+  payload : JSON
+}
+
+account |o--o{ account : "parent of"
+account ||--o{ split
+transaction ||--o{ split : "sum to zero"
+transaction |o--o| transaction : "reversal"
+recurring_rule |o--o{ transaction : "generated"
+
+legend right
+  Amounts are integer minor units in the transaction's own currency;
+  <b>fx_rate</b> converts on the day of the transaction.
+  <b>projection_cache</b> is local to each device and is never synced.
+endlegend
+@enduml

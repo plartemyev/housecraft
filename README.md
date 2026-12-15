@@ -1,0 +1,62 @@
+# housecraft
+
+A local-first household management system for a remote home: what we have, where it
+is, how long it lasts, and what it will cost.
+
+Housecraft is written for places where the network and the home server cannot be
+taken for granted, where shops are far away and unusual parts take weeks to arrive,
+so the household keeps deep stockpiles: food, spare parts, tools, components. Every
+device holds a full working copy and works on its own; a self-hosted hub merges the
+devices whenever they can reach it.
+
+## Modules
+
+| Module | Answers questions like |
+| --- | --- |
+| Inventory | How much flour is left, and where? Have we bought the pruning shears yet, and where are they? Which self-tapping screws do we have, and how many of each? |
+| Procurement | Wish list; orders paid now and delivered weeks later; a receipt from a photo or typed by hand |
+| Food and kitchen | Recipes with verified yields, menu plans, nutrient balance for the family, storage rules |
+| Budget | Income and expenses in several currencies, long-horizon projections, "what if I buy this?" before pressing confirm |
+| Energy and utilities | Power balance and tariffs, generator fuel, outages, water, heat |
+
+## What shapes the design
+
+- Offline first: a full working copy on every device; sync over HTTPS to the hub,
+  device to device over a WebRTC data channel, or through an encrypted file bundle.
+- One append-only event log; every report is a derived view.
+- A receipt is entered once and updates stock, price history and the ledger.
+- Localized from the first line: Russian and English, locale per user.
+- An open, versioned API, ready for an MCP server; every change made through it by a
+  tool waits for a user's approval.
+- Household facts are data, never code.
+
+## Status
+
+Design phase, no code yet. Everything below is a working draft; the decision log in
+the overview says what is settled.
+
+- [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
+- [Domain model](docs/design/02-domain-model.md)
+- [Food and nutrition](docs/design/03-food-and-nutrition.md)
+- [Budget and expense projections](docs/design/04-budget-and-projections.md)
+- [Energy and utilities](docs/design/05-energy-and-utilities.md)
+- [Architecture: storage, sync, transports, security, hub, deployment](docs/design/06-architecture.md)
+- [Procurement: orders, late delivery, receipts from a photo, imports](docs/design/07-procurement.md)
+- [External API: contract, scopes, approvals](docs/design/08-api.md)
+- [Localization](docs/design/09-localization.md)
+- [Growth model: one year, ten years under a weekly shopping run](docs/design/10-growth-model.md)
+- [Relational model: entity-relationship diagrams](docs/design/db/README.md)
+
+## Standing constraints
+
+- Target browsers: Firefox (desktop), Fennec F-Droid (Android), Chromium/Chrome.
+- Frontend is plain JavaScript without third-party scripts or CSS. Approved
+  exceptions: LozadJS and the official SQLite-WASM build from sqlite.org. All assets
+  are served from our own origin.
+- Works fully offline; a self-hosted hub on the premise merges devices.
+- Hub in Python managed with poetry; containers start from `archlinux:latest`;
+  nginx in front; Docker Compose with an override file for private tuning.
+
+## License
+
+GPL-2.0, see [LICENSE](LICENSE).

@@ -1,0 +1,107 @@
+' Housecraft — utilities: meters, tariffs, fuel and run sessions, outages, maintenance, series
+@startuml
+title Utilities: meters, tariffs, run sessions, outages, maintenance, series
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "meter" as meter {
+  * id : TEXT <<PK>>
+  --
+  unit_id : TEXT <<FK>>
+  parent_meter_id : TEXT <<FK>>
+  unit : TEXT
+  mode : TEXT
+}
+entity "reading" as reading {
+  * id : TEXT <<PK>>
+  --
+  meter_id : TEXT <<FK>>
+  at : TEXT
+  value_micro : INTEGER
+  source : TEXT
+}
+entity "tariff" as tariff {
+  * id : TEXT <<PK>>
+  --
+  utility : TEXT
+  valid_from : DATE
+  valid_to : DATE
+  currency : TEXT
+  subscription_minor : INTEGER
+}
+entity "tariff_zone" as tariff_zone {
+  * id : TEXT <<PK>>
+  --
+  tariff_id : TEXT <<FK>>
+  price_minor_per_unit : INTEGER
+  schedule : JSON
+}
+entity "run_session" as run_session {
+  * id : TEXT <<PK>>
+  --
+  unit_id : TEXT <<FK>>
+  started_at : TEXT
+  ended_at : TEXT
+  hours_cent : INTEGER
+  fuel_ml : INTEGER
+  outage_id : TEXT <<FK>>
+}
+entity "outage" as outage {
+  * id : TEXT <<PK>>
+  --
+  started_at : TEXT
+  ended_at : TEXT
+}
+entity "maintenance_plan" as maintenance_plan {
+  * id : TEXT <<PK>>
+  --
+  unit_id : TEXT <<FK>>
+  interval_kind : TEXT
+  interval_value : INTEGER
+  tasks : JSON
+}
+entity "service_event" as service_event {
+  * id : TEXT <<PK>>
+  --
+  unit_id : TEXT <<FK>>
+  on : DATE
+  task : TEXT
+  cost_minor : INTEGER
+}
+entity "series" as series {
+  * id : TEXT <<PK>>
+  --
+  meter_id : TEXT <<FK>>
+  location_id : TEXT <<FK>>
+  unit : TEXT
+  interval_s : INTEGER
+}
+entity "series_rollup" as series_rollup {
+  * series_id : TEXT <<PK>>
+  * bucket : TEXT <<PK>>
+  * granularity : TEXT <<PK>>
+  --
+  avg_micro : INTEGER
+  min_micro : INTEGER
+  max_micro : INTEGER
+  n : INTEGER
+}
+
+unit |o--o{ meter : "mounted on"
+meter |o--o{ meter : "parent of"
+meter ||--o{ reading
+tariff ||--o{ tariff_zone
+unit ||--o{ run_session
+outage |o--o{ run_session
+unit ||--o{ maintenance_plan
+unit ||--o{ service_event
+meter |o--o{ series
+location |o--o{ series
+series ||--o{ series_rollup
+
+legend right
+  Raw sensor samples stay on the hub; only <b>series_rollup</b> syncs to devices.
+  <b>tariff_zone.schedule</b> defines time zones such as day and night.
+endlegend
+@enduml

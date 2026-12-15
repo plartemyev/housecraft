@@ -1,0 +1,141 @@
+' Housecraft — food: nutrition facts, yields, recipes, norms, menus, source conflicts
+@startuml
+title Food: nutrition facts, yields, recipes, norms, menus, source conflicts
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "nutrient" as nutrient {
+  * key : TEXT <<PK>>
+  --
+  unit : TEXT
+}
+entity "nutrition_fact" as nutrition_fact {
+  * kind_id : TEXT <<PK>>
+  * nutrient_key : TEXT <<PK>>
+  --
+  value_per_100g_micro : INTEGER
+  source : TEXT
+}
+entity "yield_rule" as yield_rule {
+  * id : TEXT <<PK>>
+  --
+  kind_id : TEXT <<FK>>
+  kind_class : TEXT
+  prep : TEXT
+  season_from : TEXT
+  season_to : TEXT
+  cold_waste_ppm : INTEGER
+  hot_loss_ppm : INTEGER
+  source : TEXT
+}
+entity "recipe" as recipe {
+  * id : TEXT <<PK>>
+  --
+  category : TEXT
+  source_ref : TEXT
+  licence : TEXT
+  derived_from_id : TEXT <<FK>>
+  serves : INTEGER
+  yield_amount : INTEGER
+  yield_unit : TEXT
+}
+entity "recipe_line" as recipe_line {
+  * id : TEXT <<PK>>
+  --
+  recipe_id : TEXT <<FK>>
+  position : INTEGER
+  kind_id : TEXT <<FK>>
+  sub_recipe_id : TEXT <<FK>>
+  qty_gross : INTEGER
+  yield_rule_id : TEXT <<FK>>
+}
+entity "recipe_step" as recipe_step {
+  * id : TEXT <<PK>>
+  --
+  recipe_id : TEXT <<FK>>
+  position : INTEGER
+  time_min : INTEGER
+  temp_c : INTEGER
+  power : TEXT
+}
+entity "recipe_requirement" as recipe_requirement {
+  * recipe_id : TEXT <<PK>>
+  * kind_id : TEXT <<PK>>
+}
+entity "norm_set" as norm_set {
+  * id : TEXT <<PK>>
+  --
+  source_ref : TEXT
+}
+entity "norm_row" as norm_row {
+  * id : TEXT <<PK>>
+  --
+  norm_set_id : TEXT <<FK>>
+  sex : TEXT
+  age_from_months : INTEGER
+  age_to_months : INTEGER
+  physiology : TEXT
+  activity : INTEGER
+}
+entity "norm_value" as norm_value {
+  * norm_row_id : TEXT <<PK>>
+  * nutrient_key : TEXT <<PK>>
+  --
+  value_daily_micro : INTEGER
+}
+entity "menu" as menu {
+  * id : TEXT <<PK>>
+  --
+  from_on : DATE
+  to_on : DATE
+  kind : TEXT
+}
+entity "menu_item" as menu_item {
+  * id : TEXT <<PK>>
+  --
+  menu_id : TEXT <<FK>>
+  on : DATE
+  meal : TEXT
+  recipe_id : TEXT <<FK>>
+  scale_ppm : INTEGER
+  cooked_hlc : TEXT
+}
+entity "menu_item_eater" as menu_item_eater {
+  * menu_item_id : TEXT <<PK>>
+  * person_id : TEXT <<PK>>
+}
+entity "source_conflict" as source_conflict {
+  * id : TEXT <<PK>>
+  --
+  topic : TEXT
+  refs : JSON
+  status : TEXT
+  resolution : TEXT
+}
+
+nutrient ||--o{ nutrition_fact
+kind ||--o{ nutrition_fact
+kind |o--o{ yield_rule
+recipe ||--o{ recipe_line
+kind |o--o{ recipe_line
+recipe |o--o{ recipe_line : "sub-recipe"
+yield_rule |o--o{ recipe_line
+recipe ||--o{ recipe_step
+recipe ||--o{ recipe_requirement
+kind ||--o{ recipe_requirement : "tool"
+recipe |o--o{ recipe : "derived from"
+norm_set ||--o{ norm_row
+norm_row ||--o{ norm_value
+nutrient ||--o{ norm_value
+menu ||--o{ menu_item
+recipe ||--o{ menu_item
+menu_item ||--o{ menu_item_eater
+person ||--o{ menu_item_eater
+
+legend right
+  Exactly one of <b>kind_id</b> or <b>sub_recipe_id</b> is set on a recipe line.
+  <b>source_conflict</b> is the register of disagreements between
+  sources (the cookbook, modern norms), parked as data until debated.
+endlegend
+@enduml

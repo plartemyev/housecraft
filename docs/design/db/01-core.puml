@@ -1,0 +1,124 @@
+' Housecraft — core: settings, people, devices, event log, shared services
+' Notation: information engineering (crow's foot). "JSON" = TEXT column validated by JSON Schema.
+@startuml
+title Core: settings, people, devices, event log, shared services
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+entity "setting" as setting {
+  * key : TEXT <<PK>>
+  --
+  value : JSON
+}
+entity "person" as person {
+  * id : TEXT <<PK>>
+  --
+  born_on : DATE
+  sex : TEXT
+  height_cm : INTEGER
+  weight_g : INTEGER
+  activity_level : INTEGER
+}
+entity "app_user" as app_user {
+  * id : TEXT <<PK>>
+  --
+  person_id : TEXT <<FK>>
+  role : TEXT
+  locales : JSON
+  preferred_currency : TEXT
+}
+entity "device" as device {
+  * id : TEXT <<PK>>
+  --
+  user_id : TEXT <<FK>>
+  name : TEXT
+  public_key : TEXT
+  last_seq : INTEGER
+  revoked_at : TEXT
+}
+entity "access_token" as access_token {
+  * id : TEXT <<PK>>
+  --
+  holder_type : TEXT
+  holder_id : TEXT
+  scopes : JSON
+  token_hash : TEXT
+  revoked_at : TEXT
+}
+entity "event" as event {
+  * dev : TEXT <<PK>>
+  * seq : INTEGER <<PK>>
+  --
+  hlc : TEXT
+  grp : TEXT
+  type : TEXT
+  version : INTEGER
+  payload : JSON
+}
+entity "translation" as translation {
+  * entity : TEXT <<PK>>
+  * entity_id : TEXT <<PK>>
+  * field : TEXT <<PK>>
+  * lang : TEXT <<PK>>
+  --
+  text : TEXT
+}
+entity "blob" as blob {
+  * sha256 : TEXT <<PK>>
+  --
+  media_type : TEXT
+  size_bytes : INTEGER
+  thumb_sha256 : TEXT <<FK>>
+}
+entity "note" as note {
+  * id : TEXT <<PK>>
+  --
+  entity : TEXT
+  entity_id : TEXT
+  text : TEXT
+}
+entity "job" as job {
+  * id : TEXT <<PK>>
+  --
+  type : TEXT
+  status : TEXT
+  payload : JSON
+  created_at : TEXT
+  finished_at : TEXT
+}
+entity "extension_record" as extension_record {
+  * id : TEXT <<PK>>
+  --
+  module : TEXT
+  type : TEXT
+  payload : JSON
+}
+entity "proposal" as proposal {
+  * id : TEXT <<PK>>
+  --
+  author_device_id : TEXT <<FK>>
+  kind : TEXT
+  title : TEXT
+  status : TEXT
+  items : JSON
+  decided_by : TEXT <<FK>>
+  decided_at : TEXT
+}
+
+person |o--o{ app_user : "is"
+app_user ||--o{ device : "owns"
+event }o--|| device : "authored by"
+access_token }o--o| app_user : "user or module"
+blob |o--o| blob : "thumbnail"
+job }o--o| blob : "input"
+device ||--o{ proposal : "authored by"
+app_user |o--o{ proposal : "approved or rejected by"
+
+legend right
+  Every table except <b>event</b>, <b>access_token</b> and <b>job</b>
+  is a projection folded from the event log.
+  <b>translation</b> holds all display text of all records.
+  A tool's edits wait in <b>proposal</b> until a user approves them.
+endlegend
+@enduml

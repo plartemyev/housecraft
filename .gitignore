@@ -1,0 +1,5 @@
+# Household-specific material never goes into the public repository (see private/README.md)
+/private/
+
+# Project scratch space
+/tmp/
