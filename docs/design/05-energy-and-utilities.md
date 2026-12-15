@@ -18,14 +18,14 @@ hub). Uses meters and events from 02; feeds component C5 of the projections in 0
 
 | Record | Fields | Notes |
 | --- | --- | --- |
-| `meter` | `unit`, `mode` (`cumulative`, `interval`), `on_unit_id?`, `parent_meter_id?` | Main inlet, per-circuit sub-meters, generator hour meter and kWh meter, water meter, engine hours |
-| `reading` | `meter_id`, `at`, `value`, `source` (`manual`, `mqtt`, `http`, `estimated`), `note` | An event (`reading.add`). A correction is a new reading with a note |
+| `meter` | `measure_unit`, `mode` (`cumulative`, `interval`), `on_unit_id?`, `parent_meter_id?` | Main inlet, per-circuit sub-meters, generator hour meter and kWh meter, water meter, engine hours |
+| `reading` | `meter_id`, `at`, `value`, `source` (`manual`, `estimated`), `note` | An event (`reading.add`); high-rate `mqtt`/`http` samples go to `series`, not the event log. A correction is a new reading with a note |
 | `tariff` | `utility`, `valid_from`, `valid_to`, `currency`, `subscription` | One or more `tariff_zone` rows: price per unit and a schedule. Any number of zones — single-rate, day and night, peak — is data |
 | `run_session` | `unit_id`, `started_at`, `ended_at`, `hours`, `fuel`, `load_note`, `outage_id?` | One row per generator run or boat trip |
 | `outage` | `started_at`, `ended_at?` (empty while open), `notes` | `outage.open`, then `outage.close` |
 | `maintenance_plan` | `unit_id`, `interval` (hours, days or distance), `tasks` | Due dates come from meter readings |
 | `service_event` | `unit_id`, `on`, `task`, `cost` | Links to stock through `stock.out` (filters, oil, belts) |
-| `series` | `key`, `unit`, `interval_s`, `meter_id?`, `location_id?` | Raw samples stay on the hub |
+| `series` | `key`, `measure_unit`, `interval_s`, `meter_id?`, `location_id?` | `key` is the MQTT topic/ingest mapping; raw samples stay on the hub |
 
 Fuel is ordinary inventory. A fuel is a lot-tracked kind stored in cans (02 §4.1);
 refuelling the generator is `stock.out`; buying fuel is an order with a delivery.
@@ -58,7 +58,9 @@ without a change of model.
   hub also accepts pushes over HTTPS with a separate token (`POST /api/v1/ingest/series`).
   Until the controllers are on a bus, readings are typed by hand.
 - **Storage.** Raw series on the hub; hourly and daily rollups (mean, minimum,
-  maximum, energy) sync to devices.
+  maximum, energy) are computed on the hub and served to devices through the
+  utilities API (`/api/v1/utilities/rollups`), where clients cache them; they are not
+  event-log events.
 - **Requirements for hardware.** Works without internet; buffers while the hub is
   down; no cloud account.
 - **Candidate classes**, to be matched against what is installed: DIN-rail Modbus
@@ -76,7 +78,9 @@ Electricity per day, week and month; cost by tariff zone; the outage log with fu
 used; generator performance; the heating season; water and filter schedule; a
 resilience dashboard with hours of generator runtime and days of heat left.
 
-## 6. Open questions
+## 6. Deferred to implementation
+
+Left to the build, as listed in 01 §8:
 
 - Hardware classes to match against what is installed, once the controllers are on
   a bus.

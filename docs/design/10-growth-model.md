@@ -52,7 +52,7 @@ shopping run is one group: a header event and one small event per line (02 §10.
 | State tables, total | about 25 MB | about 260 MB |
 | Receipt photos on the hub | 78 MB | 0.8 GB |
 | Hub database with blobs | about 0.4 GB | about 4 GB |
-| Sync traffic | 3 MB a week raw, about 1 MB compressed | the same |
+| Sync traffic | about 5–6 MB a week raw (8,000 × 0.7 KB), about 1 MB compressed | the same |
 | Open lots and stock levels at any moment | a few thousand rows | a few thousand rows |
 | People, devices, settings | tens of rows | tens of rows |
 
@@ -97,13 +97,16 @@ shopping run is one group: a header event and one small event per line (02 §10.
 
 How it runs:
 
-- The hub builds a snapshot — the state tables at a log position — nightly and
-  whenever 20,000 new events have accumulated, and serves it compressed.
+- The hub builds a snapshot — the synced state tables and the vector clock of the
+  included log prefix — nightly and whenever 20,000 new events have accumulated, and
+  serves it compressed.
 - A client adopts a snapshot when it is installed or restored, when its backlog of
   events to pull exceeds 50,000, and otherwise whenever one is available while it is
-  idle. After adopting, it prunes events older than the snapshot's position.
+  idle. After adopting, it prunes events older than the snapshot's vector clock.
 - A device returning after a long absence does not replay the missed events: it takes
-  a snapshot and applies only its own unsent events on top.
+  a snapshot and merges its own unsent events as late arrivals in HLC order. An
+  event behind the snapshot boundary that changes a stock count's key triggers a
+  rebase from the hub's full log (02 §11, 06 §5.5).
 - Pruning never touches the hub's archive. A bundle can carry any range of events.
 
 | Client database | One year | Five years | Ten years |

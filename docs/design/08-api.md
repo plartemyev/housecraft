@@ -24,7 +24,8 @@ is a proposal until a user approves it**.
    models, never written twice.
 2. **Reads are cheap and scoped. Writes are proposals.**
 3. **Context is explicit.** Time zone, currencies and language are parameters with
-   defaults from the installation's settings and the token's owner.
+   defaults from the installation's settings and the token's owner for a client
+   token, or the installation's defaults for a module token (D27).
 4. **Safe to retry.** Idempotency keys on every creating call.
 5. **Token economy.** Filters, sparse fields, bulk lookups, compact rows. An agent
    must never page through thousands of kinds.
@@ -38,8 +39,8 @@ data only when a user approves it. This holds for a future MCP server: the serve
 a tool, whoever it acts for.
 
 One exception: telemetry ingestion (sensor samples, meter pulses) — high-volume,
-low-risk, and not part of the event log at all (05 §4). Whether an administrator may
-grant automatic application to a named module and scope is a setting, off by default.
+low-risk, and not part of the event log at all (05 §4). There is no setting that
+lets a module or token auto-apply any other edit.
 
 ### 3.2 Proposal
 
@@ -61,8 +62,9 @@ grant automatic application to a named module and scope is a setting, off by def
 - On approval the hub validates every item against the schemas and invariants,
   assigns sequence numbers on the module's behalf, stamps `approved_by`, and appends
   one group of events per item. Rejected items are recorded as rejected.
-- Who may approve: any user with role `member` or `admin`, by name, in the app. An
-  agent acting for a user never approves, through the API or otherwise (D24).
+- Who may approve: any user with role `member` or `admin`, by name, in the app
+  (paired client session only). A module token, an agent acting for a user, or any
+  other API caller never approves, through the API or otherwise (D24).
 - Proposals expire after 90 days unless decided (configurable).
 - Size: at most 1,000 items per proposal (D26). A module splits a larger import into
   several proposals.
@@ -76,8 +78,9 @@ scope, whatever the token.
 
 - Bearer tokens, created by an administrator in the app, shown once, stored hashed,
   optionally expiring, revocable (06 §7).
-- Principal kinds: `client` (the app on a user's device) and `module` (an external
-  program or server).
+- Principal kinds: `client` (the app on a user's device, paired to a user) and
+  `module` (an external program or server). Only `client` sessions may decide
+  proposals; module tokens never have an approval scope.
 
 | Scope group | Scopes |
 | --- | --- |
@@ -101,11 +104,13 @@ types) follow the same rule: proposed by default.
 | Food | `GET /api/v1/food/recipes`, `/menus/{id}`; `POST /api/v1/food/menus/{id}:analyse` | Recipes; adequacy report for a menu |
 | Utilities | `GET /api/v1/utilities/readings`, `/outages`, `/rollups` | Meters, outages, rollups |
 | Feed | `GET /api/v1/changes` | Events since a vector clock, for caches |
+| Sync | `POST /api/v1/sync`; `GET /api/v1/snapshots/latest` | Event sync; compressed state tables plus vector clock (06 §5) |
+| Blobs | `PUT /api/v1/blobs/{sha256}`; `GET /api/v1/blobs/{sha256}` | Content-addressed upload and download; authorization follows the referencing record |
 | Preview | `POST /api/v1/what-if` | Projection deltas for a hypothetical stream (04 §5) |
 | Propose | `POST /api/v1/proposals` | Items as event groups, with an idempotency key |
 | Propose | `POST /api/v1/imports` | Rows in, one proposal out; at most 1,000 items; chunked upload |
 | Propose | `POST /api/v1/proposals/{id}:preview` | What the proposal would change |
-| Decide | `GET /api/v1/proposals`; `POST /api/v1/proposals/{id}:approve`, `:reject`, `:withdraw` | User tokens only |
+| Decide | `GET /api/v1/proposals`; `POST /api/v1/proposals/{id}:approve`, `:reject`, `:withdraw` | Paired client sessions only (the app UI); never module tokens |
 | Receipts | `POST /api/v1/receipts`; `GET /api/v1/jobs/{id}` | Photo to draft; job status (07 §5) |
 | Ingest | `POST /api/v1/ingest/series` | Batch of samples; `utilities:ingest` |
 | Meta | `GET /api/v1/meta`; `GET /api/v1/openapi.yaml` | Visible settings (default currency, time zone, languages, horizons), schema versions, the contract |
@@ -154,8 +159,11 @@ Content-Type: application/json
   "items": [
     { "events": [
       { "t": "order.create", "v": 1, "p": { "id": "0193…-a", "on": "2019-04-17",
-          "supplier_id": "…", "lines": [ { "title": "Capacitor kit 200 pcs",
-          "qty": 1, "unit_price_minor": 1240, "currency": "USD" } ] } } ] },
+          "supplier_id": "…", "status": "delivered", "currency": "USD",
+          "origin": "import" } },
+      { "t": "order_line.upsert", "v": 1, "p": { "id": "0193…-a-1",
+          "order_id": "0193…-a", "kind_id": "…", "qty": 1,
+          "unit_price_minor": 1240, "currency": "USD", "received_qty": 1 } } ] },
     { "events": [ { "t": "order.create", "v": 1, "p": { "id": "0193…-b", "…": "…" } } ] }
   ]
 }

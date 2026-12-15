@@ -46,7 +46,10 @@ counterpart lands, not kept "in sync" by hand.
 - Amounts are integer minor units; quantities are integer base units; fractions are
   integers scaled by a million (`_ppm`, `_micro`).
 - Display names do not appear as columns: every name is a row in `translation`.
-- Except for `event`, every table is a projection folded from the event log.
-  `access_token`, `job` and raw sensor samples stay on the hub.
+- Most tables are projections folded from the event log. Exceptions are `event`
+  itself, the hub-only tables `access_token` and `job`, `blob` content metadata,
+  the device-local `projection_cache`, and raw sensor samples with their hub-derived
+  `series_rollup` cache. `series` mappings and `fx_rate` rows are ordinary records
+  carried by events.
 - An empty string in a key column means "none" (`stock_level.lot_id` for kinds
   tracked in bulk), because `NULL` does not behave in unique keys.

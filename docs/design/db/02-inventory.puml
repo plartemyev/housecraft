@@ -57,6 +57,7 @@ entity "location" as location {
   code : TEXT
   type : TEXT
   environment : TEXT
+  is_inbox : BOOLEAN
   position : INTEGER
 }
 entity "lot" as lot {
@@ -77,6 +78,7 @@ entity "unit" as unit {
   kind_id : TEXT <<FK>>
   serial : TEXT
   status : TEXT
+  is_equipment : BOOLEAN
   acquired_on : DATE
   price_minor : INTEGER
   currency : TEXT
@@ -108,7 +110,7 @@ kind ||--o{ unit
 unit |o--o{ unit : "installed in"
 location |o--o{ unit : "home"
 location |o--o{ unit : "current"
-lot }o--|| stock_level
+lot |o--o{ stock_level
 kind ||--o{ stock_level
 location ||--o{ stock_level
 

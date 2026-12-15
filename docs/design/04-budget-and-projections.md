@@ -24,10 +24,13 @@ from 03, energy data from 05.
 | Liability | Loans, credit cards, money owed |
 | Income | Salary, sale of produce, benefits |
 | Expense | The household's cost categories |
-| Equity | Opening balances |
+| Equity | Opening balances, per-currency currency-conversion clearing |
 
 `account`: name (translations), `type`, `parent_id`, `currency`, `closed_on`. Each
-account has one currency. The expense tree is also the budget category tree.
+account has one currency; accounts are per currency. A category used in several
+currencies has one account per currency under the same parent; grouping parents hold
+no postings, and reports roll up the subtree converting to the viewer's preferred
+currency at the report date. The expense tree is also the budget category tree.
 
 ### 2.2 Transactions
 
@@ -38,7 +41,14 @@ Invariant I1 (02 §12): splits sum to zero, in one currency.
 Sign convention, household perspective: a positive amount increases the account it is
 posted to. Groceries for 1 500 paid by card: `+1500 expense:food`, `−1500 asset:card`.
 A transfer between accounts of the same currency is one transaction with two splits.
-Mistakes are corrected with a reversing transaction, never by editing.
+An asset balance is never a spending limit: spending may take an account below zero.
+A negative balance is shown explicitly and flagged, not blocked; the household
+settles it later by a transfer between accounts. A cross-currency transfer uses the
+exchange rate of the transfer date: it is a `transfer` record linking two transactions
+(one per currency), each balanced in its own currency against a per-currency
+conversion clearing account (equity), so ordinary income and expense reports do not
+count the movement and net worth counts only assets and liabilities. Mistakes are
+corrected with a reversing transaction, never by editing.
 
 ### 2.3 Ways to enter
 
@@ -53,21 +63,29 @@ later, not in the first implementation. Entry itself is described in 07 §4.
   reports and projections. Two users may prefer different currencies on the same
   books. The installation's default currency serves what has no viewer — tokens used
   by modules, printed exports, the hub's own jobs.
-- Every amount is stored in the currency it moved in. A transaction is in the
-  currency of the account that pays; an original amount in another currency (the
-  price on an invoice) stays on the order line.
-- **Exchange rates are data**: `fx_rate {on, base, quote, rate, source}`. They come
-  through a provider interface. The first implementation uses a readily available
-  international feed — Frankfurter, a free open-source API that collects rates from
-  over a hundred central banks and serves historical rates, is the first candidate.
-  At installation the provider is checked for every currency pair the household uses
-  and for past dates.
-- The hub fetches rates daily as a job and caches them, so conversion works when the
-  link is down. A user may type a rate for one transaction.
+- Every amount is stored in the currency it moved in. Accounts are per currency: a
+  transaction is in the currency of the account that pays; an original amount in
+  another currency (the price on an invoice) stays on the order line.
+- Balances are kept per account in its currency. The overview shows each account's
+  available balance in its currency and a household **total available** converted to
+  the viewer's preferred currency at the current cached rate, with the rate date
+  visible; this is an explicit representation, not a mixed-currency account. Locked
+  money is shown separately (2.5). Reports convert at the rate of the report date and
+  say so.
+- **Exchange rates are data**: `fx_rate {id, on, base, quote, rate, source}`. They
+  come through a provider interface. The first implementation uses a readily
+  available international feed — Frankfurter, a free open-source API that collects
+  rates from over a hundred central banks and serves historical rates, is the first
+  candidate. At installation the provider is checked for every currency pair the
+  household uses and for past dates.
+- The hub fetches rates daily as a job, records them as `fx_rate` events (the hub is
+  a device), and caches them, so conversion works when the link is down. A user may
+  type a rate for one transaction or transfer; that is another `fx_rate` row with
+  source `manual` referenced by the record, so it does not collide with the
+  provider's rate for the same pair.
 - The rate of the day the money moved is used: the conversion date is the transaction
-  date, for income and expenses alike.
-- Balances are kept per account in its currency. Reports convert at the rate of the
-  report date and say so.
+  date, for income and expenses alike. A cross-currency transfer uses the rate of
+  the transfer date (2.2).
 - Projections keep each income and expense stream in its own currency and convert it
   along the exchange-rate path of the scenario. When income and expenses are in
   different currencies the rate is a first-order risk, so it is a scenario parameter
@@ -81,9 +99,10 @@ Payment moves money into *in transit*; delivery moves it into the expense catego
 **Visible as locked.** To the household that money is spent until the goods arrive,
 and the interface says so (D23):
 
-- account balances are shown as *available* and *locked*;
-- a *locked money* figure — the total, the number of orders, the oldest — sits on the
-  overview next to the balances;
+- account balances are shown as *available* and *locked*, per currency;
+- a *locked money* figure — the total (per currency and converted to the viewer's
+  preferred currency with its rate date), the number of orders, the oldest — sits on
+  the overview next to the balances;
 - each open order shows how long its money has been locked, and is flagged once that
   exceeds a chosen number of days;
 - reports list the locked amount apart from spendable cash.
@@ -145,6 +164,10 @@ expense_C2(m)    = Σ buy(kind, m) × price(kind, m)
 reserve(unit, m) = replacement_cost × (1 + infl)^(months_to_eol / 12) ÷ months_to_eol
 ```
 
+For food, `daily_use` comes from the menu plan's **gross** requirement (03 §5), so
+`waste_rate` is zero for food; for other kinds it captures breakage and scrap from
+history. Never apply both to the same kind.
+
 C3 has two views of the same money. The *cash-flow* view books the replacement in the
 month the durable reaches the end of its life. The *reserve* view spreads it monthly,
 which is how a household should save for it.
@@ -194,10 +217,12 @@ The device keeps the rows of the baseline, tagged with the event-log position th
 were computed at. The preview calls the same function with one extra expense stream,
 and nothing else is recomputed:
 
-1. Convert the amount into the user's preferred currency at today's rate (editable
-   inline).
-2. Expand the recurrence — once, daily, weekly, monthly, chosen weekdays — into
-   amounts per month over the horizon.
+1. Keep the amount in its currency and show it in the user's preferred currency at
+   today's rate (editable inline).
+2. Expand the recurrence — once, daily, weekly, monthly, chosen weekdays — into a
+   monthly stream over the horizon, applying the category inflation path and the
+   scenario exchange-rate path from the same assumptions as the baseline; an
+   uncategorised purchase uses the default inflation assumption.
 3. Fold the cached monthly rows forward once with the extra amounts, checking the
    reserve floor on the way.
 
@@ -241,4 +266,5 @@ accountant leaves as an explicit file export.
 
 ## 8. Open questions
 
-None. Currencies (D12, D27) and locked money (D23) were settled on 2026-12-16.
+None. Currencies (D12, D27, D32), locked money (D23) and the ledger account model
+(D32) were settled on 2026-12-16.

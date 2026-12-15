@@ -40,11 +40,12 @@ D13 (orders), D15 (external API).
 | time | min | h (60), d (1440) |
 | energy | Wh | kWh (1000) |
 | power | W | kW (1000) |
-| money | minor unit | major unit (100) |
+| money | minor unit | major unit (10^exponent of the currency) |
 
 Units are data (`measure_unit`: code, dimension, factor) with localized symbols.
 Only exact integer factors are allowed. Non-metric units are notes on a kind, not
-convertible units.
+convertible units. Currency codes and their ISO 4217 minor-unit exponents are data
+(`currency`: code, exponent); a currency is not assumed to have two decimals.
 
 ## 3. Catalog
 
@@ -75,8 +76,9 @@ Rule of thumb: count it as a lot when *when it expires* matters; as a unit when
 
 **Duplicates are normal.** At a thousand quick entries a week the same product gets
 typed twice and becomes two kinds. Suggestions rank existing kinds while the user
-types, and `kind.merge` folds duplicates afterwards: one kind survives, the others
-keep their aliases, and history is repointed. Both belong to the core (10 §5).
+types, and `kind.merge` folds duplicates afterwards: one kind survives, it inherits
+the merged kinds' aliases, and the old ids become redirects in the projection so
+events and history are never rewritten. Both belong to the core (10 §5).
 
 ### 3.2 Category
 
@@ -95,10 +97,12 @@ have" report: group kinds by `specs` and sum stock per location.
 | `kind_id` | The kind |
 | `qty_initial` | Amount at creation, base unit |
 | `produced_on`, `expires_on` | Dates; `expires_on` defaults to `produced_on + shelf_life.unopened_days` |
-| `opened_on` | When set, `opened_on + shelf_life.opened_days` becomes the effective expiry |
+| `opened_on` | When set, effective expiry is `min(expires_on, opened_on + shelf_life.opened_days)` |
 | `batch_code`, `unit_cost` | As printed on the package; cost per base unit in its currency |
 
-Remaining quantity is always derived (§6.2), never edited directly.
+Remaining quantity is always derived (§6.2), never edited directly. Opening applies
+to the whole lot; portions opened at different times are created as separate lots
+(one delivery line may create a lot per package, or a transform may split one).
 
 ### 4.2 Unit — one durable item
 
@@ -118,9 +122,9 @@ and has not been placed or written off yet (07 §7).
 
 ### 4.3 Equipment
 
-A role of a unit, switched on by a flag: machines, vehicles and appliances that need
-maintenance or have meters (generator, boat engine, pumps, boiler, UPS, washing
-machine). Equipment carries maintenance plans; consumables and spare parts link to
+A role of a unit, switched on by `is_equipment`: machines, vehicles and appliances
+that need maintenance or have meters (generator, boat engine, pumps, boiler, UPS,
+washing machine). Equipment carries maintenance plans; consumables and spare parts link to
 it through its kind (3.1) and through `parent_unit_id` on installed parts.
 
 ## 5. Space
@@ -134,6 +138,7 @@ it through its kind (3.1) and through `parent_unit_id` on installed parts.
 | `type` | `site`, `building`, `room`, `furniture`, `container`, `vehicle`, `equipment` |
 | `parent_id` | Tree structure |
 | `environment` | `heated`, `ambient`, `cold`, `freezer`, `outdoor` |
+| `is_inbox` | Marks the building's arrival inbox (§6.3) |
 
 Rules:
 
@@ -145,8 +150,8 @@ Rules:
   Example: `W1-A-03-12`, building W1, zone A, shelf 3, box 12.
 - Containers are locations. Moving a container (`location.move`, which re-parents a
   subtree) moves everything recorded inside it.
-- Every building has an **inbox**: the place where newly bought or found things land
-  before they are put away.
+- Every building has an **inbox** marked `is_inbox`: the place where newly bought or
+  found things land before they are put away.
 
 ### 5.2 Labels
 
@@ -207,9 +212,13 @@ orders.
 - **Order.** `{on, supplier_id, status, currency, origin}` with **order lines**
   `{kind_id, qty, unit_price, currency, expense_account_id, received_qty}` and
   payments, which are ledger transactions (04 §2).
-- **Delivery.** What actually arrived, when, and where it was put: `{on, order_id,
-  inbox_location_id}` with **delivery lines** `{order_line_id, qty, lot_id?, unit_id?}`.
-  A delivery creates the lots and units and posts the `stock.in` events.
+- **Delivery.** What actually arrived, when, and where it was put: `{on, order_id?,
+  inbox_location_id}` with **delivery lines** `{order_line_id?, kind_id, qty,
+  lot_id?, unit_id?}`. A delivery without an order is allowed (a gift, home-made
+  goods, a purchase without documents). Each delivery line creates the lot and/or
+  unit it names; a unit-tracked quantity gets one line per unit, and a lot-tracked
+  quantity may be split into one line per lot. A delivery creates the lots and units
+  and posts the `stock.in` events.
 - An over-the-counter purchase is an order, its payment and its delivery written in
   one group of events. A late-delivery order is paid weeks before its delivery
   exists, and may arrive in several deliveries.
@@ -241,7 +250,7 @@ and, once delivered, by the unit's current location.
 
 ### 8.1 Person
 
-`born_on`, `sex` (used only to pick a nutrition norm row), `height_cm`, `weight_kg`,
+`born_on`, `sex` (used only to pick a nutrition norm row), `height_cm`, `weight_g`,
 `activity_level`, `diet_tags[]`, `allergens[]`, `intolerances[]`, `dislikes[]`
 (03 §4.2). Health-related fields are the most sensitive data in the system and never
 leave the property unencrypted.
@@ -264,17 +273,17 @@ scoped, revocable.
 
 Installation-wide (`setting` key → value): name, default currency, time zone, enabled
 languages, default locales, label language, projection horizons, norm-source
-priority, exchange-rate source, tariff structure, approval policy for tool edits,
-sensor mappings. Per user: locales, preferred currency, theme. Everything that
-differs between households is a setting or a record, not code.
+priority, exchange-rate source, tariff structure, sensor mappings. Per user: locales,
+preferred currency, time zone?, theme. Everything that differs between households is
+a setting or a record, not code.
 
 ## 9. Records defined elsewhere
 
 | Area | Records | Document |
 | --- | --- | --- |
 | Procurement | `import_batch`, `import_row`, `receipt_draft`, `job` | 07 |
-| Food | `recipe`, `recipe_line`, `recipe_step`, `recipe_requirement`, `yield_rule`, `norm_set`, `norm_row`, `source_conflict`, `menu`, `menu_item` | 03 |
-| Money | `account`, `transaction`, `split`, `recurring_rule`, `fx_rate`, `assumption`, `scenario` | 04 |
+| Food | `recipe`, `recipe_line`, `recipe_step`, `recipe_requirement`, `yield_rule`, `norm_set`, `norm_row`, `source_conflict`, `menu`, `menu_item`, `menu_item_eater` | 03 |
+| Money | `account`, `transaction`, `split`, `transfer`, `currency`, `recurring_rule`, `fx_rate`, `assumption`, `scenario` | 04 |
 | Utilities | `meter`, `reading`, `tariff`, `tariff_zone`, `run_session`, `outage`, `maintenance_plan`, `service_event`, `series`, `series_rollup` | 05 |
 | External tools | `proposal` (edits awaiting a user's approval), `extension_record` (a module's own namespaced data) | 08 |
 | Cross-cutting | `translation` (all display text), `note`, `blob` (file addressed by SHA-256) | 06 §9 |
@@ -297,7 +306,9 @@ differs between households is a setting or a record, not code.
 ```
 
 Events authored by a module carry `approved_by`: the user who accepted the proposal
-(08 §3). Events are immutable and small. Attachments are blobs referenced by hash.
+(08 §3). The wire keys `t`, `v`, `p` map to the `type`, `version`, `payload` columns
+of the event table. Events are immutable and small. Attachments are blobs referenced
+by hash.
 There is one event per record change: the children of a record are events of their
 own inside the same group, so an order of a thousand lines is one header event and a
 thousand line events, and no event has to carry a list.
@@ -314,9 +325,9 @@ are present; a sync message never splits a group.
 | --- | --- |
 | Records | `<entity>.upsert` (set and unset fields), `<entity>.delete` (tombstone), `kind.merge` |
 | Stock | `stock.in`, `stock.out`, `stock.move`, `stock.count`, `stock.transform`, `lot.open`, `unit.move`, `location.move` |
-| Procurement | `order.create`, `order.update`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
+| Procurement | `order.create`, `order.update`, `order.cancel`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
 | Food | `menu.cooked` (emits its `stock.out` group) |
-| Money | `txn.post` (immutable; corrections are reversing transactions), `rule.*` |
+| Money | `txn.post` (immutable; corrections are reversing transactions), `transfer.post` (cross-currency transfer group), `rule.*` |
 | Utilities | `reading.add`, `run.record`, `outage.open`, `outage.close`, `service.record` |
 | External tools | `proposal.create`, `proposal.decide` |
 
@@ -343,9 +354,14 @@ Two replicas converge by taking the union of their logs and folding in total ord
 | Money | Immutable postings; mistakes get reversing entries |
 | Tool edits | Never in the log until approved. The hub appends them on the module's behalf at approval time (08 §3) |
 
-Late arrivals: when an event lands *behind* the newest `stock.count` already folded
-for its key, that key is recomputed from its own history (a handful of events).
-Otherwise folding is incremental. A worked case is in 06 §5.4.
+Late arrivals: a late delta behind the newest `stock.count` is stored but does not
+change the level (the count observed the shelf later); a late `stock.count` newer
+than the stored count supersedes it and the key is rebased from the events after it.
+When the client still holds those events (retained since its snapshot), that is a
+handful of events. A late count landing inside a pruned snapshot range is marked
+needs-rebase; the client fetches that key's history from the hub, which keeps the
+full log, and folds it in order. Late descriptive fields are ordinary last-writer-wins
+by `hlc`. A worked case is in 06 §5.4.
 
 ## 12. Invariants
 

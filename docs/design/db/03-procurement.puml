@@ -25,7 +25,7 @@ entity "purchase_order" as purchase_order {
   supplier_id : TEXT <<FK>>
   status : TEXT
   currency : TEXT
-  source : TEXT
+  origin : TEXT
   import_batch_id : TEXT <<FK>>
 }
 entity "order_line" as order_line {
@@ -56,6 +56,7 @@ entity "delivery_line" as delivery_line {
   --
   delivery_id : TEXT <<FK>>
   order_line_id : TEXT <<FK>>
+  kind_id : TEXT <<FK>>
   qty : INTEGER
   lot_id : TEXT <<FK>>
   unit_id : TEXT <<FK>>
@@ -87,11 +88,12 @@ entity "receipt_draft" as receipt_draft {
 supplier ||--o{ purchase_order
 purchase_order ||--o{ order_line
 kind ||--o{ order_line
+kind ||--o{ delivery_line
 wish_item |o--o| order_line : "ordered as"
 purchase_order ||--o{ order_payment
-delivery }o--|| purchase_order
+purchase_order |o--o{ delivery
 delivery ||--o{ delivery_line
-order_line ||--o{ delivery_line
+order_line |o--o{ delivery_line
 delivery_line |o--o| lot : "creates"
 delivery_line |o--o| unit : "creates"
 import_batch ||--o{ import_row
@@ -103,5 +105,7 @@ legend right
   An over-the-counter purchase is one <b>purchase_order</b> with one
   <b>delivery</b> written in the same group of events.
   A late-delivery order is paid weeks before its <b>delivery</b> exists.
+  A delivery without an order is allowed: its lines carry <b>kind_id</b> and no
+  <b>order_line_id</b>.
 endlegend
 @enduml

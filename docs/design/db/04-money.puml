@@ -5,30 +5,50 @@ hide circle
 skinparam linetype ortho
 skinparam shadowing false
 
+entity "currency" as currency {
+  * code : TEXT <<PK>>
+  --
+  exponent : INTEGER
+}
 entity "account" as account {
   * id : TEXT <<PK>>
   --
   parent_id : TEXT <<FK>>
   type : TEXT
-  currency : TEXT
+  currency : TEXT <<FK>>
   closed_on : DATE
 }
 entity "fx_rate" as fx_rate {
-  * on : DATE <<PK>>
-  * base_currency : TEXT <<PK>>
-  * quote_currency : TEXT <<PK>>
+  * id : TEXT <<PK>>
   --
+  on : DATE
+  base_currency : TEXT <<FK>>
+  quote_currency : TEXT <<FK>>
   rate_micro : INTEGER
   source : TEXT
+  note : TEXT
 }
 entity "transaction" as transaction {
   * id : TEXT <<PK>>
   --
   on : DATE
-  currency : TEXT
+  currency : TEXT <<FK>>
   payee : TEXT
   origin : TEXT
   reversed_by : TEXT <<FK>>
+  transfer_id : TEXT <<FK>>
+  fx_rate_id : TEXT <<FK>>
+}
+entity "transfer" as transfer {
+  * id : TEXT <<PK>>
+  --
+  on : DATE
+  from_account_id : TEXT <<FK>>
+  from_amount_minor : INTEGER
+  to_account_id : TEXT <<FK>>
+  to_amount_minor : INTEGER
+  fx_rate_id : TEXT <<FK>>
+  note : TEXT
 }
 entity "split" as split {
   * id : TEXT <<PK>>
@@ -74,15 +94,25 @@ entity "projection_cache" as projection_cache {
   payload : JSON
 }
 
+currency ||--o{ account
+currency ||--o{ transaction
+currency ||--o{ fx_rate : "base"
+currency ||--o{ fx_rate : "quote"
 account |o--o{ account : "parent of"
 account ||--o{ split
 transaction ||--o{ split : "sum to zero"
 transaction |o--o| transaction : "reversal"
+transfer |o--o{ transaction : "linked transactions"
+account ||--o{ transfer : "from"
+account ||--o{ transfer : "to"
+fx_rate |o--o{ transaction : "rate used"
+fx_rate |o--o{ transfer : "transfer rate"
 recurring_rule |o--o{ transaction : "generated"
 
 legend right
-  Amounts are integer minor units in the transaction's own currency;
-  <b>fx_rate</b> converts on the day of the transaction.
-  <b>projection_cache</b> is local to each device and is never synced.
+  Accounts are per currency; balances may go negative and are settled by transfers.
+  A cross-currency transfer links two transactions through <b>transfer</b> at the
+  rate of the transfer date. <b>projection_cache</b> is local to each device and is
+  never synced.
 endlegend
 @enduml

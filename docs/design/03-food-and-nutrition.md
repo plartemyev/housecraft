@@ -18,21 +18,22 @@ the projections in 04.
 
 ### 2.1 Food kind block
 
+A food kind adds nutrition facts and `is_ingredient` to the common kind fields
+(02 §3.1); allergens, antinutrients and flavours use the kind's tag sets, and
+`storage_class` and `shelf_life` are those same kind fields.
+
 | Field | Meaning |
 | --- | --- |
 | `nutrition_per_100g` | Map of nutrient key → amount, per 100 g of edible portion as bought, raw |
 | `nutrition_source` | Dataset the values came from (national tables, USDA FoodData Central, label) |
-| `allergens[]` | Controlled list (2.6) |
-| `antinutrients[]` | Controlled tags with mitigation notes (4.4) |
-| `flavour_tags[]` | Controlled tags (4.5) |
-| `storage_class` | `ambient`, `cool`, `freezer`, `cellar` |
-| `shelf_life` | `{unopened_days, opened_days}` |
 | `is_ingredient` | Can appear in a recipe line |
 
-Nutrient keys (integer, fixed point): `energy` (kJ), `protein`, `fat`, `carbs`,
-`sugars`, `fibre`, `water`, `alcohol` (g); optional fatty-acid breakdown; vitamins
-`a_rae`, `d`, `e`, `k`, `b1`, `b2`, `b3`, `b5`, `b6`, `folate`, `b12`, `c`;
-minerals `na`, `k`, `ca`, `p`, `mg`, `fe`, `zn`, `i`, `se`, `cu`, `mn`.
+Nutrient keys (integer, fixed point, unique): `energy` (kJ), `protein`, `fat`,
+`carbs`, `sugars`, `fibre`, `water`, `alcohol` (g); optional fatty-acid breakdown;
+vitamins `vit_a_rae`, `vit_d`, `vit_e`, `vit_k`, `vit_b1`, `vit_b2`, `vit_b3`,
+`vit_b5`, `vit_b6`, `folate`, `vit_b12`, `vit_c`, `vit_p`, `choline`,
+`carotenoids`; minerals `min_na`, `min_k`, `min_ca`, `min_p`, `min_mg`, `min_fe`,
+`min_zn`, `min_i`, `min_se`, `min_cu`, `min_mn`.
 
 ### 2.2 Yield rules
 
@@ -67,6 +68,9 @@ the **gross** amount; nutrients are computed on the **net** amount.
 | `requires[]` | Tool and appliance kinds that must be at hand (2.4) |
 | `tags[]` | Flavour tags, season, diet tags (`vegetarian`, `gluten-free`…) |
 | `derived` | Nutrients per portion, allergens, cost at last prices, prep and total time — computed, never typed |
+
+Step text is display text in translations; its verbatim source text and language tag
+stay separate (09 §5).
 
 `power` on a step is one of `mains` (oven, dishwasher-class load), `generator-ok`
 (≤ 2 kW), `gas`, `open-fire`, `none`. It lets the menu planner answer "what can we
@@ -202,7 +206,8 @@ that carotene dissolves in fat. Those become tags and notes on kinds.
 - Allergens follow the 14 groups of Annex II to Regulation (EU) No 1169/2011 (cereals
   containing gluten, crustaceans, eggs, fish, peanuts, soybeans, milk, nuts, celery,
   mustard, sesame, sulphites, lupin, molluscs); the EAEU labelling regulation carries
-  an equivalent list to confirm. A recipe's allergens are the union over its lines.
+  an equivalent list, checked against the seed data during preparation. A recipe's
+  allergens are the union over its lines.
 - Flavours are a small controlled vocabulary: the five basic tastes with intensity,
   plus profile tags such as `rich`, `light`, `fresh`, `sour`, `smoky`, `spicy-hot`,
   `herbal`, `sweet`. A recipe carries up to three dominant tags; the planner uses
@@ -316,13 +321,15 @@ The corpus is therefore a separate dataset, not part of the application.
 Kinds carry a storage class and shelf-life fields; locations carry an environment
 (02 §5.1). From these the system derives:
 
-- alerts: expiring within N days, expired, opened longer than `opened_days`;
+- alerts: expiring within N days, expired, opened longer than `opened_days`, using
+  effective expiry `min(expires_on, opened_on + opened_days)`;
 - mismatches: a lot stored where the environment contradicts its class (frozen goods
   in an ambient room, potatoes in a heated pantry);
 - handling rules as records `{applies_to, rule, source}`, for example vegetable
   storage at 1–3 °C and 85–90 % relative humidity, peeled potatoes in cold water for
-  no more than four hours, both from the book; modern sources override where they
-  disagree.
+  no more than four hours, both from the book; disagreements with modern sources go
+  to the `source_conflict` register (4.1), and the primary source stays shown with a
+  *disputed* flag until the debate settles it.
 
 ## 8. Resilience view
 

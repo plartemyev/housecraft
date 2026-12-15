@@ -162,27 +162,36 @@ Phase order accepted on 2026-12-16.
 | D21 | Conceptual model in hand-written PlantUML (information-engineering notation); diagrams of the physical schema are generated from the models | Proposed | db/README |
 | D22 | Norm rows: the cookbook first; where it has none, rows of a national normative document, marked provisional; where none exist, coefficients derived from the adult row — a subject of later research | Accepted | 03 §4.1 |
 | D23 | Money paid for undelivered goods sits in *in transit* and is shown as locked: separate from available balances, with the age of every open order | Accepted | 04 §2.5 |
-| D24 | Proposals are approved in the app by a user, never by an agent, through the API or otherwise | Accepted | 08 §3 |
+| D24 | Proposals are approved in the app by a user; module tokens and agents never approve, through the API or otherwise | Accepted | 08 §3 |
 | D25 | Storage labels print in one language, with the name optional; the location code is mandatory and always contains digits | Accepted | 02 §5 |
 | D26 | An import proposes at most 1,000 items; proposals expire after 90 days unless decided | Accepted | 08 §7 |
 | D27 | Each user has a preferred currency, the unit of that user's reports and projections; an installation default serves everything that has no viewer | Accepted | 04 §2.4 |
 | D28 | The hub gets its own hostname; certificates from a public certificate authority, renewed automatically at nginx | Accepted | 06 §7 |
-| D29 | Back office: the app's own admin screens and a command line. No field-level encryption at rest in the first version | Accepted | 06 §8 |
-| D30 | Retention: the hub keeps the full log; clients keep state and the events since the latest snapshot. A detail tier is designed and optional | Proposed | 10 §6 |
+| D29 | Back office: the app's own admin screens and a command line. No field-level encryption at rest in the first version | Accepted | 06 §7–8 |
+| D30 | Retention: the hub keeps the full log; clients keep state and the events since the latest snapshot. A snapshot carries a vector clock; late events behind it are rebased from hub history. A detail tier is designed and optional | Proposed | 10 §6, 06 §5.5 |
 | D31 | Languages after the first release: Chinese, French, Dutch, Arabic, Portuguese. The design accommodates them now | Accepted | 09 §12 |
+| D32 | Accounts are per currency; spending may take an account negative. The overview shows total available in the viewer's preferred currency with the rate date; cross-currency settlement is a transfer between accounts at the rate of the transfer date | Accepted | 04 §2.2, 04 §2.4 |
 
 ## 8. Deferred to later sessions
 
-No design question is open at this point. Parked by the owner's decision:
+Design questions are closed. Three entries in the decision log remain Proposed and
+are validated by the implementation spike: D18 (pure SQL projections), D21
+(generated physical diagrams) and D30 (retention detail tier). Parked by the owner's
+decision:
 
 - Experiments on a real phone: Fennec's persistent-storage prompt, installation,
   OPFS with SQLite-WASM, a WebRTC data channel.
 - Benchmarks of the vision model on the hub: Vulkan against CPU, and the choice of
   model.
-- The first implementation spike (06 §15), including the growth measurements of
-  10 §7.
+- The first implementation spike (06 §15), including whether every projection can
+  stay pure SQL (06 §4), and the growth measurements of 10 §7.
 - Research: deriving age-specific nutrition norms as coefficients of adult norms
   (D22).
+- Implementation choices: meter and sensor hardware classes and the on-site MQTT
+  broker with buffering (05 §6); product details left to the build, such as
+  photographing goods during sorting and entry aids (07 §9).
+- Reference-data checks: confirming the EAEU allergen list (03 §4.5) while
+  preparing seed data.
 
 ## 9. Public repository, private household (D19)
 

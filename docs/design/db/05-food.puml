@@ -33,6 +33,7 @@ entity "recipe" as recipe {
   * id : TEXT <<PK>>
   --
   category : TEXT
+  tags : JSON
   source_ref : TEXT
   licence : TEXT
   derived_from_id : TEXT <<FK>>
@@ -49,15 +50,21 @@ entity "recipe_line" as recipe_line {
   sub_recipe_id : TEXT <<FK>>
   qty_gross : INTEGER
   yield_rule_id : TEXT <<FK>>
+  note : TEXT
+  substitution_note : TEXT
 }
 entity "recipe_step" as recipe_step {
   * id : TEXT <<PK>>
   --
   recipe_id : TEXT <<FK>>
   position : INTEGER
+  source_text : TEXT
+  source_lang : TEXT
   time_min : INTEGER
   temp_c : INTEGER
+  equipment : JSON
   power : TEXT
+  safety_note : TEXT
 }
 entity "recipe_requirement" as recipe_requirement {
   * recipe_id : TEXT <<PK>>
@@ -77,6 +84,7 @@ entity "norm_row" as norm_row {
   age_to_months : INTEGER
   physiology : TEXT
   activity : INTEGER
+  provenance : TEXT
 }
 entity "norm_value" as norm_value {
   * norm_row_id : TEXT <<PK>>
@@ -104,6 +112,8 @@ entity "menu_item" as menu_item {
 entity "menu_item_eater" as menu_item_eater {
   * menu_item_id : TEXT <<PK>>
   * person_id : TEXT <<PK>>
+  --
+  appetite_ppm : INTEGER
 }
 entity "source_conflict" as source_conflict {
   * id : TEXT <<PK>>

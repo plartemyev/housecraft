@@ -8,9 +8,9 @@ skinparam shadowing false
 entity "meter" as meter {
   * id : TEXT <<PK>>
   --
-  unit_id : TEXT <<FK>>
+  on_unit_id : TEXT <<FK>>
   parent_meter_id : TEXT <<FK>>
-  unit : TEXT
+  measure_unit : TEXT
   mode : TEXT
 }
 entity "reading" as reading {
@@ -20,6 +20,7 @@ entity "reading" as reading {
   at : TEXT
   value_micro : INTEGER
   source : TEXT
+  note : TEXT
 }
 entity "tariff" as tariff {
   * id : TEXT <<PK>>
@@ -72,9 +73,10 @@ entity "service_event" as service_event {
 entity "series" as series {
   * id : TEXT <<PK>>
   --
+  key : TEXT
   meter_id : TEXT <<FK>>
   location_id : TEXT <<FK>>
-  unit : TEXT
+  measure_unit : TEXT
   interval_s : INTEGER
 }
 entity "series_rollup" as series_rollup {
@@ -101,7 +103,8 @@ location |o--o{ series
 series ||--o{ series_rollup
 
 legend right
-  Raw sensor samples stay on the hub; only <b>series_rollup</b> syncs to devices.
+  Raw sensor samples stay on the hub; <b>series_rollup</b> is computed on the hub
+  and cached by clients. Telemetry is not part of the event log.
   <b>tariff_zone.schedule</b> defines time zones such as day and night.
 endlegend
 @enduml

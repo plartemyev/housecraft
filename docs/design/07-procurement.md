@@ -18,7 +18,7 @@ imports from external modules with a queue for sorting.
 | Wish item | `wanted` → `ordered` → `received`; `cancelled` at any point before receipt |
 | Order | `open` (placed or paid, nothing received yet) → `partially delivered` → `delivered`; `cancelled`, `refunded` |
 | Order line | `qty`, `received_qty` (never above `qty` without a warning), price as paid, in its currency |
-| Delivery | The day goods arrived, the order, the inbox they landed in; one delivery line per order line with the quantity received and the lot or unit it created |
+| Delivery | The day goods arrived, the order (or none for a direct/gift delivery), the inbox they landed in; one or more delivery lines per order line (or a kind for a delivery without an order), each naming the quantity, lot or unit it created |
 
 - An over-the-counter purchase is one group of events: order, payment, delivery.
 - A late-delivery order is paid on day one and delivered weeks later, sometimes in
@@ -105,7 +105,7 @@ is never posted from a photograph without a user.
   Temperature zero. The hub validates the output against the schema before storing it.
 - It runs locally; no cloud call ever sees a receipt.
 - Acceleration: a Vulkan compute backend. llama.cpp's Vulkan backend is the common
-  choice on integrated AMD graphics. Gains on small integrated GPUs are real but
+  choice on integrated GPUs. Gains on small integrated GPUs are real but
   bounded by memory shared with the CPU, and a hybrid split (some layers on the GPU,
   some on the CPU) is sometimes fastest, so the configuration is chosen from a
   benchmark on the hub, with the CPU as the fallback.
@@ -145,7 +145,8 @@ catalogue the boxes of electronics that came out of it.
    units in status `unsorted` inside an "imported" inbox.
 4. The sorting queue: with a physical box at hand, the user finds the item by title or
    picture and makes one decision per item — *place* (a move to a labelled location) or
-   *write off* (`retired`, `lost`, `consumed`). Desktop and keyboard first.
+   *write off* (`retired` or `lost`; bulk and lot goods are written off with a
+   `stock.out` reason such as `consumed` or `spoiled`). Desktop and keyboard first.
 5. Source ids make re-imports idempotent: a repeated row updates instead of
    duplicating.
 6. Whether a historical batch enters the ledger is the user's choice per batch.
@@ -156,10 +157,10 @@ catalogue the boxes of electronics that came out of it.
 `receipt.queued`, `receipt.ready`, `receipt.confirmed`, `receipt.discarded`;
 `import.applied` (after the proposal was approved).
 
-## 9. Open questions
+## 9. Deferred to the build
 
 Settled on 2026-12-16: *in transit* with locked money visible (D23); 1,000 items per
-import proposal (D26). Still to decide while building:
+import proposal (D26). Product details left to the build (01 §8):
 
 - Whether goods should be photographed during sorting (thumbnails on units).
 - Which entry aids matter most at a thousand lines a week: parsed receipts,

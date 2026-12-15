@@ -87,8 +87,8 @@ available.
 
 ## 9. Server side
 
-- The hub chooses a language from the user's locales, then `Accept-Language`, then
-  the installation default.
+- The hub chooses a language from the user's locales (for a client token), then
+  `Accept-Language`, then the installation default, then English, then the key.
 - API responses carry machine-readable codes and a localized message in the chosen
   language; localized names come either in the requested language or as a map of all
   available languages, by parameter (08).
@@ -109,6 +109,9 @@ available.
 ## 11. Process
 
 - No string in code: a lint check fails on a literal in a view.
+- Write native prose, not word-for-word transfer: where the target language has a
+  native term or idiom for a concept, use it; keep a source-language word only when
+  no native equivalent exists (a name, standard, or established technical term).
 - Every catalog key must exist in every shipped language: checked in continuous
   integration, with an allowed-missing list for work in progress.
 - A pseudo-locale test renders the interface with expanded strings to catch layout

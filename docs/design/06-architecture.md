@@ -129,7 +129,10 @@ Every event carries a hybrid logical clock value: the maximum of the device's
 physical clock and the newest clock value it has seen, plus a counter. That gives a
 total order `(hlc, dev, seq)` which respects cause and effect and tolerates clock
 drift. A vector clock `vc: {device → highest seq seen}` tells a replica what the
-other one already has.
+other one already has. It has meaning only as a contiguous prefix: `vc[dev] = n`
+means the replica holds every event `1..n` of that device. A replica never advances
+that entry past a gap; on receiving a gap it requests the missing earlier sequence
+numbers first.
 
 ### 5.3 Protocol
 
@@ -143,7 +146,13 @@ POST /api/v1/sync            (or the same JSON over a data channel)
 ```
 
 The caller applies what it receives, updates its vector clock and repeats until
-neither side has anything left. Merging is idempotent on `dev:seq`.
+neither side has anything left. Merging is idempotent on `dev:seq`. Responses are
+paginated only at group boundaries: `more: true` means the caller repeats with its
+updated vector clock for the next page, and a group is never split across pages or
+messages. Request and response size limits allow one whole group (a shopping run may
+be about a thousand small events). A peer that no longer holds events below its
+snapshot boundary cannot serve them; it offers its snapshot instead (§5.5) or
+directs the caller to another holder.
 
 Outbox: an event is written as *not pushed* and flushed on start, on `online`, when
 the page regains focus, and right after each local write when online. Firefox has no
@@ -166,18 +175,27 @@ later events, A would recompute that one key from its history (02 §11).
 
 ### 5.5 Bootstrap, blobs, versions
 
-- **New device.** Pairing, then a snapshot: the hub's state tables, compressed. The
-  client writes it into OPFS and continues with incremental sync. If a device pushes
-  a sequence number lower than what the hub already holds for that device (a stale
-  restore), the hub refuses the push and orders a pull.
+- **New device.** Pairing, then a snapshot: the hub's synced state tables and the
+  vector clock of the log prefix they represent, compressed. Hub-only tables
+  (`access_token`, `job`, raw series) are not in it; rollups are fetched through the
+  utilities API. The client writes it into OPFS and continues with incremental sync.
+  If a device pushes a sequence number lower than what the hub already holds for
+  that device (a stale restore), the hub refuses the push and orders a pull.
 - **Snapshots and retention** (D30). The hub builds a snapshot of the state tables
   nightly and every 20,000 events. A client adopts one when installed or restored,
   when its backlog of events to pull exceeds 50,000, and when idle; it then prunes
-  events older than the snapshot. A device returning after a long absence does not
-  replay the missed events: it takes a snapshot and applies only its own unsent
-  events. The hub keeps the full log (10 §6).
+  events older than the snapshot's vector clock. A device returning after a long
+  absence does not replay the missed events: it takes a snapshot and merges its own
+  unsent events as late arrivals in HLC order, never blindly on top. An event newer
+  than the snapshot's per-device sequence numbers is fetched normally; an event
+  that lands behind a stock count inside the pruned range marks that key
+  needs-rebase and the client fetches that key's history from the hub, which keeps
+  the full log (02 §11, 10 §6). A peer that no longer holds old events can offer its
+  snapshot over the same transport instead of serving them; the receiving device
+  keeps its outbox and applies unsent events as late arrivals.
 - **Blobs.** Content-addressed by SHA-256, uploaded after the events that reference
-  them, downloaded on demand; phones keep thumbnails (§9).
+  them over `PUT /api/v1/blobs/{sha256}`, downloaded on demand over
+  `GET /api/v1/blobs/{sha256}`; phones keep thumbnails (§9).
 - **Versions.** Each event type has a schema version. Unknown types are stored and
   skipped. The hub advertises the minimum client version.
 - **Bundle.** A file of events plus a vector clock, encrypted and authenticated
@@ -248,7 +266,7 @@ data channel are two modules behind the same messages.
 | Device ↔ device | DTLS, plus the fingerprint carried in the hand-carried description, plus the safety-code comparison (§6.3). The device directory (device id → public key) syncs as data, so a peer's key can be checked against what the hub registered |
 | Authorship | Every event names the device that authored it; tool-authored events also name the approving user (08 §3). Batch signatures with the device keys are an optional later hardening |
 | Hub at rest | Disk encryption recommended; the service runs as an unprivileged user in its container; no shell, no SSH inside the container |
-| Clients at rest | Protected by the operating system (device encryption, screen lock). Field-level encryption of health and financial records is parked as a question |
+| Clients at rest | Protected by the operating system (device encryption, screen lock). Field-level encryption at rest is out of scope for the first version (D29) |
 | Bundles leaving the property | Encrypted and authenticated with a key derived from a passphrase (WebCrypto, AES-GCM) |
 | External modules | Scoped tokens; reads limited by scope; edits only as proposals approved by a user |
 | Off-site backups | Encrypted before they leave |
@@ -352,7 +370,8 @@ The list is what the implementation sessions will run.
 - **Generated definitions.** Continuous integration regenerates `schema.sql`, JSON
   Schema and diagrams and fails on a difference.
 - **Protocol.** Offline and online transitions, stale restores, group integrity,
-  WebRTC introduction and reconnection.
+  late events behind a snapshot or stock count (fetch and rebase), snapshot handoff
+  from a pruned peer, WebRTC introduction and reconnection.
 - **Security.** A connection with an untrusted certificate must fail; a revoked
   token must fail; a module token must not be able to write to the log.
 - **UI.** Playwright with the system Chromium for flows with the network cut;
