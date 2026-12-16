@@ -35,6 +35,11 @@ devices whenever they can reach it.
 Design phase, no code yet. Everything below is a working draft; the decision log in
 the overview says what is settled.
 
+The experiments planned for a real phone (Fennec's persistent-storage prompt,
+installation, OPFS with SQLite-WASM, a WebRTC data channel) were run on a baseline
+device; the measurements and what follows from them are in the architecture
+document, section 3.4.
+
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)
 - [Food and nutrition](docs/design/03-food-and-nutrition.md)

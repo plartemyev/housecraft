@@ -1,6 +1,6 @@
 # Housecraft — overview
 
-Status: draft v3 (2026-12-16). The decision log (§7) records what is settled; §8
+Status: draft v4 (2026-12-16). The decision log (§7) records what is settled; §8
 lists what is deferred.
 
 ## 1. Purpose
@@ -171,16 +171,19 @@ Phase order accepted on 2026-12-16.
 | D30 | Retention: the hub keeps the full log; clients keep state and the events since the latest snapshot. A snapshot carries a vector clock; late events behind it are rebased from hub history. A detail tier is designed and optional | Proposed | 10 §6, 06 §5.5 |
 | D31 | Languages after the first release: Chinese, French, Dutch, Arabic, Portuguese. The design accommodates them now | Accepted | 09 §12 |
 | D32 | Accounts are per currency; spending may take an account negative. The overview shows total available in the viewer's preferred currency with the rate date; cross-currency settlement is a transfer between accounts at the rate of the transfer date | Accepted | 04 §2.2, 04 §2.4 |
+| D33 | Client database: SQLite-WASM over the `opfs-sahpool` VFS, which needs no COOP/COEP headers and commits a single entry in about 50 ms on the baseline device; one tab owns the database at a time, elected with a Web Lock | Proposed | 06 §3.1, 06 §3.4 |
+| D34 | Support floor: Android 7 with Fennec 143, the oldest engine the client meets; speed is judged on such a device | Proposed | 06 §3.4 |
 
 ## 8. Deferred to later sessions
 
-Design questions are closed. Three entries in the decision log remain Proposed and
-are validated by the implementation spike: D18 (pure SQL projections), D21
-(generated physical diagrams) and D30 (retention detail tier). Parked by the owner's
-decision:
+Design questions are closed. Five entries in the decision log remain Proposed:
+D18 (pure SQL projections), D21 (generated physical diagrams) and D30 (retention
+detail tier), which the implementation spike validates, and D33 and D34, which wait
+for the owner's acceptance. The experiments on a real phone (Fennec's
+persistent-storage prompt, installation, OPFS with SQLite-WASM, a WebRTC data
+channel) were run on 2026-12-16 on the baseline device (06 §3.4). Parked by the
+owner's decision:
 
-- Experiments on a real phone: Fennec's persistent-storage prompt, installation,
-  OPFS with SQLite-WASM, a WebRTC data channel.
 - Benchmarks of the vision model on the hub: Vulkan against CPU, and the choice of
   model.
 - The first implementation spike (06 §15), including whether every projection can

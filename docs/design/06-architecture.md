@@ -1,7 +1,8 @@
 # Architecture
 
-Status: draft v3 (2026-12-16). Related decisions: D1–D6, D10, D15, D18, D28, D30.
-Facts about browsers and libraries were checked against the sources in §18.
+Status: draft v4 (2026-12-16). Related decisions: D1–D6, D10, D15, D18, D28, D30,
+D33, D34. Facts about browsers and libraries were checked against the sources in §18
+and measured on the baseline device (§3.4).
 
 ## 1. Requirements
 
@@ -58,21 +59,35 @@ Facts about browsers and libraries were checked against the sources in §18.
 | `localStorage` | UI preferences: last view, list sizes |
 
 The database runs in a dedicated worker, because synchronous file handles in OPFS
-exist only there. The page talks to it by message passing. One tab writes at a time.
+exist only there. The page talks to it by message passing. One tab writes at a time,
+and on the baseline device (§3.4) that has to mean more than good intentions: a
+second tab that arrives while a write transaction is open is refused, and with the
+`opfs-sahpool` VFS a second tab is refused as long as the first one is open. One tab
+therefore *owns* the database: it holds a Web Lock (`navigator.locks`) while it is
+open, and any other tab of the origin waits for the lock or says that the app is
+already open elsewhere.
 
 ### 3.2 Support in the target browsers
 
 | Capability | Firefox desktop | Fennec F-Droid | Chromium/Chrome | Source |
 | --- | --- | --- | --- | --- |
-| IndexedDB, service workers, WebRTC data channels | Yes | Yes | Yes | Long-standing in all three |
-| OPFS (`navigator.storage.getDirectory()`) | Since 111 | Same engine | Desktop 86, Android 109 | MDN compatibility data |
-| `createSyncAccessHandle()` | Only inside a dedicated worker | Same | Same | MDN |
-| `navigator.storage.persist()` | Since 57; Firefox asks the user with a prompt | Same engine; confirm on the device | Since 55 | MDN compatibility data, MDN quotas page |
-| `BarcodeDetector` | No | No | Yes, platform-dependent | MDN, caniuse, Bugzilla 1553738 |
+| IndexedDB, service workers, WebRTC data channels | Yes | Yes, verified on the device | Yes | Long-standing in all three; §3.4 |
+| OPFS (`navigator.storage.getDirectory()`) | Since 111 | Same engine, verified | Desktop 86, Android 109 | MDN compatibility data; §3.4 |
+| `createSyncAccessHandle()` | Only inside a dedicated worker | Same, verified; a second handle on an open file fails with `NoModificationAllowedError` | Same | MDN; §3.4 |
+| SQLite-WASM VFS `opfs` | Needs the COOP and COEP response headers, because it uses `SharedArrayBuffer` | Verified under those headers | Same | sqlite.org persistence guide |
+| SQLite-WASM VFS `opfs-sahpool` | No special headers; one connection to a database at a time | Verified | Same | sqlite.org persistence guide |
+| SQLite-WASM VFS `opfs-wl` | Needs `Atomics.waitAsync()` | Not in Gecko 143, present in Gecko 161 | Since 2025 | sqlite.org persistence guide; §3.4 |
+| `navigator.storage.persist()` | Since 57; Firefox asks the user with a prompt | Verified: a prompt, and both answers are remembered per origin | Since 55 | MDN compatibility data, MDN quotas page; §3.4 |
+| Installing the web app from the browser's menu | Not applicable | Needs HTTPS: "Add app to Home screen" installs an app that opens without browser controls; over plain HTTP only a shortcut to a browser tab | Menu entry or an install prompt | §3.4 |
+| A private certificate authority | `about:config` | Not trusted unless the hidden setting "Use third party CA certificates" is switched on; verified on the device | Not trusted by default | §18; §3.4 |
+| WebRTC data channel, largest single message | 1 GiB | 1 GiB, but 256 KiB when the peer is Chromium | 256 KiB | §3.4 |
+| `BarcodeDetector` | No | No, verified | Yes, platform-dependent | MDN, caniuse, Bugzilla 1553738 |
 
 Fennec F-Droid is built from the current Firefox release, so it carries the same
-storage engine as desktop Firefox. SQLite-WASM is the SQLite project's own build,
-documented at sqlite.org.
+storage engine as desktop Firefox. Releases after 143 need Android 8, so a phone on
+Android 7 stays on Gecko 143: it is the oldest engine the client meets and the
+baseline of §3.4. SQLite-WASM is the SQLite project's own build, documented at
+sqlite.org.
 
 What MDN documents about persistence: origin data is *best-effort* by default and is
 evicted, least recently used first, when the device runs low on storage. Eviction
@@ -83,11 +98,70 @@ may use up to half the disk. The app therefore asks for persistent storage on fi
 run, shows whether it got it, and treats the hub and the backups as the durable
 copies.
 
+Measured on the baseline device: the prompt names the origin, and *Allow* as well as
+*Don't allow* is remembered, so a later call returns at once without asking; a user
+who declined has to change it in the browser's site settings. Allowing raised the
+quota from a tenth of the data partition to half of it. Installing the app does not
+by itself grant persistence, so the request stays necessary.
+
 ### 3.3 Provenance
 
 The WASM build is pinned to a SQLite release and vendored from sqlite.org together
 with its JavaScript glue, served from our origin like every other asset. It is the
 only third-party code in the frontend besides LozadJS.
+
+### 3.4 The baseline device
+
+The floor the client has to work on is a phone on Android 7 with a 32-bit ARM
+processor and 2 GB of memory. Android 7 cannot install Fennec F-Droid after 143, so
+Gecko 143 is the oldest engine the client meets, and a browser that no longer
+receives updates (§17). The measurements below were taken
+on such a phone on 2026-12-16, with SQLite-WASM 3.54.1, pages served from the phone
+itself, and Chromium 159 on a desktop machine as the other WebRTC peer.
+
+| Operation | Result |
+| --- | --- |
+| SQLite-WASM loaded in a dedicated worker | 1–2 s |
+| 5,000 events in one transaction, VFS `opfs-sahpool` | 0.8–1.7 s |
+| One event committed on its own, VFS `opfs-sahpool` | 47 ms |
+| The same two operations, VFS `opfs` | 1.1 s; 139 ms per commit |
+| `GROUP BY` over 5,200 events | 72–119 ms |
+| 200 single-row changes applied and rolled back | 47–82 ms with `opfs-sahpool`, 310 ms with `opfs` |
+| 1 MiB written to and read from a plain OPFS file | 23–36 ms written and flushed, 2–5 ms read |
+| Events still there after the browser was killed | Yes; `integrity_check` ok |
+| Service worker registered, activated and in control | 0.25–0.5 s |
+| Application shell from the cache, server down, browser cold-started | Yes, in a tab and as an installed app |
+| WebRTC offer and answer, complete with candidates | 0.6–0.7 kB each |
+| WebRTC data channel, phone to desktop Chromium, 1 MiB each way | 0.4 s each way, about 20 Mbit/s |
+| WebRTC round-trip time on the LAN | 5–8 ms |
+
+What follows from it:
+
+- Single entries commit in the foreground; a receipt with hundreds of lines goes
+  into one transaction. `opfs-sahpool` is the faster VFS for both, and it needs no
+  response headers (§3.1, D33).
+- A what-if preview that writes and rolls back 200 changes takes 47–82 ms, which is
+  at the limit of the budget of 50 ms (01 §4); a preview computed by `SELECT` over
+  the pending changes, without writing, is the shape to aim for.
+- A message to a Chromium peer is at most 256 KiB, and both engines reject a larger
+  one with an exception instead of dropping the channel. A group that is larger
+  travels as several messages that the receiver joins before applying it (§5.3).
+- The WebRTC descriptions are small enough to carry by hand as they are, before any
+  compression (§6.3).
+- On one LAN, ordinary UDP packets travelled both ways between a phone and the
+  virtual machine, a broadcast datagram reached the machine from the phone, but a
+  broadcast datagram did not reach the phone: its Wi-Fi was in power-save mode. A
+  web page cannot send a broadcast in any case, so introductions stay hand-carried
+  and nothing in the design relies on one.
+
+The same probes ran on the current engine, Gecko 161 in a 64-bit Android 16 virtual
+machine. SQLite-WASM loads in 0.3 s, 5,000 events take 0.5 s, `GROUP BY` 44 ms and
+the 200-change what-if 93 ms with `opfs-sahpool`; `opfs-wl` is available there and
+behaves like `opfs`; data survived a killed browser, and the shell started from the
+cache with the server down. A single commit took 150 ms in that machine, an artefact
+of its emulated disk, which says nothing about a real device of that class. Its
+browser gathered no ICE candidates on any of its networks, even with an adapter on
+the real LAN, so the data channel was not exercised there.
 
 ## 4. One definition, many uses (D18)
 
@@ -148,9 +222,12 @@ POST /api/v1/sync            (or the same JSON over a data channel)
 The caller applies what it receives, updates its vector clock and repeats until
 neither side has anything left. Merging is idempotent on `dev:seq`. Responses are
 paginated only at group boundaries: `more: true` means the caller repeats with its
-updated vector clock for the next page, and a group is never split across pages or
-messages. Request and response size limits allow one whole group (a shopping run may
-be about a thousand small events). A peer that no longer holds events below its
+updated vector clock for the next page, and a group is never split across pages.
+Request and response size limits allow one whole group (a shopping run may be about
+a thousand small events). Over a data channel one message is at most 256 KiB
+(§3.2), so a group larger than that travels as several messages that carry the
+group's id, and the receiver applies the group when the last one has arrived. A peer
+that no longer holds events below its
 snapshot boundary cannot serve them; it offers its snapshot instead (§5.5) or
 directs the caller to another holder.
 
@@ -239,9 +316,15 @@ later events, A would recompute that one key from its history (02 §11).
   another's change at once while the hub is not on the path.
 - **Introductions by hand.** The initiator's device produces one text blob: the
   offer with all connection candidates gathered *before* the blob is made, so one
-  copy is enough (no trickle). The blob is compressed and base64-encoded, about a
-  kilobyte, and travels by clipboard, by a messaging app, or as a QR code shown on
-  another screen. The other device answers with a second blob.
+  copy is enough (no trickle). Measured on the baseline device, such an offer or
+  answer is 0.6–0.7 kB before compression (§3.4); the blob is base64-encoded and
+  travels by clipboard, by a messaging app, or as a QR code shown on another
+  screen. The other device answers with a second blob.
+- **Who offers.** The offering side is the one that starts the connection checks.
+  When only one of the two devices can reach the other, the device that *cannot* be
+  reached offers and the reachable one answers; phone to desktop was measured in
+  that shape across a network address translation. Where both reach each other, as
+  on one hotspot, either side can offer.
 - **Security.** DTLS encrypts the channel. The certificate fingerprint inside the
   description identifies the peer; because the owner carries the description
   personally, that is an authentication (§7). A short safety code computed from
@@ -252,7 +335,9 @@ later events, A would recompute that one key from its history (02 §11).
 - **Limits.** Only when both devices are switched on at the same time, and phones
   need a way to hand over a kilobyte of text. QR display on the client needs a QR
   encoder of our own, since no third-party library is allowed; clipboard comes
-  first.
+  first. Local discovery by broadcast cannot replace the introduction: a web page
+  has no broadcast, and the phone on Wi-Fi in power-save mode received no UDP
+  broadcast from the LAN (§3.4).
 
 The sync layer is written against a small transport interface, so HTTPS and the
 data channel are two modules behind the same messages.
@@ -326,8 +411,11 @@ events only (10 §6).
   work.
 - Offline is visible and calm: an outbox count and the time of the last sync.
   Nothing waits for the network.
-- Installed from the browser's menu; persistent storage is requested on first run
-  and its status shown.
+- Installed from Fennec's menu with "Add app to Home screen". That entry appears
+  only for an HTTPS origin with a manifest, icons of 192 px and 512 px, and a
+  service worker; the installed app opens without browser controls. Installing
+  does not grant persistent storage, so it is still requested on first run and its
+  status shown (§3.2).
 - Labels carry a short code and a QR code rendered on the hub. Firefox has no
   `BarcodeDetector`, and camera scanning would need a third-party library. So:
   typed codes, a keyboard-style barcode scanner on the desktop, or the system
@@ -361,8 +449,12 @@ quantization and is sized against the hub's actual hardware.
 
 ## 15. Verification strategy
 
-Real-phone experiments and model benchmarks are deferred to later sessions (01 §8).
-The list is what the implementation sessions will run.
+The real-phone experiments ran on 2026-12-16 on the baseline device (§3.4); the
+vision-model benchmarks remain deferred (01 §8). The list is what the implementation
+sessions will run. The device part uses a small rig: a static server on the phone
+serves the probe pages at `http://localhost`, which is a secure context; every page
+posts its steps to that server and takes its next address from it, so a session is
+driven over adb without touching the browser's toolbar.
 
 - **Merge convergence.** Property-based tests deliver event streams shuffled,
   partitioned and duplicated; every replica must compute identical tables. The same
@@ -376,7 +468,8 @@ The list is what the implementation sessions will run.
   token must fail; a module token must not be able to write to the log.
 - **UI.** Playwright with the system Chromium for flows with the network cut;
   Firefox through Playwright's Firefox build; Fennec on a real device over adb for
-  what engines differ in (persistent storage prompt, install, service worker, OPFS).
+  what engines differ in (persistent storage prompt, install, service worker, OPFS),
+  repeated on the baseline device for every release.
 - **Drills.** Hub switched off for a day; a phone wiped and restored from a bundle.
 
 ## 16. Reading of the coding rules
@@ -404,6 +497,8 @@ applied liberally here and kept as an ideal to strive for (D20):
 | Entry discipline decays and the system lies | Inbox flow, labels, weekly counts, low-friction forms, receipt photos |
 | Phone storage evicted or wiped | Persistent storage request; the hub is authoritative; bundles |
 | Canonical address changes and orphans a replica | Decide before pairing; hostname, never an IP |
+| A private certificate authority is tried on the hub | Fennec ignores it unless a hidden setting is changed; the hub's certificate comes from a public authority (D28) |
+| A phone that stays on Android 7 runs Fennec 143, which receives no more updates | It is the floor, not a recommendation: such a phone is used behind the household VPN only (§7), and D34 lets the floor rise when the last such phone is retired |
 | Stale device restore pushes old data | The hub refuses regressed sequences |
 | WebRTC introductions are too clumsy to be used | They are the second path, not the first; clipboard first, measure before adding QR |
 | Approval fatigue for tool proposals | Proposals are batched, previewed and approved in bulk (08 §3) |
@@ -433,6 +528,13 @@ applied liberally here and kept as an ideal to strive for (D20):
   protocols <https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols>,
   perfect negotiation <https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Perfect_negotiation>.
 - Fennec F-Droid: <https://f-droid.org/en/packages/org.mozilla.fennec_fdroid>.
+- Mozilla, "Raising the Minimum Android Version for Firefox" (2025): from Firefox
+  144 on, Android 8 is the minimum and 143 is the last release for Android 7,
+  <https://blog.mozilla.org/futurereleases/2025/09/15/raising-the-minimum-android-version-for-firefox>.
+- Fennec and certificate authorities of the operating system: Jeroen HD,
+  "Firefox for Android: using a custom certificate authority" (2021),
+  <https://blog.jeroenhd.nl/article/firefox-for-android-using-a-custom-certificate-authority>;
+  Fenix issue 3728, <https://github.com/mozilla-mobile/fenix/issues/3728>.
 - Barcode Detection API: <https://developer.mozilla.org/en-US/docs/Web/API/Barcode_Detection_API>,
   <https://caniuse.com/mdn-api_barcodedetector>.
 - llama.cpp on integrated GPUs through Vulkan:
