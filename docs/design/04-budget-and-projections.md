@@ -54,7 +54,7 @@ corrected with a reversing transaction, never by editing.
 
 At the till on the phone, single item or basket, later from a photo, or in batches at
 home; recurring rules for subscriptions, taxes, insurance, loans and fees
-(`{template, frequency, next_on, indexation, end_on}`); imports from bank statements
+(`{template, frequency, next_on, indexation_ppm, end_on}`); imports from bank statements
 later, not in the first implementation. Entry itself is described in 07 §4.
 
 ### 2.4 Currencies and exchange rates
@@ -72,14 +72,16 @@ later, not in the first implementation. Entry itself is described in 07 §4.
   visible; this is an explicit representation, not a mixed-currency account. Locked
   money is shown separately (2.5). Reports convert at the rate of the report date and
   say so.
-- **Exchange rates are data**: `fx_rate {id, on, base, quote, rate, source}`. They
-  come through a provider interface. The first implementation uses a readily
-  available international feed — Frankfurter, a free open-source API that collects
+- **Exchange rates are data**: `fx_rate {id, on, base_currency, quote_currency,
+  rate_micro, source, note}`. They come through a provider interface. The first
+  implementation uses a readily available international feed — Frankfurter, a free
+  open-source API that collects
   rates from over a hundred central banks and serves historical rates, is the first
   candidate. At installation the provider is checked for every currency pair the
   household uses and for past dates.
-- The hub fetches rates daily as a job, records them as `fx_rate` events (the hub is
-  a device), and caches them, so conversion works when the link is down. A user may
+- A phone fetches rates daily when it has a network, records them as `fx_rate` events
+  and caches them, so conversion works offline; the hub, when it exists, is a device
+  and does the same (13 §3). A user may
   type a rate for one transaction or transfer; that is another `fx_rate` row with
   source `manual` referenced by the record, so it does not collide with the
   provider's rate for the same pair.
@@ -197,8 +199,8 @@ gets noticed.
 
 ### 4.7 Assumption records
 
-`assumption`: `{key, value_low, value_high, unit, valid_from, valid_to, source,
-confidence}`. Examples: "generator burn rate 1.8 l/h (measured, three runs)",
+`assumption`: `{key, value_low_micro, value_high_micro, unit, valid_from, valid_to,
+source, confidence}`. Examples: "generator burn rate 1.8 l/h (measured, three runs)",
 "food inflation 8 % a year (owner estimate)". Reports link each projected figure to
 its assumptions.
 
@@ -246,8 +248,8 @@ preferred currency.
 ### 5.4 Where it appears
 
 In every expense form (single item, the basket total, the recurring-rule editor),
-and as an API call for external tools (08 §5). The same mechanism answers "what if
-the income changes" for free.
+and as an API call for external tools when the hub returns (08 §5, D44). The same
+mechanism answers "what if the income changes" for free.
 
 ## 6. Reports
 

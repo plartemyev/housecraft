@@ -43,8 +43,9 @@ this system: a page cannot be found or waited for on a network, and the baseline
 device computes at about a hundredth of a desktop core. The web client is parked.
 The client is a native Android app in C23, with LVGL on SDL3 for the interface.
 The hub is parked as well: in C23 on the same core as the app when it returns,
-and optional for good. For now there are phones only, synchronising with each
-other directly. Implementation has not started.
+and optional for good. Receipts read on the device or on the hub are parked too;
+purchases are typed for now. For now there are phones only, synchronising with
+each other directly. Implementation has not started.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

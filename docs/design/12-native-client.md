@@ -2,7 +2,7 @@
 
 Status: draft v3 (2026-12-16). The owner's decisions of that day are in §12;
 the questions still open are at the end of it. No code is written until the
-owner starts it. Related decisions: D1, D2, D6, D18, D20, D35–D53. The research
+owner starts it. Related decisions: D1, D2, D6, D18, D20, D35–D55. The research
 that led here is in 11; the shared core and the optional hub are in 13.
 
 ## 1. Direction
@@ -62,7 +62,7 @@ numbers: NEON is on by default for `armeabi-v7a`.
 | Finding devices (D4) | WebRTC data channel, descriptions by hand | Discovery on the network, Wi-Fi Aware, an explicit introduction (§7) |
 | While closed | Nothing | A job scheduled by the system (§7) |
 | Device to device security | DTLS and a fingerprint in the description | TLS and a handshake signed with the device keys (§7.6) |
-| Formats and plurals (09) | `Intl` | Data and our own formatter, or a library (§8) |
+| Formats and plurals (09) | `Intl` | ICU4C for locale rules and formats; message catalogs ours (§8) |
 | The hub (D5) | Python | Parked; C23 on the same core when it returns (13) |
 | Installation and updates | Installed from the browser | A package; updates signed by the project |
 | Support floor (D34) | Android 7 with Gecko 143 | Android 7; the NDK goes down to API 21 |
@@ -166,7 +166,7 @@ so:
   pairing screen is open, which is the user's deliberate act.
 - The rate is low and falls when nobody answers.
 - Nothing is announced over a cellular link, where there is nobody to find, and
-  no synchronisation traffic crosses it without a relay.
+  no synchronisation traffic crosses it without a relay or a VPN tunnel (D51).
 - Whoever is found still has to prove a key in the device directory before a
   single event moves (§7.6).
 - Between meetings there is nothing to see at all: the phones keep each other's
@@ -179,8 +179,9 @@ Not done, by the owner's decision: advertising under the service type of a
 known product (its applications would list a device that is not theirs), and
 carrying over another program's discovery protocol. What is taken from other
 software is the ideas: announcements that fall silent when nobody answers, and
-a way to meet again when addresses change. The service type and the port are
-chosen in the second spike, unremarkable by the rules above.
+a way to meet again when addresses change. The announcement format is private
+to our implementation (D46); its multicast address and port are chosen in the
+second spike, unremarkable by the rules above.
 
 ### 7.3 While the app is closed (D38, D45)
 
@@ -252,7 +253,7 @@ next. Then:
 3. If a remembered address has gone stale, the knock is not answered. The
    other direction repairs it: each knock carries the sender's current
    addresses, signed, so one direction is enough to correct the address book.
-5. Days of events are small: about 0.15 MB of compressed events a day, about
+4. Days of events are small: about 0.15 MB of compressed events a day, about
    1 MB a week (10 §4), and a snapshot instead past 50,000 events (06 §5.5).
    A synchronisation takes seconds.
 
@@ -317,7 +318,9 @@ with the phones unplugged.
 | A multicast lock held all the time: every broadcast and multicast frame on the network wakes the processor | "Noticeable" by the documentation; a fifth of the charge an hour has been reported on a busy network |
 
 The second row is arithmetic from a few seconds at a few hundred milliamperes a
-few times an hour. The tail of each wake, the moment the system stays up
+few times an hour, and assumes one peer knocking; with more phones a listener
+wakes more often. Two phones are enough for the first measurement; more are
+measured later if needed. The tail of each wake, the moment the system stays up
 afterwards, can double it.
 
 **What can go wrong, and the answer.**
@@ -387,8 +390,8 @@ Candidates, to be confirmed one by one before adoption:
 | Compression | zstd | BSD or GPL-2.0, to choose | Yes |
 | Platform layer | SDL3 | zlib | Yes |
 | Widgets | LVGL | MIT | Yes |
-| Text | FreeType; HarfBuzz for shaping; utf8proc | FTL or GPL-2.0; MIT-like; MIT | Yes |
-| Discovery | Our own code (D46); a public-domain DNS-SD library is the alternative | — | Yes |
+| Text and formats | FreeType (fonts); HarfBuzz (shaping); ICU4C (locale data, formats, collation, plurals, bidi) | FTL or GPL-2.0; MIT-like; Unicode License v3 | Yes |
+| Discovery | Our own code (D37, D46); a private announcement format | — | Yes |
 | Inference (parked, D42) | ncnn; ONNX Runtime | BSD-3-Clause; MIT | The engines yes; their C++ runtime (below) is to be checked |
 
 Excluded by the licence: TensorFlow Lite, MNN, OpenCV 4, OpenSSL 3, AndroidX,
@@ -400,15 +403,19 @@ bring a C++ runtime that is Apache-2.0 with an exception; whether that
 exception satisfies GPL-2.0 is to be checked before the first of them is
 linked.
 
-Formats and plurals: the interface of 09 depends on the browser's `Intl`.
-Bionic, Android's C library, has no locale data. In C these come from data
-(CLDR-derived files, as 09 §3 and §12 intend) and from a Unicode library, or
-from ICU, whose licence is to be checked.
+**Locale data and formats (D55).** ICU4C supplies CLDR plural rules, number,
+currency and date formats, relative time, collation, normalization and bidi;
+message catalogs and their layout stay ours (09 §3). Since ICU 58 its licence is
+the Unicode License v3, permissive and GPL-compatible. It has C APIs over a C++
+implementation with minimal C++ runtime dependencies; that runtime is checked
+with the other third-party engines (D48). The system's ICU is not available to
+the NDK below API 31, so ICU4C is bundled statically with its data subset to the
+chosen locales and features; package size is measured in the first spike.
 
 ## 9. Receipts
 
-Parked (D42). A purchase is entered by hand, one item or a basket (07 §4), and
-a photograph waits in the outbox. When the work resumes there are two routes:
+Parked (D42). A purchase is entered by hand, one item or a basket (07 §4); no
+photograph is captured while parked. When the work resumes there are two routes:
 on the device, where the eight cores of the baseline device do 7.19 GMAC/s
 (§2) and the expectation is seconds, and on the hub, when there is one (13).
 
@@ -423,8 +430,9 @@ on the device, where the eight cores of the baseline device do 7.19 GMAC/s
 - The NDK has a flag for devices with 16 KB memory pages
   (`ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`); which current devices need it is to
   be checked.
-- Installed from the project's own site or from an F-Droid build; no shop is
-  needed for a household.
+- Distributed as APK files in the plain public repository, with a manifest in
+  the same repository for in-app updates; no shop or separate site is needed
+  for a household.
 - To check on the floor device: that a bundled TLS library is trusted for the
   certificates the household's other devices present, and vice versa.
 
@@ -468,16 +476,17 @@ and the first linking of each library settle:
 
 1. Whether each phone's network chip wakes it for a knock, and what the listener
    costs: the second spike, with the phones unplugged (§7.3).
-2. The service type and the port of the announcement (§7.2): chosen in the
-   second spike.
-3. The C++ runtime that third-party engines bring, and ICU, against
+2. The multicast address and the port of the private announcement (§7.2):
+   chosen in the second spike.
+3. The C++ runtime that third-party engines, including ICU4C, bring against
    GPL-2.0-only (§8).
 4. The hub's libraries, when it returns (13 §6).
 
 ## 13. Spikes, in order
 
-Each is time-boxed and ends in measured numbers on the baseline device. None
-has started; the owner starts them.
+Each is time-boxed and ends in measured numbers, on the baseline device where it
+applies (the second spike also needs a second, current telephone). None has
+started; the owner starts them.
 
 1. **Interface.** On the baseline device: build, install, a list of five
    thousand rows scrolling, a text field with the system keyboard in two
@@ -491,7 +500,7 @@ has started; the owner starts them.
    screens off, and read from the system's battery statistics: how often they
    met, the longest gap, and what the listener and the knocks cost; the same on
    the baseline device and on a current telephone. This needs a second
-   telephone.
+   telephone; two are enough for the first measurement.
 3. **Storage and pairing.** Bundled SQLite with the schema and projections;
    two devices pairing with the signed handshake and the safety code, with no
    hub; a bundle exported, cleared, and restored.
@@ -534,7 +543,6 @@ has started; the owner starts them.
 - A messenger that reports waking on incoming traffic once exempt from battery
   optimisation: Briar, issue 821
   (<https://code.briarproject.org/briar/briar/-/issues/821>).
-- A single-header DNS-SD library: <https://github.com/mjansson/mdns>.
 - mbed TLS, licence: <https://github.com/Mbed-TLS/mbedtls/blob/development/LICENSE>.
 - ncnn: <https://github.com/Tencent/ncnn>; ONNX Runtime, the C API:
   <https://onnxruntime.ai/docs/get-started/with-c.html>.

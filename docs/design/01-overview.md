@@ -57,7 +57,7 @@ Non-goals (for now)
   co-edit.
 - N5. A hub in the first version, and any client but the Android app: phones
   only, synchronising directly (D41, D44).
-- N5. Medical or dietary prescriptions. The nutrition module informs; it does not
+- N6. Medical or dietary prescriptions. The nutrition module informs; it does not
   diagnose.
 
 ## 3. Principles
@@ -80,7 +80,7 @@ Non-goals (for now)
 8. **Data over code.** Recipes, norms, yields, categories, currencies, horizons and
    languages are records and files, never branches in code.
 9. **Define once, derive the rest.** Each concept has one definition; schemas,
-   diagrams and validation are generated from it (06 §4).
+   diagrams and validation are generated from it (13 §5).
 10. **Tools propose, people dispose.** An edit arriving through the API from a tool
     waits for a user's approval (08 §3).
 11. **Localized from the first line.** Russian and English from the start; locale per
@@ -92,18 +92,17 @@ Non-goals (for now)
 | Phase | Scope | Acceptance |
 | --- | --- | --- |
 | 0 | Design | This document set; decisions closed |
-| 1 | Core: local store and sync (HTTPS, WebRTC, bundle); snapshots and log pruning; inventory with labels; orders and deliveries, single and basket entry; ledger with several currencies, locked money and the what-if preview; kind merge and fuzzy suggestions; Russian and English interface; API v1 with proposals; backups | A day's shopping typed on the phone with the hub switched off; a late-delivery order followed end to end; what-if in under 50 ms; growth measurements recorded (10 §7) |
+| 1 | Core: local store and sync between phones (discovery, direct connection, bundle); snapshots and log pruning; inventory with labels; orders and deliveries, single and basket entry; ledger with several currencies, locked money and the what-if preview; kind merge and fuzzy suggestions; Russian and English interface; backups | A day's shopping typed on the phone with no hub in use; a late-delivery order followed end to end; what-if in under 50 ms; growth measurements recorded (10 §7) |
 | 2 | Receipts: photo capture, jobs on the hub, the optional local vision model | A photographed receipt confirmed with few corrections; manual entry untouched |
 | 3 | Food: yields, recipes, menus, norms and adequacy checks, storage rules; the cookbook data, yield tables first | A week's menu deducts stock gross-to-net and flags allergens and shortfalls |
 | 4 | Projections: all components, scenarios, plan against actual | Every horizon from one month to ten years, reviewed monthly |
 | 5 | Utilities: meters, zoned tariffs, outages, fuel, water, heat; MQTT ingestion | Cost per zone; outage statistics; a freeze alarm |
-| 6 | Packaging: sensor dashboards; an install kit for other households | A second household runs it from the public repository alone |
+| 6 | Packaging: APK files in the public repository with a manifest for in-app updates from the same repository; an install kit for other households | A second household installs and updates from the public repository alone |
 
 Phase order accepted on 2026-12-16. The client changed the same day (D35) and
-the hub was parked (D44): where the table says WebRTC, read a connection
-between devices; phase 1 runs on phones alone, without the HTTPS transport and
-the hub's snapshot; phases 2 and 5 wait. The spikes of 12 §13 come before
-phase 1 (13 §7).
+the hub was parked (D44): phase 1 runs on phones alone, without the HTTPS
+transport, the hub's snapshot or the external API; phases 2 and 5 wait. The
+spikes of 12 §13 come before phase 1 (13 §7).
 
 ## 5. Assumptions
 
@@ -115,8 +114,10 @@ phase 1 (13 §7).
   presence.
 - A4. Locale, currencies, tariff structure, horizons and norm sources are
   configuration. The first household's choices are its own business (§9).
-- A5. Phones are the main input device; laptops and the desktop do bulk work.
-- A6. Metering and temperature sensors arrive later, over MQTT or HTTPS.
+- A5. Phones are the main input device; laptops and the desktop are parked
+  (D41).
+- A6. Metering and temperature sensors arrive later, over MQTT or HTTPS; they
+  wait for the hub (D44).
 - A7. Devices reach the hub through a private VPN. The network is nevertheless
   treated as public (06 §7). Parked with the hub (D44).
 - A8. The repository is public. The household's own facts and copyrighted sources
@@ -135,7 +136,7 @@ phase 1 (13 §7).
 | [03 Food and nutrition](03-food-and-nutrition.md) | Recipes, yields, menu plans, nutrition baseline, the 1980 field cookbook as a data source |
 | [04 Budget and projections](04-budget-and-projections.md) | Ledger, currencies, locked money, projection engine, what-if preview, scenarios |
 | [05 Energy and utilities](05-energy-and-utilities.md) | Power balance, fuel, outages, water, heat, sensor ingestion |
-| [06 Architecture](06-architecture.md) | Client storage, single definitions, sync, transports, security, hub, deployment, verification |
+| [06 Architecture](06-architecture.md) | Client storage, single definitions, sync, transports, security, hub, deployment, verification (the record of the parked web client) |
 | [07 Procurement](07-procurement.md) | Wish list, orders paid before delivery, receipts from a photo, imports and the sorting queue |
 | [08 External API](08-api.md) | Contract, scopes, proposals and approvals, readiness for an MCP server |
 | [09 Localization](09-localization.md) | Languages, formats, localized data, process, languages to come |
@@ -181,12 +182,12 @@ phase 1 (13 §7).
 | D30 | Retention: the hub keeps the full log; clients keep state and the events since the latest snapshot. A snapshot carries a vector clock; late events behind it are rebased from hub history. A detail tier is designed and optional | Accepted; revised (D52) | 10 §6, 06 §5.5 |
 | D31 | Languages after the first release: Chinese, French, Dutch, Arabic, Portuguese. The design accommodates them now | Accepted | 09 §12 |
 | D32 | Accounts are per currency; spending may take an account negative. The overview shows total available in the viewer's preferred currency with the rate date; cross-currency settlement is a transfer between accounts at the rate of the transfer date | Accepted | 04 §2.2, 04 §2.4 |
-| D33 | Client database: SQLite-WASM over the `opfs-sahpool` VFS, which needs no COOP/COEP headers and commits a single entry in about 50 ms on the baseline device; one tab owns the database at a time, elected with a Web Lock | Proposed | 06 §3.1, 06 §3.4 |
-| D34 | Support floor: Android 7 with Fennec 143, the oldest engine the client meets; speed is judged on such a device | Proposed | 06 §3.4 |
+| D33 | Client database: SQLite-WASM over the `opfs-sahpool` VFS, which needs no COOP/COEP headers and commits a single entry in about 50 ms on the baseline device; one tab owns the database at a time, elected with a Web Lock | Parked (D35) | 06 §3.1, 06 §3.4 |
+| D34 | Support floor: Android 7 with Fennec 143, the oldest engine the client meets; speed is judged on such a device | Accepted | 06 §3.4, 12 §4 |
 | D35 | The web client is parked and the next client is designed as a native Android app: no web technologies in the interface, C wherever possible; 06 stays as the record of the web design | Accepted | 11, 12 §1 |
 | D36 | Interface of the native client: LVGL on SDL3, written in C; a screen reader is not available for it | Accepted | 12 §6 |
-| D37 | Devices find each other on every network, discreetly: on a shared network by DNS-SD or a broadcast datagram, by Wi-Fi Aware where it exists, otherwise by an explicit introduction; a plain connection with TLS and a handshake signed with the device keys | Accepted | 12 §7 |
-| D38 | Synchronisation while the app is closed: a job scheduled by the system, periodically, light on the battery; its last clause is taken back by D45 | Accepted | 12 §7.3 |
+| D37 | Devices find each other on every network, discreetly: on a shared network by DNS-SD or a broadcast datagram, by Wi-Fi Aware where it exists, otherwise by an explicit introduction; a plain connection with TLS and a handshake signed with the device keys | Accepted; revised (D46) | 12 §7 |
+| D38 | Synchronisation while the app is closed: a job scheduled by the system, periodically, light on the battery; its last clause is taken back by D45 | Accepted; revised (D45) | 12 §7.3 |
 | D39 | Licence: GPL-2.0-only; a library is linked only under a licence that mixes with it | Accepted | 12 §8 |
 | D40 | Shims in Java only, none in Kotlin, as little as necessary: the Kotlin runtime is Apache-2.0 and does not mix with D39 | Accepted | 12 §5, §8 |
 | D41 | Desktop and laptops: the C application and the web client are parked | Accepted | 12 §4 |
@@ -195,39 +196,45 @@ phase 1 (13 §7).
 | D44 | The hub is parked: phones only, synchronising directly. It returns later and stays optional; every function works without it | Accepted | 13 |
 | D45 | A listener kept by a foreground service that holds no wake lock while idle; the user exempts the application from battery optimisation, and then the listener shows no persistent notice wherever the platform allows none | Accepted | 12 §7.3 |
 | D46 | Discretion: look unremarkable; our own implementation, which takes the ideas of other software and none of their mechanisms | Accepted | 12 §7.2 |
-| D47 | All phones are equal, and each keeps the full archive | Accepted | 12 §7.3, 13 §4 |
+| D47 | All phones are equal, and each keeps the full archive | Accepted; revised (D52) | 12 §7.3, 13 §4 |
 | D48 | C++ inside third-party code is acceptable, through its C interface | Accepted | 12 §8 |
 | D49 | `schema.sql` and JSON Schema files are the single source; a generator in C23 derives the C structures, the codecs, the validation and the physical diagrams. D18 and D21 revised | Accepted | 13 §5 |
 | D50 | Messages between devices are JSON | Accepted | 13 §2 |
 | D51 | Every phone knocks every 15 minutes, whenever it has a local network or an active VPN interface, and at once when such an interface appears | Accepted | 12 §7.3 |
 | D52 | A phone keeps the full archive until its database passes 1 GB or a tenth of the free storage, whichever is smaller. D30 revised | Accepted | 13 §4 |
 | D53 | When a peer is missing: a slow search on any VPN or local network, at most once in twelve hours, one address at a time from the phone's own address outward in both directions; and a button, shown only while a peer is missing, for a broadcast or an aggressive search behind a warning and a confirmation. No list of the household's VPNs | Accepted | 12 §7.3 |
+| D54 | Conflicts that sync cannot resolve mechanically are presented to a user for decision, in plain language, with affected values, a recommended option and a preview of every alternative; the decision is recorded as events | Accepted | 13 §4 |
+| D55 | Localization: ICU4C bundled with subset data supplies locale rules and formats; message catalogs remain ours | Accepted | 09, 12 §8 |
 
-D3, D4, D33 and D34 describe the web client's storage and transports. They stay
-as its record and are not built while it is parked (D35). The rows parked with
-the hub return with it, or are revised then. D18, D21 and D30 were re-decided
-without Python and without a hub (D49, D52); their rows keep the original text.
+D3, D4 and D33 describe the web client's storage and transports; they stay as
+its record and are not built while it is parked (D35), and D33 stays parked
+until the web client returns. D34 is accepted: the Android 7 floor carries over
+to the native client (12 §4). The rows parked with the hub return with it, or
+are revised then. D18, D21 and D30 were re-decided without Python and without a
+hub (D49, D52); D37 was revised by D46 (a private announcement, not DNS-SD),
+D38 by D45 and D47 by D52; their rows keep the original text.
 
 ## 8. Open and deferred
 
-The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D53
+The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided and no decision is open. What remains are checks, which the spikes
 and the first linking of each library settle: whether each phone's network chip
-wakes it for a knock and what the listener costs (12 §7.3); the service type
-and port of the announcement (12 §7.2); the C++ runtime of third-party engines
-and ICU against GPL-2.0-only (12 §8); the hub's libraries, when it returns
-(13 §6).
+wakes it for a knock and what the listener costs (12 §7.3); the multicast
+address and port of the private announcement (12 §7.2); the C++ runtime of
+third-party engines, including ICU4C, against GPL-2.0-only (12 §8); the hub's
+libraries, when it returns (13 §6).
 
 Not started, by the owner's decision: implementation, and the spikes of 12 §13
-in that order. Parked with the web client: D3, D4, D33, D34 and the browser
-experiments of 06 §15. Parked with the hub: D10, D14, D15, D26, D28, D29 and
-phases 2 and 5. The findings behind the web client's parking are in 11. Parked
-by the owner's decision:
+in that order (the fourth is parked with D42). Parked with the web client: D3,
+D4, D33 (until the web client returns) and the browser parts of 06 §15. Parked
+with the hub: D10, D14, D15, D26, D28, D29, the external API (08) and phases 2
+and 5. The findings behind the web client's parking are in 11. Parked by the
+owner's decision:
 
 - Benchmarks of the vision model on the hub: Vulkan against CPU, and the choice of
   model.
-- The first implementation spike (06 §15), including whether every projection can
-  stay pure SQL (06 §4), and the growth measurements of 10 §7.
+- The first implementation spike of the parked web client (06 §15), and the
+  growth measurements of 10 §7 (on the native client).
 - Research: deriving age-specific nutrition norms as coefficients of adult norms
   (D22).
 - Implementation choices: meter and sensor hardware classes and the on-site MQTT

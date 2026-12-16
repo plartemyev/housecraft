@@ -13,7 +13,7 @@ questions live there. Update the log when a decision changes.
 - The owner reviews the working tree before every commit. Do not commit or push
   unasked.
 
-## Direction (owner's decisions of 2026-12-16, D35–D44)
+## Direction (owner's decisions, D35–D55)
 
 - **Do not start implementation.** No code until the owner starts it; design
   documents only. The spikes of `docs/design/12-native-client.md` §13 come in
@@ -27,11 +27,11 @@ questions live there. Update the log when a decision changes.
   it — MIT, BSD, ISC, zlib, LGPL-2.1, GPL-2.0, public domain. Not Apache-2.0:
   the Kotlin runtime, AndroidX, TensorFlow Lite, MNN, OpenCV 4, OpenSSL 3.
   C++ inside third-party code is acceptable through its C interface (D48).
-- **Phones only**, equal, each keeping the full archive (D47), finding each
-  other on every network, discreetly and unremarkably, with our own
-  implementation (12 §7). A listener kept by a foreground service (D45)
-  holds no wake lock while idle; every phone knocks every 15 minutes when it
-  has a local network or an active VPN interface (D51).
+- **Phones only**, equal, each keeping the full archive until the D52 threshold
+  (D47, D52), finding each other on every network, discreetly and unremarkably,
+  with our own implementation (12 §7). A listener kept by a foreground service
+  (D45) holds no wake lock while idle; every phone knocks every 15 minutes when
+  it has a local network or an active VPN interface (D51).
 - Messages between devices are JSON (D50). `schema.sql` and JSON Schema files
   are the single source; a generator in C23 derives the rest (D49).
 - **The hub is parked and optional for good**: C23 on the same core as the app

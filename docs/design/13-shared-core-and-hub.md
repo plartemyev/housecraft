@@ -42,7 +42,7 @@ the same tables in both (06 §4).
 | Role | With the hub | Without it, on phones alone |
 | --- | --- | --- |
 | Meeting point | A replica that is always on | Every phone keeps a listener and knocks on the others, all equal (12 §7.3) |
-| Archive | The full log; snapshots for devices that fell behind (D30) | §4 |
+| Archive | The full log; snapshots for devices that fell behind (D30, D52) | §4 |
 | Jobs | Receipt parsing, rollups, exports | Purchases are typed; a photograph waits (D42) |
 | External API | Tools, a future MCP server, approvals (08, D15, D24) | None; every change is made in an app |
 | Sensors | Series over MQTT (05, D10) | Meters are read and typed by hand |
@@ -64,10 +64,13 @@ runs with or without them.
 - **Pairing.** Two phones, a code, and a safety code compared by the people
   holding them (12 §7.6). There is no token and no one-time code from an
   administrator's hub (06 §7).
-- **Falling behind.** A device returning after a long absence takes a snapshot
-  from any peer that has one; 06 §5.5 already lets a peer offer its snapshot.
-  A late event behind a pruned range is rebased from any peer that still holds
-  that key's history.
+- **Falling behind.** A phone builds a snapshot from its state tables and the
+  vector clock of the retained log prefix when it is about to prune at the D52
+  threshold, or when a returning peer asks for one; the compressed snapshot has
+  the format of 06 §5.5. A device returning after a long absence takes a snapshot
+  from any peer that has one. A late event behind a pruned range is rebased from
+  any peer that still holds that key's history; when none does, it becomes a
+  conflict for a user (D54, below).
 - **Backups.** R6, a week of work surviving a wiped phone, rests on three
   things: an event reaching a second phone within the week (the windows of 12
   §7.3); an encrypted bundle exported to a place the user chooses, by hand or
@@ -77,6 +80,43 @@ runs with or without them.
   gets a blob transfer over the connection between devices.
 - **Time.** The hybrid logical clocks already tolerate a phone's clock
   (02 §10).
+
+### Conflicts a user decides (D54)
+
+Most merges resolve themselves by the rules of 02 §11. Two cases cannot be
+settled on a phone alone: a late count whose key history no peer holds, and a
+restored phone whose new events reuse a `dev:seq` already holding different
+events on a peer. The core records such a case as a *conflict* and the app
+presents it as a decision; it never guesses.
+
+The decision screen shows one conflict at a time, in the user's language and plain
+language first:
+
+- **What happened and what it affects.** Item and place by name and location
+  code, the dates and the phones involved; technical fields (HLC, device id,
+  hashes) are behind a "details" control.
+- **What is at stake.** A timeline of the events involved, the numbers before
+  and after each choice, and the effect on stock cover or a projection where
+  relevant.
+- **The choices, with one recommended.** The recommended choice comes first and
+  is marked with one sentence saying why; every choice previews its result.
+  Nothing is applied until the user confirms, and unrelated work is not blocked.
+- **Help.** A short "why this happened" explanation and a link to the relevant
+  device or location; the conflict waits in a "needs decision" inbox and works
+  offline.
+
+For a late count with no history: recount the shelf now (recommended; opens the
+count form for that item and location), keep the current computed level and
+record the late count as not applied, or wait and search for a peer or bundle
+that holds the history. For a restored phone whose sequence collides: keep both
+versions by moving this phone's new local events to a fresh device identity
+(recommended; existing merge rules then apply, with a preview per affected
+item), discard this phone's conflicting local changes (listed item by item), or
+review the affected items one by one.
+
+The chosen resolution is recorded as events (`conflict.resolve`, a new count, or
+re-authored events under a fresh identity), so every phone reaches the same
+state without a special merge rule.
 
 ## 5. One definition, without Python (D18, D21)
 
@@ -96,6 +136,9 @@ generator, in C23, derives the C structures, the codecs and the validation. It
 also derives the physical diagrams from `schema.sql`, which is what D21 asked
 the Python models for. The generator is the first thing written when
 implementation starts.
+
+Settled (2026-12-17): every projection stays pure SQL; `projections.sql` is
+executed as it is, and host code only shuttles rows (D18, D49).
 
 ## 6. The hub when it returns
 
@@ -117,13 +160,15 @@ nothing a household has to leave switched on.
 
 - Phase 1 runs on phones alone: the store, discovery and synchronisation
   between devices, pairing, bundles. The HTTPS transport goes, and so does the
-  snapshot served by the hub.
+  snapshot served by the hub. The external API (08) waits with the hub.
 - Phase 2 waits: receipts read on the device are parked (D42), and the hub's
   job is parked with the hub.
 - Phases 3 and 4, food and projections, are unaffected: they are folds and
   rules of the core.
 - Phase 5 waits: the sensors need the hub.
-- Phase 6 becomes the Android package and its signing.
+- Phase 6 becomes the Android package and its signing, with the install kit for
+  other households: APK files and a manifest for in-app updates live in the
+  plain public repository.
 
 ## 8. What remains
 

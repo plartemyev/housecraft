@@ -98,7 +98,7 @@ have" report: group kinds by `specs` and sum stock per location.
 | `qty_initial` | Amount at creation, base unit |
 | `produced_on`, `expires_on` | Dates; `expires_on` defaults to `produced_on + shelf_life.unopened_days` |
 | `opened_on` | When set, effective expiry is `min(expires_on, opened_on + shelf_life.opened_days)` |
-| `batch_code`, `unit_cost` | As printed on the package; cost per base unit in its currency |
+| `batch_code`, `unit_cost_minor` | As printed on the package; cost per base unit in its currency |
 
 Remaining quantity is always derived (§6.2), never edited directly. Opening applies
 to the whole lot; portions opened at different times are created as separate lots
@@ -111,7 +111,7 @@ to the whole lot; portions opened at different times are created as separate lot
 | `kind_id` | The kind |
 | `serial` | If it has one |
 | `status` | `unsorted`, `ok`, `needs-service`, `broken`, `lent`, `lost`, `retired` |
-| `acquired_on`, `price`, `warranty_until` | Origin and value |
+| `acquired_on`, `price_minor`, `warranty_until` | Origin and value |
 | `home_location_id` | Where it belongs when not in use |
 | `parent_unit_id` | Installed in another unit (a belt inside a washing machine) |
 | `expected_life_months` | For replacement projections (04 §4.2) |
@@ -155,8 +155,9 @@ Rules:
 
 ### 5.2 Labels
 
-The hub renders labels (human-readable code, full path, QR code with the id) as SVG or
-PDF for printing. Labels make the database and the shelves agree with each other;
+Labels (human-readable code, full path, QR code with the id) are rendered as SVG or
+PDF for printing on the hub when there is one, on the phone otherwise (13 §3). Labels
+make the database and the shelves agree with each other;
 without them the location model decays within weeks. A label prints in one language
 chosen for the installation, and its name line is optional: the code alone is enough
 to file a thing. The code is set in large type (D25).
@@ -210,7 +211,7 @@ orders.
 ### 7.2 Order and delivery
 
 - **Order.** `{on, supplier_id, status, currency, origin}` with **order lines**
-  `{kind_id, qty, unit_price, currency, expense_account_id, received_qty}` and
+  `{kind_id, qty, unit_price_minor, currency, expense_account_id, received_qty}` and
   payments, which are ledger transactions (04 §2).
 - **Delivery.** What actually arrived, when, and where it was put: `{on, order_id?,
   inbox_location_id}` with **delivery lines** `{order_line_id?, kind_id, qty,
@@ -282,7 +283,7 @@ a setting or a record, not code.
 | Area | Records | Document |
 | --- | --- | --- |
 | Procurement | `import_batch`, `import_row`, `receipt_draft`, `job` | 07 |
-| Food | `recipe`, `recipe_line`, `recipe_step`, `recipe_requirement`, `yield_rule`, `norm_set`, `norm_row`, `source_conflict`, `menu`, `menu_item`, `menu_item_eater` | 03 |
+| Food | `nutrient`, `nutrition_fact`, `recipe`, `recipe_line`, `recipe_step`, `recipe_requirement`, `yield_rule`, `norm_set`, `norm_row`, `norm_value`, `source_conflict`, `menu`, `menu_item`, `menu_item_eater` | 03 |
 | Money | `account`, `transaction`, `split`, `transfer`, `currency`, `recurring_rule`, `fx_rate`, `assumption`, `scenario` | 04 |
 | Utilities | `meter`, `reading`, `tariff`, `tariff_zone`, `run_session`, `outage`, `maintenance_plan`, `service_event`, `series`, `series_rollup` | 05 |
 | External tools | `proposal` (edits awaiting a user's approval), `extension_record` (a module's own namespaced data) | 08 |
@@ -323,7 +324,7 @@ are present; a sync message never splits a group.
 
 | Area | Types |
 | --- | --- |
-| Records | `<entity>.upsert` (set and unset fields), `<entity>.delete` (tombstone), `kind.merge` |
+| Records | `<entity>.upsert` (set and unset fields), `<entity>.delete` (tombstone), `kind.merge`, `conflict.resolve` (a user's decision, 13 §4) |
 | Stock | `stock.in`, `stock.out`, `stock.move`, `stock.count`, `stock.transform`, `lot.open`, `unit.move`, `location.move` |
 | Procurement | `order.create`, `order.update`, `order.cancel`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
 | Food | `menu.cooked` (emits its `stock.out` group) |
@@ -333,12 +334,14 @@ are present; a sync message never splits a group.
 
 Each type carries a schema version (`v`). Unknown types are stored and skipped, so an
 old cached client cannot corrupt data produced by a newer one. Sensor samples are not
-events: they go straight into series storage on the hub (05 §4).
+events: when the hub returns they go straight into series storage on it (05 §4, D44).
 
 ### 10.4 Retention
 
-The hub keeps the full log as the archive. A client keeps the state tables and the
-events since its latest adopted snapshot, and prunes what is older (10 §6).
+A phone keeps the full log until its database passes 1 GB or a tenth of the free
+storage, whichever is smaller; pruning then starts, and it keeps the state tables and
+the events since its latest adopted snapshot (D47, D52, 13 §4). The hub, when it
+exists, keeps the full log as the archive (D30).
 
 ## 11. Merge rules
 
@@ -359,9 +362,10 @@ change the level (the count observed the shelf later); a late `stock.count` newe
 than the stored count supersedes it and the key is rebased from the events after it.
 When the client still holds those events (retained since its snapshot), that is a
 handful of events. A late count landing inside a pruned snapshot range is marked
-needs-rebase; the client fetches that key's history from the hub, which keeps the
-full log, and folds it in order. Late descriptive fields are ordinary last-writer-wins
-by `hlc`. A worked case is in 06 §5.4.
+needs-rebase; the client fetches that key's history from any peer that still holds it,
+including the hub when one exists, and folds it in order. When no peer holds it, the
+phone records a conflict for a user's decision (13 §4, D54). Late descriptive fields
+are ordinary last-writer-wins by `hlc`. A worked case is in 06 §5.4.
 
 ## 12. Invariants
 
@@ -381,15 +385,15 @@ by `hlc`. A worked case is in 06 §5.4.
 
 **How much wheat flour is left?** Kind "wheat flour, premium", tracking `lot`, base
 unit g, shelf life 12 months. Lots: 10 kg bought in September (6 kg at
-`Pantry.S2.B3`, 4 kg at `Storehouse.R1`) and 20 kg bought in November at
-`Cellar.Bin4`. On hand = Σ remaining of lots with `expires_on` in the future.
+`PANTRY.S2.B3`, 4 kg at `STOREHOUSE.R1`) and 20 kg bought in November at
+`CELLAR.BIN4`. On hand = Σ remaining of lots with `expires_on` in the future.
 Cover = on hand ÷ (Σ planned flour per day from the current menu cycle, gross).
 The report shows both figures and the expiry dates of the lots.
 
 **Have we bought the pruning shears, and where are they?** A wish item for kind
 "pruning shears, bypass" turns `ordered` when an order line references it and
 `received` when the delivery creates a unit and places it in the building's inbox.
-A later `unit.move` takes it to `Workshop.Toolwall.H5`, another to a person's hand
+A later `unit.move` takes it to `WORKSHOP.TW.H5`, another to a person's hand
 when lent. Search by name finds the unit, its location and its holder.
 
 **What self-tapping screws do we have, how much of each?** Kinds under

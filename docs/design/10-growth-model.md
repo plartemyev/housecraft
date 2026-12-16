@@ -22,9 +22,9 @@ consumed within the week?
 | W5 | Consumption events per line | 1.3 on average |
 | W6 | Stock counts | 0.2 count events per line |
 | W7 | Other events (wish items, notes, menus, kinds) | 0.2 per line |
-| W8 | Receipt photos | Five a week, 300 KB each, on the hub only |
+| W8 | Receipt photos | Five a week, 300 KB each (receipt capture is parked, D42) |
 | S1 | Stored size per event, indexes included | 0.7 KB (likely range 0.5–0.9) |
-| S2 | Fold cost | 0.5 ms per event in SQLite-WASM on a phone; 0.05 ms on the hub |
+| S2 | Fold cost | 0.5 ms per event in SQLite on a phone; 0.05 ms on the hub |
 
 ## 3. Events per line
 
@@ -51,8 +51,8 @@ shopping run is one group: a header event and one small event per line (02 §10.
 | Lots, closed and open | 36,000 | 364,000 |
 | Kinds in the catalog | about 2,600 plus the seed data | about 18,000 |
 | State tables, total | about 25 MB | about 260 MB |
-| Receipt photos on the hub | 78 MB | 0.8 GB |
-| Hub database with blobs | about 0.4 GB | about 4 GB |
+| Receipt photos | 78 MB | 0.8 GB |
+| Full database with blobs | about 0.4 GB | about 4 GB |
 | Sync traffic | about 5–6 MB a week raw (8,000 × 0.7 KB), about 1 MB compressed | the same |
 | Open lots and stock levels at any moment | a few thousand rows | a few thousand rows |
 | People, devices, settings | tens of rows | tens of rows |
@@ -64,7 +64,7 @@ shopping run is one group: a header event and one small event per line (02 §10.
    megabytes. What grows is the record of what happened.
 2. **The event log is the heavy part.** 2.9 GB at ten years, almost all of it history
    that no client ever needs to replay, because the state tables already contain its
-   result. Clients must not carry it (§6).
+   result. A phone carries it while it fits and prunes after the D52 threshold (§6).
 3. **Sync stays small.** A week offline is about a megabyte.
 4. **Folding stays fast where it happens.** A day of events folds in about a second on
    a phone, a week in about four seconds. Folding a year's backlog would take three
@@ -80,35 +80,39 @@ shopping run is one group: a header event and one small event per line (02 §10.
    83 minutes a week of typing; with a parsed receipt confirmed at 1.5 seconds a
    line it is 25 minutes; repeating last week's basket costs seconds. At this volume
    receipt parsing and repeat-entry are what keep the data true, not conveniences.
-8. **Schema change is concentrated on the hub.** Old events keep their old payload
-   versions. Only the hub ever folds the whole history, when it builds a snapshot;
-   clients fold recent events on top of a snapshot in the current schema.
+8. **Schema change is concentrated in snapshot building.** Old events keep their old
+   payload versions. A snapshot folds the history in the current schema, and clients
+   fold recent events on top of a snapshot.
 9. **Household life changes underneath.** In ten years children become adults (norm
-   rows switch by age on their own), devices are replaced (pairing), the hub is
-   replaced (restore from backup), certificates renew (automatic), and languages may
-   be added (09 §12). None of these needs a change of model.
+   rows switch by age on their own), devices are replaced (pairing or bundle
+   restore), the hub, when it exists, is replaced (restore from backup),
+   certificates renew (automatic), and languages may be added (09 §12). None of
+   these needs a change of model.
 
 ## 6. Retention (D30)
 
 | Store | Keeps |
 | --- | --- |
-| Hub | The full log, forever, as the archive; snapshots; blobs |
-| Client | The state tables and the events since its latest adopted snapshot |
-| Optional tier, later | Closed lines older than a chosen age stay on the hub; clients keep their monthly aggregates |
+| Phone | The full log until its database passes 1 GB or a tenth of the free storage, whichever is smaller (D52); then the state tables and the events since its latest adopted snapshot |
+| Hub, when it exists | The full log, forever, as the archive; snapshots; blobs |
+| Optional tier, later | Closed lines older than a chosen age stay in the archive; clients keep their monthly aggregates |
 
 How it runs:
 
-- The hub builds a snapshot — the synced state tables and the vector clock of the
-  included log prefix — nightly and whenever 20,000 new events have accumulated, and
-  serves it compressed.
-- A client adopts a snapshot when it is installed or restored, when its backlog of
-  events to pull exceeds 50,000, and otherwise whenever one is available while it is
-  idle. After adopting, it prunes events older than the snapshot's vector clock.
-- A device returning after a long absence does not replay the missed events: it takes
-  a snapshot and merges its own unsent events as late arrivals in HLC order. An
-  event behind the snapshot boundary that changes a stock count's key triggers a
-  rebase from the hub's full log (02 §11, 06 §5.5).
-- Pruning never touches the hub's archive. A bundle can carry any range of events.
+- A snapshot is the synced state tables and the vector clock of the included log
+  prefix, compressed. The hub, when it exists, builds one nightly and whenever 20,000
+  new events have accumulated, and serves it. Without a hub, a phone builds a snapshot
+  from its state tables when it is about to prune at the D52 threshold or when a peer
+  asks for one, and takes a snapshot from any peer that has one (13 §4).
+- A phone prunes events older than its latest snapshot's vector clock once its
+  database passes the D52 threshold. A device installed or restored adopts a snapshot
+  from a peer when one is available; a long-absent device takes a snapshot rather than
+  replaying missed events, and merges its own unsent events as late arrivals in HLC
+  order.
+- An event behind the snapshot boundary that changes a stock count's key triggers a
+  rebase from any peer that still holds that key's history (02 §11, 13 §4).
+- Pruning never touches the archive where one exists. A bundle can carry any range of
+  events.
 
 | Client database | One year | Five years | Ten years |
 | --- | --- | --- | --- |
@@ -123,7 +127,7 @@ built first.
 ## 7. What to measure in the first implementation spike
 
 - Bytes per event in the real schema, indexes included.
-- Fold time per event in SQLite-WASM on a mid-range phone.
+- Fold time per event in SQLite on the baseline phone and on a current phone.
 - Snapshot build time and compressed size at 0.4 million and at 4.2 million events,
   from a synthetic event generator that implements §3.
 - Time and memory to adopt a snapshot on a phone.
@@ -131,7 +135,7 @@ built first.
 
 ## 8. Deferred to later sessions
 
-By the owner's decision of 2026-12-16: experiments on a real phone (Fennec's
-persistent-storage prompt, installation, OPFS, a WebRTC data channel) and benchmarks
-of the vision model on the hub (Vulkan against CPU). Until then §4 rests on the
-assumptions in §2.
+By the owner's decision of 2026-12-16: benchmarks of the vision model on the hub
+(Vulkan against CPU). The real-phone experiments ran on 2026-12-16 (06 §3.4, 11);
+the growth measurements of §7 await the implementation spikes (12 §13). Until then
+§4 rests on the assumptions in §2.

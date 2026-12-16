@@ -9,7 +9,10 @@ browser client and stays as its record: §3 (storage), §6 (transports) and §10
 (the application) are not built while it is parked. What transfers to the
 native client is in 12 §3–4; the findings behind the decision are in 11. The
 hub's stack of §8 (D5) is superseded (D43), and §7 and §8 are parked with the
-hub (D44); the hub's direction is in 13.
+hub (D44); the hub's direction is in 13. The Python models of §4 are superseded
+by D49 (13 §5), and the question whether every projection stays pure SQL is
+settled: it does (13 §5). §15 is the parked web client's verification record;
+the native client's spikes are in 12 §13.
 
 ## 1. Requirements
 
@@ -245,7 +248,7 @@ waits.
 
 ### 5.4 Worked merge case
 
-Flour at `Cellar.Bin4`, level 1 000 g, two devices that cannot reach the hub:
+Flour at `CELLAR.BIN4`, level 1 000 g, two devices that cannot reach the hub:
 
 1. Device A cooks borsch: `stock.out` 720 g → 280 g.
 2. Device B counts the bin: `stock.count` 300 g.

@@ -22,11 +22,11 @@ it returns, meters are read and typed by hand (13 §3).
 | --- | --- | --- |
 | `meter` | `measure_unit`, `mode` (`cumulative`, `interval`), `on_unit_id?`, `parent_meter_id?` | Main inlet, per-circuit sub-meters, generator hour meter and kWh meter, water meter, engine hours |
 | `reading` | `meter_id`, `at`, `value`, `source` (`manual`, `estimated`), `note` | An event (`reading.add`); high-rate `mqtt`/`http` samples go to `series`, not the event log. A correction is a new reading with a note |
-| `tariff` | `utility`, `valid_from`, `valid_to`, `currency`, `subscription` | One or more `tariff_zone` rows: price per unit and a schedule. Any number of zones — single-rate, day and night, peak — is data |
+| `tariff` | `utility`, `valid_from`, `valid_to`, `currency`, `subscription_minor` | One or more `tariff_zone` rows: price per unit and a schedule. Any number of zones — single-rate, day and night, peak — is data |
 | `run_session` | `unit_id`, `started_at`, `ended_at`, `hours`, `fuel`, `load_note`, `outage_id?` | One row per generator run or boat trip |
 | `outage` | `started_at`, `ended_at?` (empty while open), `notes` | `outage.open`, then `outage.close` |
-| `maintenance_plan` | `unit_id`, `interval` (hours, days or distance), `tasks` | Due dates come from meter readings |
-| `service_event` | `unit_id`, `on`, `task`, `cost` | Links to stock through `stock.out` (filters, oil, belts) |
+| `maintenance_plan` | `unit_id`, `interval_kind`, `interval_value`, `tasks` | Interval in hours, days or distance; due dates come from meter readings |
+| `service_event` | `unit_id`, `on`, `task`, `cost_minor` | Links to stock through `stock.out` (filters, oil, belts) |
 | `series` | `key`, `measure_unit`, `interval_s`, `meter_id?`, `location_id?` | `key` is the MQTT topic/ingest mapping; raw samples stay on the hub |
 
 Fuel is ordinary inventory. A fuel is a lot-tracked kind stored in cans (02 §4.1);

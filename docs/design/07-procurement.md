@@ -2,7 +2,9 @@
 
 Status: draft v2 (2026-12-16). Related decisions: D7 (ledger), D12 (currencies),
 D13 (orders), D14 (receipt jobs), D15 (external API). Records in 02 §7, money in
-04, API in 08.
+04, API in 08. Parked with the hub (D44): §5 and the API-driven imports of §7
+wait; receipts read on the device are parked too (D42). Until then a purchase is
+typed, one item or a basket (§4).
 
 ## 1. Scope
 
@@ -60,7 +62,7 @@ order (deposit and balance) are several transactions linked to the order.
 | --- | --- | --- |
 | Single item | One thing, at the till or in the evening | Pick the kind (search, alias, recents), quantity, price prefilled from the last purchase, supplier, paying account; see the what-if preview (04 §5); confirm |
 | Basket | A grocery run with many lines | New basket, add lines fast (kind, quantity, price), check the total, confirm once |
-| From a photo | A paper receipt | Photograph, upload, close the page; confirm the prepared draft later (§5) |
+| From a photo | A paper receipt | Photograph, upload, close the app; confirm the prepared draft later (§5) |
 | Import | Order history from a marketplace, later bank statements | A module proposes rows through the API (§7, 08) |
 
 Every mode is manual-capable, and the photograph is never required. Goods land in the
@@ -73,7 +75,7 @@ name on the spot and filed in the catalog later.
 
 1. The client takes one or more photos, with optional hints (which shop, which
    account, the total). Photos are queued and uploaded as soon as the hub is
-   reachable. The page can be closed at any point.
+   reachable. The app can be closed at any point.
 2. The hub stores the photos and creates a `receipt_draft` (`queued`) with a job.
 3. The worker prepares the draft: a readable image and, when the vision model is
    installed, a structured proposal (5.4).
@@ -140,13 +142,15 @@ catalogue the boxes of electronics that came out of it.
    currency, quantity, optional identifiers and photo links.
 2. The batch is a proposal (08 §3). The user sees counts, samples and totals and
    approves all or part of it.
-3. On approval the hub writes historical orders and lines, with delivery unknown
-   unless the source states it. For rows whose goods probably still exist, it creates
-   units in status `unsorted` inside an "imported" inbox.
+3. On approval (on the hub, when it returns; D44) it writes historical orders and
+   lines, with delivery unknown unless the source states it. For rows whose goods
+   probably still exist, it creates units in status `unsorted` inside an "imported"
+   inbox.
 4. The sorting queue: with a physical box at hand, the user finds the item by title or
    picture and makes one decision per item — *place* (a move to a labelled location) or
    *write off* (`retired` or `lost`; bulk and lot goods are written off with a
-   `stock.out` reason such as `consumed` or `spoiled`). Desktop and keyboard first.
+   `stock.out` reason such as `consumed` or `spoiled`). The queue is worked on the
+   phone; bulk entry waits for the parked desktop client (D41).
 5. Source ids make re-imports idempotent: a repeated row updates instead of
    duplicating.
 6. Whether a historical batch enters the ledger is the user's choice per batch.

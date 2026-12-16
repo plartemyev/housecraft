@@ -2,8 +2,8 @@
 
 Status: draft v1 (2026-12-16). Related decision: D11 (full localization from the
 design stage). Touches every document; the data model side is in 02 §1.
-Written for the web client; its formats and plurals come from the browser's
-`Intl`, which the native client has to replace (12 §8).
+Written first for the parked web client; its formats and plurals came from the
+browser's `Intl`, which the native client replaces with ICU4C (D55, 12 §8).
 
 ## 1. Goals
 
@@ -20,7 +20,7 @@ Written for the web client; its formats and plurals come from the browser's
 | Layer | What is localized | Where it lives |
 | --- | --- | --- |
 | Interface | Buttons, labels, messages, errors, units | Message catalogs |
-| Formats | Numbers, currencies, dates, relative time, lists, sort order | Platform `Intl` APIs |
+| Formats | Numbers, currencies, dates, relative time, lists, sort order | ICU4C locale data and formatter (D55, 12 §8) |
 | Data names | Names of kinds, locations, categories, recipes, accounts, suppliers | `translation` rows |
 | Reference data | Category tree, nutrients, allergens, tools, recipe categories | Seed data with translations |
 | Server output | Labels, exports, API messages, notifications | The same catalogs |
@@ -30,12 +30,13 @@ Written for the web client; its formats and plurals come from the browser's
 
 - One JSON file per language: key → text. Text may contain named placeholders
   (`{count}`, `{name}`) and plural forms chosen by a CLDR category.
-- Plural categories come from `Intl.PluralRules` (built into every target browser):
+- Plural categories follow the locale's CLDR plural rules, chosen by ICU4C (12 §8):
   Russian needs *one*, *few*, *many*; English *one*, *other*. No plural rules are
   hand-coded.
-- The same catalogs are loaded by the hub (Python), so server and client never
-  disagree on a term.
-- No third-party localization library: the formatter is small and our own.
+- The same catalogs are loaded by the core on every device and on the hub, so server
+  and client never disagree on a term.
+- Message catalogs, placeholders and layout stay ours; ICU4C is the only third-party
+  localization library (D55, 12 §8).
 - Keys are stable identifiers (`stock.needs_count`), never the English text.
 
 ## 4. Locale resolution
@@ -62,15 +63,15 @@ Missing strings are counted in tests (§11).
 
 ## 6. Formats
 
-- Numbers and amounts through `Intl.NumberFormat`: decimal comma in Russian,
+- Numbers and amounts through ICU4C's number formatter: decimal comma in Russian,
   thousands separators per locale.
 - Money is shown in its own currency first and converted into the user's preferred
   next to it (04 §2.4); never converted silently.
-- Dates through `Intl.DateTimeFormat` in the installation's time zone unless the user
+- Dates use ICU4C's date formatter in the installation's time zone unless the user
   overrides it; first day of week and calendar from the locale; relative time
-  ("in 3 days") through `Intl.RelativeTimeFormat`, which also takes care of Russian
-  forms after numerals.
-- Sorting through `Intl.Collator` so that Cyrillic and Latin sort naturally.
+  ("in 3 days") from ICU4C's relative-time formatter, which also takes care of
+  Russian forms after numerals.
+- Sorting uses ICU4C's collator so that Cyrillic and Latin sort naturally.
 - Units and package sizes have localized symbols and plural forms.
 
 ## 7. Seed data and sources
@@ -89,8 +90,9 @@ available.
 
 ## 9. Server side
 
-- The hub chooses a language from the user's locales (for a client token), then
-  `Accept-Language`, then the installation default, then English, then the key.
+- When the hub returns, it chooses a language from the user's locales (for a client
+  token), then `Accept-Language`, then the installation default, then English, then
+  the key.
 - API responses carry machine-readable codes and a localized message in the chosen
   language; localized names come either in the requested language or as a map of all
   available languages, by parameter (08).
@@ -103,9 +105,9 @@ available.
 
 - Russian strings run longer than English: no fixed widths, buttons and table cells
   wrap, navigation collapses.
-- System fonts only (the frontend rule), which cover Cyrillic everywhere.
+- System fonts only; Android's system fonts cover Cyrillic everywhere.
 - Text direction is taken from the locale, so a right-to-left language needs no
-  markup change later.
+  layout rewrite later.
 - Numeric fields accept the decimal separator of the input locale and tolerate both.
 
 ## 11. Process
@@ -127,9 +129,8 @@ Planned, not in the first release (D31): Chinese, French, Dutch, Arabic, Portugu
 Decisions taken now so that they cost nothing later:
 
 - **Plurals.** Catalogs hold any plural category a language needs, not only the ones
-  Russian and English use: Arabic has six, Chinese one. `Intl.PluralRules` picks the
-  category.
-- **Direction.** Text direction comes from the locale, so Arabic needs no markup
+  Russian and English use: Arabic has six, Chinese one. ICU4C picks the category.
+- **Direction.** Text direction comes from the locale, so Arabic needs no structural
   change; layouts that mirror are written without left and right assumptions.
 - **Search text is normalized when stored**: Unicode compatibility normalization,
   case folding, and a separate search column with diacritics stripped. *Crème* then
@@ -138,9 +139,9 @@ Decisions taken now so that they cost nothing later:
 - **Numeric input is normalized too**, so digits typed in Arabic forms are accepted.
 - **Typography comes from the platform and the catalogs**, never from string
   concatenation: the French spaces before `: ; ? !` and the thousands separator are
-  produced by `Intl` and by the message texts.
-- **Fonts.** System fonts only. Chinese and Arabic are covered on Android and on
-  mainstream Linux desktops; a CJK web font would be too large to ship.
+  produced by ICU4C and by the message texts.
+- **Fonts.** System fonts only. Chinese and Arabic are covered by Android's system
+  fonts; a bundled CJK font would be too large to ship.
 - **Seed data** gains names in a new language as translations arrive; nothing else
   changes.
 

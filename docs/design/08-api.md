@@ -22,8 +22,8 @@ is a proposal until a user approves it**.
 ## 2. Principles
 
 1. **One contract.** The app's own clients, modules and the future MCP server use the
-   same versioned API and the same schemas (06 §4). OpenAPI is generated from the
-   models, never written twice.
+   same versioned API and the same schemas (13 §5). OpenAPI is derived from the same
+   source definitions, never written twice.
 2. **Reads are cheap and scoped. Writes are proposals.**
 3. **Context is explicit.** Time zone, currencies and language are parameters with
    defaults from the installation's settings and the token's owner for a client
@@ -121,8 +121,8 @@ types) follow the same rule: proposed by default.
 
 - **Tools derive from the contract.** Operations tagged `mcp` become tools: name
   from the operation id, description from the summary, input schema from the request
-  model. A write tool always answers "proposed, awaiting approval" with the proposal
-  id — never "done".
+  schema (13 §5). A write tool always answers "proposed, awaiting approval" with the
+  proposal id — never "done".
 - **Human in the loop by construction.** An agent proposes; a person approves in the
   app. The agent can read the decision back through the feed.
 - **Compact, predictable output.** List endpoints return short rows by default
