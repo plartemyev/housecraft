@@ -4,6 +4,13 @@ Status: draft v4 (2026-12-16). Related decisions: D1–D6, D10, D15, D18, D28, D
 D33, D34. Facts about browsers and libraries were checked against the sources in §18
 and measured on the baseline device (§3.4).
 
+**Parked with the web client (D35, 2026-12-16).** This document describes the
+browser client and stays as its record: §3 (storage), §6 (transports) and §10
+(the application) are not built while it is parked. What transfers to the
+native client is in 12 §3–4; the findings behind the decision are in 11. The
+hub's stack of §8 (D5) is superseded (D43), and §7 and §8 are parked with the
+hub (D44); the hub's direction is in 13.
+
 ## 1. Requirements
 
 - R1. Full function offline for days (01, G1).

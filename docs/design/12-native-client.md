@@ -1,0 +1,547 @@
+# Native client in C
+
+Status: draft v3 (2026-12-16). The owner's decisions of that day are in §12;
+the questions still open are at the end of it. No code is written until the
+owner starts it. Related decisions: D1, D2, D6, D18, D20, D35–D53. The research
+that led here is in 11; the shared core and the optional hub are in 13.
+
+## 1. Direction
+
+The owner's direction of 2026-12-16:
+
+- The web client is parked; the client is a native Android app.
+- No web technologies in the interface; C, in its 2023 revision, wherever
+  possible.
+- Phones only for now. They synchronise with each other directly. The hub is
+  parked and stays optional when it returns (13).
+
+## 2. What a native app removes
+
+| Limit of the browser client (11) | Native |
+| --- | --- |
+| A page cannot be found or waited for; an introduction by hand for every connection | A socket that listens, and service discovery on the network (§7) |
+| Nothing runs while the page is closed | A job scheduled by the system (§7) |
+| No SIMD on the baseline device; about a hundredth of a desktop core per core | NEON on every supported device (below) |
+| An engine that stops at Gecko 143 on the floor device | No browser in the path |
+| Installation through a browser menu | An installed package |
+
+The compute, measured on the baseline device with the same int8 dot-product
+kernel as 11 §5, compiled with the NDK (r28c, clang 19, `-O2`); the three ways
+give the same sums:
+
+| Baseline device | Browser, Gecko 143 | Native C |
+| --- | --- | --- |
+| One core | 0.108 GMAC/s (scalar WebAssembly) | 0.50 in plain C, **1.49 with NEON** |
+| All eight cores | 0.228 GMAC/s | **7.19** |
+
+Native code is about 14 times faster on one core and 31 times faster with all
+of them, and the eight cores reach about two-thirds of one desktop core's SIMD
+WebAssembly (10.7, 11 §5). Building with the NDK's default flags gave the same
+numbers: NEON is on by default for `armeabi-v7a`.
+
+## 3. What does not change
+
+- The principles (01 §3) and the domain model (02).
+- The event log and its merge rules (02 §10–11): vector clocks, groups,
+  snapshots, idempotent delivery. The messages are the same over any
+  transport; the web client's encoding of them (06 §5.3) is the starting point.
+- The external API and approvals (08), for when the hub returns.
+- The growth model (10).
+- The security model (D6): the network is treated as public; keys per device.
+- One definition, many uses (D18): `schema.sql`, `projections.sql` and the
+  message catalogs are consumed by the C core on every device, the hub
+  included when it exists. What produces them changes (13 §5).
+
+## 4. What changes
+
+| Area | Web client (parked) | Native client |
+| --- | --- | --- |
+| Language and runtime | JavaScript, SQLite-WASM, the browser | C23, bundled SQLite, the NDK; Java only for shims (§5) |
+| Interface | HTML and CSS | LVGL on SDL3, in C (§6) |
+| Storage (D3) | SQLite-WASM over OPFS | SQLite through its C API; the operating system's copy is not a public interface, so the library is bundled |
+| Finding devices (D4) | WebRTC data channel, descriptions by hand | Discovery on the network, Wi-Fi Aware, an explicit introduction (§7) |
+| While closed | Nothing | A job scheduled by the system (§7) |
+| Device to device security | DTLS and a fingerprint in the description | TLS and a handshake signed with the device keys (§7.6) |
+| Formats and plurals (09) | `Intl` | Data and our own formatter, or a library (§8) |
+| The hub (D5) | Python | Parked; C23 on the same core when it returns (13) |
+| Installation and updates | Installed from the browser | A package; updates signed by the project |
+| Support floor (D34) | Android 7 with Gecko 143 | Android 7; the NDK goes down to API 21 |
+| Desktop and laptops | A browser client | Parked (D41) |
+| Coding rules (D20) | An ideal for JavaScript | The rules were written for C; they apply directly (§11) |
+
+## 5. C for everything except the keyboard
+
+Checked in the installed NDK r28c, and with the compilers on the host.
+
+C23, in the NDK's clang 19 for Android and in the host's clang 23 and GCC 16:
+`constexpr`, enumerations with a fixed type, `typeof` and `typeof_unqual`,
+inferred object types, `_BitInt`, `nullptr`, attributes, a label before a
+declaration. The NDK's clang 19 does not accept `#embed`; until it does,
+embedded data goes through a generated C array or the assembler.
+
+In C, through the NDK:
+
+- The activity and its glue (`android_native_app_glue` is a C file), the
+  window and the surface, the frame clock, configuration, assets, shared
+  memory, hardware buffers, sensors, sockets.
+- The camera from API 24, system font matching from 29, image decoding from 30,
+  runtime permissions from 31; the neural networks API.
+
+Not in C:
+
+- **Text input.** The public input API has key, motion, focus, capture and drag
+  events, and nothing for text or input methods. Every character typed crosses
+  a platform-side bridge to the keyboard. SDL3 brings the activity classes and
+  starts text input with `SDL_StartTextInput()`.
+- **A scheduled job.** A job is a platform class, a few lines that call into C.
+- **Small system calls.** The multicast lock, the share sheet, a file picker,
+  Wi-Fi Aware.
+
+The owner's rule (D40, revised the same day): the logic in C; the shims in
+Java, none in Kotlin, as little as necessary, each of a screenful. The reason
+is the licence (§8): Kotlin code runs on the Kotlin runtime, which is
+Apache-2.0 and does not mix with GPL-2.0-only; Java against the platform's own
+interfaces needs no runtime library. SDL3's Android classes are Java in any
+case.
+
+## 6. The interface
+
+Decided on 2026-12-16 (D36): **LVGL (MIT) for the widgets on SDL3 (zlib
+licence) for the platform**, written in C. LVGL ships an SDL driver, so on
+Android it would draw into the window of SDL's activity; the first spike shows
+it. The system keyboard comes in through SDL's text input. LVGL's core stays
+MIT, but parts have moved to paid tiers, so the widgets and drivers we need
+are to be checked against the core.
+
+The alternatives, kept as the record:
+
+- **Our own toolkit on the native activity** (with rawdrawandroid, or from
+  scratch): nothing of ours outside C, and every widget and the keyboard bridge
+  ours to write.
+- **The platform's interface in Kotlin, C underneath**: the native keyboard,
+  the screen reader and the platform's look, for a second language.
+
+The price of the decision, stated once: no screen reader was found for a
+C-drawn interface. Reading the screen aloud is not available to this client.
+
+## 7. Devices finding each other and synchronising
+
+### 7.1 Three ways to meet
+
+1. **A shared network.** Devices on one wireless network, or on one phone's
+   hotspot, find each other with a discovery of our own (D46): a small sealed
+   announcement (§7.2), sent to the multicast address where the network
+   carries it and to the local broadcast otherwise. Where the network filters
+   both (isolation between clients), the last resort is the slow search of
+   §7.3, one address at a time. The connection between them is plain: there
+   is no address translation on one network, so no WebRTC, no descriptions and
+   no relay.
+2. **Wi-Fi Aware.** Where the hardware and Android 8.0 or later have it,
+   devices find each other with no network at all: on a trip, in a vehicle, in
+   a cellar. The owner's addition of 2026-12-16; §7.4.
+3. **An explicit introduction.** A code of our own encoding on one screen and
+   the system camera on the other, or a code typed; the way in for a new device
+   and the fallback wherever discovery yields nothing.
+
+Android filters multicast and broadcast frames unless the app holds the
+multicast lock, which a browser page cannot take. The baseline device received
+no broadcast in the browser round (06 §3.4), so the lock is the first thing the
+second spike measures.
+
+### 7.2 Discretion, on every network (D37, D46)
+
+Decided: discovery runs on every network, not only on ones marked trusted; it
+is discreet; the application looks unremarkable; and it is our own
+implementation, which takes the ideas of other software and none of their
+mechanisms.
+
+What a stranger on that network can learn is only what the announcement says,
+so:
+
+- The announcement names nothing: a random label for the instance, no device
+  name, no user name, no household name.
+- Its payload is sealed under the household's key. Only a device already paired
+  can tell who is there; to everybody else it is opaque bytes.
+- An announcement that *can* be read by a newcomer is made only while the
+  pairing screen is open, which is the user's deliberate act.
+- The rate is low and falls when nobody answers.
+- Nothing is announced over a cellular link, where there is nobody to find, and
+  no synchronisation traffic crosses it without a relay.
+- Whoever is found still has to prove a key in the device directory before a
+  single event moves (§7.6).
+- Between meetings there is nothing to see at all: the phones keep each other's
+  addresses from the last contact, and in a pocket the only traffic is an
+  occasional short encrypted connection between two of them (§7.3), the kind
+  every messaging application makes, until a peer goes missing and the slow
+  search asks addresses one after another.
+
+Not done, by the owner's decision: advertising under the service type of a
+known product (its applications would list a device that is not theirs), and
+carrying over another program's discovery protocol. What is taken from other
+software is the ideas: announcements that fall silent when nobody answers, and
+a way to meet again when addresses change. The service type and the port are
+chosen in the second spike, unremarkable by the rules above.
+
+### 7.3 While the app is closed (D38, D45)
+
+Decided (D38): synchronisation must not tax the device. The owner's requirement
+of the fifth round: two phones in pockets on one network, synchronised at least
+every thirty minutes, reliably, and the battery kept. Decided in the sixth
+round (D45, D51): the listener below, and a knock every fifteen minutes.
+
+**What the platform does to a phone in a pocket.**
+
+- With the screen off, still and unplugged, the system goes into doze after a
+  while: no application has the network, wake locks are ignored, jobs and
+  ordinary alarms wait for a maintenance window.
+- An application the user has exempted from battery optimisation keeps the
+  network and may hold wake locks in doze; its jobs and ordinary alarms still
+  wait.
+- Alarms of the kind allowed in doze (`setAndAllowWhileIdle`) fire there, at
+  most once in nine minutes per application. Exact alarms are denied by default
+  since Android 14.
+- A scheduled job has a shortest period of 15 minutes and no fixed moment.
+- A foreground service runs for as long as the application lives. Of its
+  types, `connectedDevice` has no time limit; `dataSync` has six hours in
+  twenty-four.
+
+So a job alone cannot keep the half hour: it has no fixed moment, and in doze
+it waits. It remains the fallback.
+
+**Decided (D45): a listener that is always there and never awake.**
+
+1. A foreground service of type `connectedDevice` keeps the listening socket.
+   It is started when the application is first set up and after every boot.
+   While nothing happens it holds no wake lock and no multicast lock. Its
+   notice is never shown (below).
+2. The user exempts the application from battery optimisation once: the
+   application asks with the system's own dialog and shows whether it got it.
+3. Every phone knocks every 15 minutes (D51), with a doze-tolerant alarm,
+   whenever it has a local network or an active VPN interface. A knock goes to
+   the addresses each peer reported for that network; it is one datagram sealed
+   under the household key.
+4. The phone that is knocked wakes: its network chip wakes the processor for a
+   packet meant for it. It answers, and both synchronise over TLS, each
+   holding a wake lock for those seconds only. Then both sleep.
+5. Nothing is broadcast in a pocket. Addresses come from the last contact; an
+   announcement or a sweep of the subnet happens only while the application is
+   in front.
+
+All phones are equal in this (D47): each keeps a listener and each knocks.
+
+**Over a VPN interface (D51).** The knock goes through the tunnel to the
+addresses peers reported while on that VPN, and to nothing else as long as
+one of them answers; when none does, the last searches below take over. Two
+phones that share a VPN then meet from two different networks, and the VPN's
+server is all it takes. It routes packets and holds nothing, so it is not a
+hub, and it stays optional. Two conditions are the owner's rather than ours:
+the VPN application has to stay alive, which takes its own exemption from
+battery optimisation; and a synchronisation through the tunnel may use mobile
+data, about a megabyte a week (10 §4).
+
+**Meeting over a VPN after days apart.** Nothing is broadcast through a VPN,
+so there the phones do not discover each other; they remember each other. Each
+phone keeps, for every peer, the addresses that peer last reported on that
+VPN, and on most VPNs a phone keeps its address from one connection to the
+next. Then:
+
+1. When a VPN interface appears, the phone knocks at once, without waiting for
+   its quarter of an hour; after that every 15 minutes as always.
+2. Whichever phone connects second finds the first within seconds: the first
+   one's listener is on, and the knock wakes it through the tunnel.
+3. If a remembered address has gone stale, the knock is not answered. The
+   other direction repairs it: each knock carries the sender's current
+   addresses, signed, so one direction is enough to correct the address book.
+5. Days of events are small: about 0.15 MB of compressed events a day, about
+   1 MB a week (10 §4), and a snapshot instead past 50,000 events (06 §5.5).
+   A synchronisation takes seconds.
+
+**The last searches (D53).** A peer is *missing* when it has not answered for
+a day while this phone had a network. Nobody has to tell the application which
+VPNs are the household's: both searches run on any VPN, within limits.
+
+- **The slow search**, on any VPN or local network, at most once in twelve
+  hours for all the missing peers together, and only while one is missing. It
+  asks one address at a time, one every two seconds, starting from the
+  phone's own address on that network and widening in both directions, because two phones of one
+  household usually have neighbouring addresses. It stops when a peer answers,
+  when the 256 nearest addresses have been asked (about eight and a half
+  minutes), or when the VPN goes away. Each knock is sealed like any other
+  (§7.2), so to the network it is a trickle of small datagrams.
+- **The aggressive search**, only on request. A button appears only while a
+  peer is missing. It warns that it is to be used on a network of one's own,
+  because it asks every address in range, and it asks for a confirmation.
+  On a local network it makes one broadcast announcement (§7.1) and asks every
+  address of the subnet; on a VPN, where nothing can be broadcast, it asks the
+  4,096 addresses nearest to the phone's own, about twenty-five a second. It
+  runs once per press.
+
+The slow search runs by itself on a local network too, by the owner's
+decision of the next day: a stranger on that network can watch it ask
+addresses one after another, and that is accepted. Both searches are for the
+IPv4 range of the network; on a network that has only IPv6 the phones rely on
+the addresses they remember. The two numbers, two seconds and 256, are
+defaults for the second spike to confirm.
+
+The listener has to be up before any of this. It is started when the phone
+boots, which Android 15 forbids for some types of service and not for
+`connectedDevice`, and the alarm of every 15 minutes brings it back if it was
+stopped.
+
+**The notice (D45, the owner's note).** Once the user has given the exemption,
+the listener shows no persistent notice. A foreground service is always
+*started with* a notification; when the user has switched the application's
+notifications off, the system shows none of it and the service runs on. The
+owner's experience agrees: applications without Google services on Android 8
+delivered from the background for years with their notifications switched off
+and the exemption given. Three cases:
+
+- From Android 13 on, the application does not ask for the notification
+  permission on behalf of the listener. Without it the notification is not
+  shown, and the system's own list of running applications is the only trace.
+- From Android 8 to 12 the listener's notification sits on a channel of its
+  own. At set-up the application offers to open the system's setting for that
+  channel once; switched off there, it is never shown.
+- Android 7 has no channels: switching the listener's notice off means
+  blocking every notification of the application. The baseline device is of
+  that kind.
+
+**What it costs.** Estimates, not measurements; the second spike measures them
+with the phones unplugged.
+
+| What stays on | Over a day |
+| --- | --- |
+| The listener alone: a process blocked in `accept`, no wake lock, no multicast lock | Nothing measurable by itself |
+| Being woken about four times an hour for a few seconds of radio and processor | On the order of 1–3 % of a charge |
+| A wake lock held all the time: the processor never sleeps | On the order of 1–3 % an hour, so much of a charge; Google calls two hours of wake lock a day "excessive" |
+| A multicast lock held all the time: every broadcast and multicast frame on the network wakes the processor | "Noticeable" by the documentation; a fifth of the charge an hour has been reported on a busy network |
+
+The second row is arithmetic from a few seconds at a few hundred milliamperes a
+few times an hour. The tail of each wake, the moment the system stays up
+afterwards, can double it.
+
+**What can go wrong, and the answer.**
+
+- *A phone's network chip does not wake it for a knock.* One peer-to-peer
+  messenger reports that incoming traffic wakes a sleeping phone, on wireless
+  and on cellular networks, once the application is exempt; whether every
+  phone does it is to be measured. Where one does not: a wake lock on that
+  phone (the third row), or its Bluetooth chip as the doorbell.
+- *The exemption is not given.* The listener is deaf in doze. The application
+  shows that the exemption is missing, and keeps the job as the fallback.
+- *A vendor's battery manager stops the service.* The application shows when
+  its listener was last seen alive, from what the other phones report.
+- *Alarms slip.* A knock every 15 minutes keeps the worst case under half an
+  hour; the spike measures the time between contacts.
+
+### 7.4 Wi-Fi Aware
+
+- **What it adds.** Discovery and data paths between devices in range with no
+  access point in between, by the Wi-Fi chip itself.
+- **What it needs.** Android 8.0 (API 26) and hardware that has it; whether it
+  is there is a call (`WifiAwareManager.isAvailable()`). Fine location up to
+  Android 12; `NEARBY_WIFI_DEVICES` from Android 13. The interface is a
+  platform one, so it is a Java shim. Limits on concurrent sessions are set by
+  the device and are not published.
+- **Where it is not.** The baseline device (Android 7) has no Wi-Fi Aware, so
+  it is never the only way to meet: §7.1 keeps the other two.
+- **Cost.** It is built for continuous discovery, and one comparison puts its
+  consumption medium against low energy Bluetooth; it is used inside the same
+  short windows as everything else, not left running.
+- **Security.** The platform can seal a data path with a passphrase; our TLS
+  and signed handshake run over it regardless (§7.6).
+
+It is tried in the second spike, on two telephones that have it.
+
+### 7.5 Away from home without the hub
+
+Phones that share an active VPN meet through it from different networks
+(§7.3). Phones that do not cannot see each other: that needs a relay (11 §3),
+which returns with the hub as an option, or not at all. Until then a bundle
+carried by hand is the way.
+
+### 7.6 Security between devices
+
+TLS, and a handshake that each side signs with its device key; the keys and
+their revocation are in the synchronised device directory; a safety code at the
+first pairing, compared by the people holding the phones. This replaces DTLS
+and the fingerprint of the web design (06 §6.3, §7). Pairing itself needs no
+hub (13 §4).
+
+## 8. Libraries and the licence
+
+Decided (D39): the project is **GPL-2.0-only**. A library may be linked only
+under a licence that mixes with it: MIT, BSD, ISC, zlib, LGPL-2.1, GPL-2.0,
+public domain, or Apache-2.0 *not* at all (by the Free Software Foundation's
+reading; the Apache Software Foundation notes that its licence was written for
+GPL version 3).
+
+Candidates, to be confirmed one by one before adoption:
+
+| Need | Candidate | Licence | With GPL-2.0-only |
+| --- | --- | --- | --- |
+| Storage | SQLite | Public domain | Yes |
+| TLS | mbed TLS | Apache-2.0 or GPL-2.0-or-later, to choose | Yes, under the GPL option |
+| HTTP to the hub | libcurl | Its own, MIT-like | Yes |
+| Keys, signatures, sealed bundles | libsodium | ISC | Yes |
+| Compression | zstd | BSD or GPL-2.0, to choose | Yes |
+| Platform layer | SDL3 | zlib | Yes |
+| Widgets | LVGL | MIT | Yes |
+| Text | FreeType; HarfBuzz for shaping; utf8proc | FTL or GPL-2.0; MIT-like; MIT | Yes |
+| Discovery | Our own code (D46); a public-domain DNS-SD library is the alternative | — | Yes |
+| Inference (parked, D42) | ncnn; ONNX Runtime | BSD-3-Clause; MIT | The engines yes; their C++ runtime (below) is to be checked |
+
+Excluded by the licence: TensorFlow Lite, MNN, OpenCV 4, OpenSSL 3, AndroidX,
+and the Kotlin runtime, which is why there are no Kotlin shims (D40).
+
+**C++ in foreign code (D48).** Accepted: a library may be C++ inside, consumed
+through its C interface. ncnn, ONNX Runtime and HarfBuzz are such, and they
+bring a C++ runtime that is Apache-2.0 with an exception; whether that
+exception satisfies GPL-2.0 is to be checked before the first of them is
+linked.
+
+Formats and plurals: the interface of 09 depends on the browser's `Intl`.
+Bionic, Android's C library, has no locale data. In C these come from data
+(CLDR-derived files, as 09 §3 and §12 intend) and from a Unicode library, or
+from ICU, whose licence is to be checked.
+
+## 9. Receipts
+
+Parked (D42). A purchase is entered by hand, one item or a basket (07 §4), and
+a photograph waits in the outbox. When the work resumes there are two routes:
+on the device, where the eight cores of the baseline device do 7.19 GMAC/s
+(§2) and the expectation is seconds, and on the hub, when there is one (13).
+
+## 10. Build, distribution, floor
+
+- CMake and the NDK. The SDK's build tools on their own can assemble a package
+  (`aapt2`, `d8`, `apksigner`, `zipalign`), and `javac` is on the host;
+  building without Gradle is exercised in the first spike.
+- Two processor variants: 32-bit ARM with NEON, which is the floor, and 64-bit.
+  Kernels are written in the forms that exist in both, as the baseline device
+  is 32-bit.
+- The NDK has a flag for devices with 16 KB memory pages
+  (`ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`); which current devices need it is to
+  be checked.
+- Installed from the project's own site or from an F-Droid build; no shop is
+  needed for a household.
+- To check on the floor device: that a bundled TLS library is trusted for the
+  certificates the household's other devices present, and vice versa.
+
+## 11. Coding rules
+
+The owner's "Power of Ten" rules were written for C (D20). With the client in
+C they apply directly: simple control flow, bounded loops, functions of one
+screen, assertions, data in the smallest scope. The libraries allocate on
+their own; the rule against allocation after initialisation is kept as the
+ideal it was.
+
+## 12. Decisions and open questions
+
+### 12.1 Decisions of 2026-12-16
+
+| # | Decision | Where |
+| --- | --- | --- |
+| D35 | The web client is parked; the next client is a native Android app in C | 11, §1 |
+| D36 | Interface: LVGL on SDL3, in C | §6 |
+| D37 | Devices find each other on every network, discreetly: a shared network, Wi-Fi Aware where it exists, an explicit introduction; a plain connection with TLS and a signed handshake | §7 |
+| D38 | While closed: a job scheduled by the system, periodically, light on the battery; its last clause (no service in the foreground) is taken back by D45 | §7.3 |
+| D39 | Licence: GPL-2.0-only | §8 |
+| D40 | Shims in Java only, none in Kotlin, as little as necessary: the Kotlin runtime is Apache-2.0 | §5, §8 |
+| D41 | Desktop and laptops: the C application and the web client are parked | §4 |
+| D42 | Receipts read on the device are parked | §9 |
+| D43, D44 | The hub is in C23 on the same core and is parked; phones only; the hub stays optional | 13 |
+| D46 | Discretion: look unremarkable; our own implementation, which takes the ideas of other software and none of their mechanisms | §7.2 |
+| D47 | All phones are equal, and each keeps the full archive | §7.3, 13 §4 |
+| D45 | A listener kept by a foreground service that holds no wake lock while idle; the user exempts the application from battery optimisation, and then the listener shows no persistent notice wherever the platform allows none. It takes the last clause of D38 back | §7.3 |
+| D48 | C++ inside third-party code is acceptable, through its C interface | §8 |
+| D49 | One definition, many uses, without Python: `schema.sql` for the tables and JSON Schema files for the event payloads are the source; a generator in C23 derives the C structures, the codecs and the validation, and the physical diagrams. D18 and D21 are revised by it | 13 §5 |
+| D50 | Messages between devices are JSON, as the API's are | 13 §2 |
+| D51 | Every phone knocks every 15 minutes, whenever it has a local network or an active VPN interface | §7.3 |
+| D52 | Each phone keeps the full archive until its database passes 1 GB or a tenth of the free storage, whichever is smaller; then pruning begins. D30 is revised by it | 13 §4 |
+| D53 | When a peer is missing: a slow search on any VPN or local network, at most once in twelve hours, one address at a time from the phone's own address outward in both directions; and a button, shown only while a peer is missing, for a broadcast or an aggressive search behind a warning and a confirmation. No list of the household's VPNs | §7.3 |
+
+### 12.2 What remains
+
+No decision is open for the owner. What remains are checks, which the spikes
+and the first linking of each library settle:
+
+1. Whether each phone's network chip wakes it for a knock, and what the listener
+   costs: the second spike, with the phones unplugged (§7.3).
+2. The service type and the port of the announcement (§7.2): chosen in the
+   second spike.
+3. The C++ runtime that third-party engines bring, and ICU, against
+   GPL-2.0-only (§8).
+4. The hub's libraries, when it returns (13 §6).
+
+## 13. Spikes, in order
+
+Each is time-boxed and ends in measured numbers on the baseline device. None
+has started; the owner starts them.
+
+1. **Interface.** On the baseline device: build, install, a list of five
+   thousand rows scrolling, a text field with the system keyboard in two
+   languages, a photograph beside a form; frame time, package size, and the
+   build without Gradle.
+2. **Two phones in pockets.** Discovery, a connection and a synchronisation
+   with no hub in existence; then the WAN unplugged with mobile data on and
+   off; then a hotspot; then Wi-Fi Aware on two telephones that have it; then
+   two telephones on different networks with one VPN active on both. Then the
+   listener of §7.3: both phones unplugged and left for some hours with their
+   screens off, and read from the system's battery statistics: how often they
+   met, the longest gap, and what the listener and the knocks cost; the same on
+   the baseline device and on a current telephone. This needs a second
+   telephone.
+3. **Storage and pairing.** Bundled SQLite with the schema and projections;
+   two devices pairing with the signed handshake and the safety code, with no
+   hub; a bundle exported, cleared, and restored.
+4. **A receipt on the device.** Parked with D42.
+
+## 14. Sources
+
+- LVGL: the licence (<https://lvgl.io/docs/open/introduction/license>,
+  <https://github.com/lvgl/lvgl>) and the SDL driver
+  (<https://lvgl.io/docs/open/9.5/integration/pc/sdl>).
+- SDL3: the Android port, API 21 and up, on the framework's native activity
+  (<https://wiki.libsdl.org/SDL3/README-android>); text input, off by default
+  (<https://wiki.libsdl.org/SDL3/SDL_StartTextInputWithProperties>).
+- rawdrawandroid: <https://github.com/cnlohr/rawdrawandroid>. A package without
+  Gradle: <https://www.joelotter.com/posts/2022/10/android-ndk-without-gradle>
+  (a blog post, to be reproduced).
+- Android: Wi-Fi Aware
+  (<https://developer.android.com/develop/connectivity/wifi/wifi-aware>,
+  <https://developer.android.com/reference/android/net/wifi/aware/WifiAwareManager>);
+  doze and its exemptions
+  (<https://developer.android.com/training/monitoring-device-state/doze-standby>);
+  alarms in doze, once in nine minutes
+  (<https://developer.android.com/reference/android/app/AlarmManager>); the
+  multicast lock and its cost
+  (<https://developer.android.com/reference/android/net/wifi/WifiManager.MulticastLock>);
+  an excess of wake lock
+  (<https://developer.android.com/google/play/vitals/excessive-wakelock>);
+  the period of a scheduled job
+  (<https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work>);
+  exact alarms denied by default
+  (<https://developer.android.com/about/versions/14/changes/schedule-exact-alarms>);
+  the notification of a foreground service
+  (<https://developer.android.com/develop/background-work/services/fgs>,
+  <https://developer.android.com/about/versions/13/behavior-changes-13>,
+  <https://developer.android.com/about/versions/15/behavior-changes-15>); a
+  switched-off channel leaves the service running
+  (<https://stackoverflow.com/questions/59976518/if-a-user-hides-a-notification-channel-can-an-associated-foreground-service-sti>);
+  GameTextInput
+  (<https://developer.android.com/games/agdk/add-support-for-text-input>).
+- A messenger that reports waking on incoming traffic once exempt from battery
+  optimisation: Briar, issue 821
+  (<https://code.briarproject.org/briar/briar/-/issues/821>).
+- A single-header DNS-SD library: <https://github.com/mjansson/mdns>.
+- mbed TLS, licence: <https://github.com/Mbed-TLS/mbedtls/blob/development/LICENSE>.
+- ncnn: <https://github.com/Tencent/ncnn>; ONNX Runtime, the C API:
+  <https://onnxruntime.ai/docs/get-started/with-c.html>.
+- Licences: the Kotlin runtime, Apache-2.0
+  (<https://central.sonatype.com/artifact/org.jetbrains.kotlin/kotlin-stdlib>),
+  AndroidX, Apache-2.0
+  (<https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt>), and
+  the GNU licence list, which finds Apache-2.0 incompatible with GPL
+  version 2 (<https://www.gnu.org/licenses/license-list.en.html>); the Apache
+  Software Foundation's note (<https://www.apache.org/licenses/GPL-compatibility.html>).

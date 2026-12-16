@@ -2,6 +2,8 @@
 
 Status: draft v2 (2026-12-16). Related decision: D10 (sensor series stay on the
 hub). Uses meters and events from 02; feeds component C5 of the projections in 04.
+Parked with the hub (D44): the sensor series and their transport need it; until
+it returns, meters are read and typed by hand (13 §3).
 
 ## 1. Scope
 

@@ -6,8 +6,8 @@ is, how long it lasts, and what it will cost.
 Housecraft is written for places where the network and the home server cannot be
 taken for granted, where shops are far away and unusual parts take weeks to arrive,
 so the household keeps deep stockpiles: food, spare parts, tools, components. Every
-device holds a full working copy and works on its own; a self-hosted hub merges the
-devices whenever they can reach it.
+device holds a full working copy and works on its own. Phones merge with each
+other directly; a self-hosted hub is optional and joins them when there is one.
 
 ## Modules
 
@@ -21,8 +21,8 @@ devices whenever they can reach it.
 
 ## What shapes the design
 
-- Offline first: a full working copy on every device; sync over HTTPS to the hub,
-  device to device over a WebRTC data channel, or through an encrypted file bundle.
+- Offline first: a full working copy on every device; sync directly between
+  devices that share a network, or through an encrypted file bundle.
 - One append-only event log; every report is a derived view.
 - A receipt is entered once and updates stock, price history and the ledger.
 - Localized from the first line: Russian and English, locale per user.
@@ -38,7 +38,13 @@ the overview says what is settled.
 The experiments planned for a real phone (Fennec's persistent-storage prompt,
 installation, OPFS with SQLite-WASM, a WebRTC data channel) were run on a baseline
 device; the measurements and what follows from them are in the architecture
-document, section 3.4.
+document, section 3.4. Research the same day showed what a browser cannot do for
+this system: a page cannot be found or waited for on a network, and the baseline
+device computes at about a hundredth of a desktop core. The web client is parked.
+The client is a native Android app in C23, with LVGL on SDL3 for the interface.
+The hub is parked as well: in C23 on the same core as the app when it returns,
+and optional for good. For now there are phones only, synchronising with each
+other directly. Implementation has not started.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)
@@ -46,22 +52,30 @@ document, section 3.4.
 - [Budget and expense projections](docs/design/04-budget-and-projections.md)
 - [Energy and utilities](docs/design/05-energy-and-utilities.md)
 - [Architecture: storage, sync, transports, security, hub, deployment](docs/design/06-architecture.md)
+  (the parked web client)
 - [Procurement: orders, late delivery, receipts from a photo, imports](docs/design/07-procurement.md)
 - [External API: contract, scopes, approvals](docs/design/08-api.md)
 - [Localization](docs/design/09-localization.md)
 - [Growth model: one year, ten years under a weekly shopping run](docs/design/10-growth-model.md)
+- [Web client research: reachability, relays, compute and receipts in the browser](docs/design/11-web-client-research.md)
+- [Native client in C23: what stays, what changes, finding devices, the licence, decisions and spikes](docs/design/12-native-client.md)
+- [One core, an optional hub: the core shared by the app and the hub, the hub's roles, phones alone](docs/design/13-shared-core-and-hub.md)
 - [Relational model: entity-relationship diagrams](docs/design/db/README.md)
 
 ## Standing constraints
 
-- Target browsers: Firefox (desktop), Fennec F-Droid (Android), Chromium/Chrome.
-- Frontend is plain JavaScript without third-party scripts or CSS. Approved
-  exceptions: LozadJS and the official SQLite-WASM build from sqlite.org. All assets
-  are served from our own origin.
-- Works fully offline; a self-hosted hub on the premise merges devices.
-- Hub in Python managed with poetry; containers start from `archlinux:latest`;
-  nginx in front; Docker Compose with an override file for private tuning.
+- Client: a native Android app in C23, with LVGL on SDL3 for the interface; no
+  web technologies in the interface; Java only for thin shims.
+- Phones only for now, fully offline, synchronising directly with each other.
+- The hub is parked and optional for good: C23 on the same core as the app when
+  it returns; containers start from `archlinux:latest`; nginx in front; Docker
+  Compose with an override file for private tuning.
+- GPL-2.0-only: a library is linked only under a licence that mixes with it.
+- The browser client is parked. Its constraints are kept with its record in the
+  architecture document: Firefox (desktop), Fennec F-Droid (Android) and
+  Chromium as targets, plain JavaScript without third-party scripts or CSS, and
+  SQLite-WASM as the approved exception.
 
 ## License
 
-GPL-2.0, see [LICENSE](LICENSE).
+GPL-2.0-only, see [LICENSE](LICENSE).

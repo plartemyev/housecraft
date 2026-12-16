@@ -165,3 +165,5 @@ import proposal (D26). Product details left to the build (01 §8):
 - Whether goods should be photographed during sorting (thumbnails on units).
 - Which entry aids matter most at a thousand lines a week: parsed receipts,
   repeating last week's basket, a barcode scanner (10 §5).
+- Reading a receipt on the device is parked (D42), and so is the hub's job of
+  §5 (D44). Until then a purchase is typed, one item or a basket (§4).

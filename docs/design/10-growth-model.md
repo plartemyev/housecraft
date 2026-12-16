@@ -2,7 +2,8 @@
 
 Status: draft v1 (2026-12-16). Back-of-envelope numbers under a stated workload.
 They are here to shape the design, and are to be replaced by measurements from the
-first implementation spike (§7). Related decision: D30 (retention).
+first implementation spike (§7). Related decision: D30 (retention). The hub of
+§4 and §6 is parked (D44); without one the full log lives on the phones (13 §4).
 
 ## 1. Question
 

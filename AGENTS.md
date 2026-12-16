@@ -13,11 +13,43 @@ questions live there. Update the log when a decision changes.
 - The owner reviews the working tree before every commit. Do not commit or push
   unasked.
 
+## Direction (owner's decisions of 2026-12-16, D35–D44)
+
+- **Do not start implementation.** No code until the owner starts it; design
+  documents only. The spikes of `docs/design/12-native-client.md` §13 come in
+  that order, and the owner starts them.
+- The client is a native Android app in C23: LVGL on SDL3 for the interface,
+  no web technologies in the interface.
+- Java only for shims, as little as necessary, none in Kotlin: the Kotlin
+  runtime is Apache-2.0 and does not mix with GPL-2.0-only (D40). SDL3's own
+  Android classes are Java.
+- **GPL-2.0-only** (D39): link a library only under a licence that mixes with
+  it — MIT, BSD, ISC, zlib, LGPL-2.1, GPL-2.0, public domain. Not Apache-2.0:
+  the Kotlin runtime, AndroidX, TensorFlow Lite, MNN, OpenCV 4, OpenSSL 3.
+  C++ inside third-party code is acceptable through its C interface (D48).
+- **Phones only**, equal, each keeping the full archive (D47), finding each
+  other on every network, discreetly and unremarkably, with our own
+  implementation (12 §7). A listener kept by a foreground service (D45)
+  holds no wake lock while idle; every phone knocks every 15 minutes when it
+  has a local network or an active VPN interface (D51).
+- Messages between devices are JSON (D50). `schema.sql` and JSON Schema files
+  are the single source; a generator in C23 derives the rest (D49).
+- **The hub is parked and optional for good**: C23 on the same core as the app
+  when it returns (`docs/design/13-shared-core-and-hub.md`). No Python, no
+  poetry in this project.
+- Parked: the web client, the desktop clients, receipts read on the device,
+  the hub. `docs/design/06-architecture.md` is the record of the web client;
+  `docs/design/11-web-client-research.md` says why it was parked.
+- Speed is judged on the baseline device (06 §3.4): its browser has no
+  WebAssembly SIMD; native NEON is about 31 times faster with all cores
+  (11 §5, 12 §2). The NDK's clang 19 takes C23 but not `#embed`.
+
 ## Approved exception to the global frontend rule
 
-- SQLite-WASM: the official SQLite WebAssembly build with its JavaScript glue from
-  sqlite.org (owner's approval of 2026-12-16; also recorded in the global rules). No
-  other third-party frontend code; LozadJS remains allowed.
+- For the parked web client: SQLite-WASM, the official SQLite WebAssembly build
+  with its JavaScript glue from sqlite.org (owner's approval of 2026-12-16; also
+  recorded in the global rules). No other third-party frontend code; LozadJS
+  remains allowed.
 
 ## Conventions
 

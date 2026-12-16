@@ -2,6 +2,8 @@
 
 Status: draft v1 (2026-12-16). Related decision: D11 (full localization from the
 design stage). Touches every document; the data model side is in 02 §1.
+Written for the web client; its formats and plurals come from the browser's
+`Intl`, which the native client has to replace (12 §8).
 
 ## 1. Goals
 

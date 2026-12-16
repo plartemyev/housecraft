@@ -2,6 +2,8 @@
 
 Status: draft v1 (2026-12-16). Related decisions: D6 (security), D15 (API from the
 start), D19 (public repository). Serves the clients' sync (06 §5) and external tools.
+Parked with the hub (D44): the API is served by the hub and returns with it, on
+the same core as the app (13).
 
 ## 1. Purpose
 
