@@ -56,7 +56,13 @@ decode a tiny image" of the first round turned out to be the font, not
 the PNG. The core tree has begun the same way: `core/` holds the single
 definitions — `schema.sql`, the JSON Schema payloads and the D49 generator
 that derives the physical diagrams and the C codecs from them — with its
-own record in `core/README.md`.
+own record in `core/README.md`. The second spike ran the same day
+(12 §13.2): on the baseline phone and an Android 16 guest, two devices
+find each other with a sealed announcement, connect and synchronise
+events with no hub in existence — 18 meetings in three hours with the
+phone's screen off, the app's part a few hundred milliseconds of processor
+time; whether a knock wakes a suspended phone is still to be measured.
+libsodium (ISC) entered for the sealing, vendored in `third_party/`.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

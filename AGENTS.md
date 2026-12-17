@@ -16,9 +16,14 @@ questions live there. Update the log when a decision changes.
 ## Direction (owner's decisions, D35–D55)
 
 - Implementation has started (the owner's go-ahead of 2026-12-17): the
-  interface spike ran, and the core's single definitions live in `core/`
-  (D49). The spikes of `docs/design/12-native-client.md` §13 still come in
-  that order, and the owner starts them.
+  interface spike ran, the core's single definitions live in `core/`
+  (D49), and the second spike ran the same day (two devices finding each
+  other and synchronising with no hub, 12 §13.2; the record is there). The
+  spikes of `docs/design/12-native-client.md` §13 still come in that order,
+  and the owner starts them.
+- Run the core's tests on the baseline device too, not only on the host
+  (`core/README.md`): a misaligned load passes on x86 and is a bus error
+  on the phone.
 - The client is a native Android app in C23: LVGL on SDL3 for the interface,
   no web technologies in the interface.
 - Java only for shims, as little as necessary, none in Kotlin: the Kotlin
@@ -64,3 +69,11 @@ questions live there. Update the log when a decision changes.
   never code.
 - Private tuning for a deployment goes to `private/` (Compose override, certificates).
   The public Compose file carries defaults only.
+- Vendored trees: `third_party/` at the root for what the core links (PIN
+  and `update.sh` live there and serve `client/third_party/PIN` too);
+  `client/third_party/` for what only the client links. A library enters
+  only after its provenance is checked and recorded in the PIN file.
+- The lab rig (the baseline phone, the Android 16 guest on a Linux host) is not
+  part of the repository: its quirks are in the user's `android-adb` and
+  `linux-networking` skills — read both before touching it. Addresses and
+  devices of the household's LAN never enter the repository.

@@ -1,6 +1,6 @@
 # Housecraft — overview
 
-Status: draft v5 (2026-12-16). The decision log (§7) records what is settled; §8
+Status: draft v6 (2026-12-17). The decision log (§7) records what is settled; §8
 lists what is open and deferred.
 
 ## 1. Purpose
@@ -224,18 +224,26 @@ The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
 14); no decision is open. What remains are checks, which the spikes
 and the first linking of each library settle: whether each phone's network chip
-wakes it for a knock and what the listener costs (12 §7.3); the multicast
-address and port of the private announcement (12 §7.2); the C++ runtime of
+wakes it for a knock and what the listener costs (12 §7.3) — answered in
+light doze for the baseline device (12 §13.2), open for deep sleep and a
+real battery; the multicast
+address and port of the private announcement (12 §7.2), chosen; the C++ runtime of
 third-party engines, including ICU4C, against GPL-2.0-only (12 §8); the hub's
 libraries, when it returns (13 §6).
 
 Not started, by the owner's decision: implementation, and the spikes of 12 §13
 in that order (the fourth is parked with D42). Started on 2026-12-17 with the
 owner's go-ahead: the first spike (12 §13.1) ran on the host and on the
-baseline device; the IME question it left open is recorded there; and the
+baseline device; the IME question it left open is recorded there; the
 core's single definitions were written — `core/schema.sql`, the payload
 schemas and the D49 generator (`core/README.md`), with the phase-1 physical
-diagrams generated from them. Parked with the web client: D3,
+diagrams generated from them; and the second spike (12 §13.2) ran on the
+baseline device and an Android 16 guest: two devices find each other,
+connect and synchronise with no hub, met 18 times in three hours with the
+phone's screen off, and the announcement's address and port are chosen.
+The phone did not suspend in that run, so whether a knock wakes a sleeping
+phone is still to be measured; what else the spike could not exercise is
+listed in its record. Parked with the web client: D3,
 D4, D33 (until the web client returns) and the browser parts of 06 §15. Parked
 with the hub: D10, D14, D15, D26, D28, D29, the external API (08) and phases 2
 and 5. The findings behind the web client's parking are in 11. Parked by the

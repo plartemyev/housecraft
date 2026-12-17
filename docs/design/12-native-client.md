@@ -1,8 +1,9 @@
 # Native client in C
 
-Status: draft v3 (2026-12-16). The owner's decisions of that day are in §12;
-the questions still open are at the end of it. No code is written until the
-owner starts it. Related decisions: D1, D2, D6, D18, D20, D35–D55. The research
+Status: draft v4 (2026-12-17). The owner's decisions of 2026-12-16 are in
+§12; what remains to check is at the end of it. The owner started the first
+two spikes on 2026-12-17; their records are in §13. Related decisions: D1,
+D2, D6, D18, D20, D35–D55. The research
 that led here is in 11; the shared core and the optional hub are in 13.
 
 ## 1. Direction
@@ -475,9 +476,12 @@ No decision is open for the owner. What remains are checks, which the spikes
 and the first linking of each library settle:
 
 1. Whether each phone's network chip wakes it for a knock, and what the listener
-   costs: the second spike, with the phones unplugged (§7.3).
+   costs: the second spike, with the phones unplugged (§7.3). Half answered
+   (§13.2): the alarm fires in doze and the knocks are answered in light
+   doze, at a cost of milliseconds; but the phone never suspended in that
+   run, so deep sleep, other phones and a run on a real battery remain.
 2. The multicast address and the port of the private announcement (§7.2):
-   chosen in the second spike.
+   chosen in the second spike (§13.2).
 3. The C++ runtime that third-party engines, including ICU4C, bring against
    GPL-2.0-only (§8).
 4. The hub's libraries, when it returns (13 §6).
@@ -486,7 +490,7 @@ and the first linking of each library settle:
 
 Each is time-boxed and ends in measured numbers, on the baseline device where it
 applies (the second spike also needs a second, current telephone). The owner
-started the first on 2026-12-17; none of the others has started.
+started the first and the second on 2026-12-17; the third has not started.
 
 1. **Interface.** On the baseline device: build, install, a list of five
    thousand rows scrolling, a text field with the system keyboard in two
@@ -606,6 +610,104 @@ started the first on 2026-12-17; none of the others has started.
    met, the longest gap, and what the listener and the knocks cost; the same on
    the baseline device and on a current telephone. This needs a second
    telephone; two are enough for the first measurement.
+
+   *Record of the second spike (2026-12-17, the baseline device and an
+   Android 16 guest). Code: `client/` (the net thread and its Java shims),
+   `core/` (the identity and synchronisation pieces), `third_party/`
+   (libsodium).*
+
+   - **The second device.** No second telephone was at hand. A guest of
+     Android 16 (arm64, a virtual guest on a Linux host)
+     stood in for a current telephone, with a network interface of its own
+     on the LAN. It runs on mains and never dozes, so it is the peer that is
+     always awake; its battery says nothing. Its rig is not part of the
+     repository.
+   - **What ran.** The baseline phone and the guest found each other with
+     the private announcement, answered knocks, connected on the listener
+     port and synchronised events with no hub in existence; a device whose
+     store was wiped took everything back from its peer.
+   - **Chosen here** (§7.2, §12.2): the announcement goes to UDP 47831 and
+     the listener takes TCP 47832, both unassigned at the time and outside
+     the ephemeral range; the group is 239.192.99.37, of organisation-local
+     scope. The datagram is 82 bytes for one address: 24 of nonce, 16 of
+     authenticator, 42 of plaintext (version, kind, port, a random label,
+     the device id, the clock, one address). It names nothing, and to
+     everybody but the household it is opaque.
+   - **libsodium** entered under §8: release 1.0.22, vendored from the
+     signed tarball (SHA-256 equal to the digest GitHub lists; a good PGP
+     signature of the maintainer's key, whose fingerprint Arch Linux's own
+     recipe names). Built out of tree for the host and both ABIs; ISC mixes
+     with GPL-2.0-only.
+   - **On the wire** (a capture on the LAN): an announcement was answered
+     in **8 ms**; a session with nothing to exchange takes 5–40 ms end to
+     end. **500 events (about 95 kB)** went from the guest to the baseline
+     phone in **198 ms**, checked against their codecs and stored; 510 the
+     other way took 38–66 ms on the guest; the wiped guest took all
+     **1,020 events back in 198 ms**.
+   - **What the baseline phone receives.** With the multicast lock held,
+     announcements arrived **by the group — and never by broadcast** (the
+     first count: 7 by the group, 0 by broadcast, 10 unicast). It is the
+     phone that received no broadcast in the browser round (06 §3.4). The
+     announcement therefore goes to a group the receivers join; the
+     broadcast copy stays for networks that carry no multicast. In the
+     background, without the lock, one run received an announcement and
+     another did not — nothing relies on it (§7.3).
+   - **The knock and the search.** A unicast knock reaches a phone whose
+     application is in the background. The slow search of D53 asks one
+     address every two seconds from the phone's own outward and found a
+     peer three addresses away on its fifth ask, after **8.05 s**: the two
+     numbers stand.
+   - **The long run** (3 h 21 min; the framework told the phone it is
+     unplugged, the cable stayed in for adb; the guest always awake). With
+     its screen off the phone stayed in **light doze** — 97 % of the time,
+     deep doze never began. The two met **18 times, every session well**:
+     the gaps ran from 1 m 33 s to **23 m 21 s**, the sessions took 8–20 ms
+     on the phone. The phone's own alarm, of the kind doze allows, fired
+     **11 times, 15 to 25 minutes apart**; the guest's fired every
+     **26 m 15 s** — fifteen minutes asked, plus a window as long again,
+     for the alarm is inexact by up to its own window. Each of the peer's
+     seven knocks was answered in 49–205 ms as the guest measured it, and
+     the phone's session was over 24–34 ms after the knock arrived.
+   - **What it cost**, from the system's battery statistics over the run
+     (estimated, the level itself never moved on the cable): our process
+     used **310 ms of processor time in 3 h 23 min** and held its wake lock
+     **18 times, 219 ms in all** — about 12 ms per meeting; 0.006 mAh
+     against a computed 251 mAh for the whole system. The listener, blocked
+     in its poll, did no measurable work.
+   - **What the run does not show.** The phone never slept: its uptime
+     equalled the real time, because Google Play services held a wake lock
+     for 2 h 54 min of the run. Whether a knock wakes a *suspended* phone
+     is therefore still open; it needs the phone unplugged, without adb,
+     and on a real battery. And with the alarm late by up to its window, a
+     fifteen-minute knock lands at twenty-six minutes: two phones
+     interleaving kept the gap under the half hour, but one phone's knocks
+     alone would not — a question for D51's number, which is the owner's.
+   - **Defects the devices found**, none of them visible on the host: the
+     core's arena handed out misaligned blocks (a bus error on 32-bit ARM;
+     fixed, and the core's tests now run on the phone too); the message
+     decoder kept one parse tree per event and 510 events exhausted it on
+     a 64-bit device (fixed: each event is checked in an arena of its own);
+     the client's build did not re-run its dex step when the Java changed,
+     so an APK shipped the old classes (fixed); a `PendingIntent` needs the
+     immutable flag from target SDK 31 on.
+   - **Android as met.** The foreground service of type `connectedDevice`
+     runs on Android 7.1.1 and on Android 16, and `START_STICKY` brought it
+     back after a crash by itself. The system's exemption dialog pauses the
+     application while it is up. One Java shim is the net thread's door:
+     the wake lock for a woken listener, the multicast lock in front, and
+     the files directory.
+   - **Not exercised on this rig:** a hotspot (the guest is on a wire), Wi-Fi
+     Aware (neither device has it), two networks with one VPN, the WAN
+     unplugged (the LAN is shared), mobile data on (the phone's SIM brings
+     up no data connection in either switch position — the runs were with
+     cellular data absent and sync did not notice), and the battery of a
+     current telephone.
+   - **Scaffolding to go with spike 3:** the passphrase that gives two lab
+     devices one key (pairing replaces it), the skip list of the searches,
+     the quiet switch, the stand-in store (events in a file; the log and
+     the fold in SQLite replace it), and plain TCP between the devices —
+     TLS and the signed handshake come with pairing.
+
 3. **Storage and pairing.** Bundled SQLite with the schema and projections;
    two devices pairing with the signed handshake and the safety code, with no
    hub; a bundle exported, cleared, and restored.
