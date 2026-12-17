@@ -3,8 +3,10 @@
 The shared core in C23 (13 §2): the single definitions and the one library the
 phones and the hub are built around. No interface and no platform call in it.
 This directory holds the first implementation pieces — the definitions and the
-generator that derives everything else from them (D49, 13 §5); the log, the
-fold and the synchronisation arrive with spike 3 (12 §13.3).
+generator that derives everything else from them (D49, 13 §5), and since
+spike 2 (12 §13.2) the pieces two phones need to find each other and
+exchange events; the log, the fold and the store arrive with spike 3
+(12 §13.3).
 
 ## Layout
 
@@ -28,10 +30,20 @@ fold and the synchronisation arrive with spike 3 (12 §13.3).
 - `src/` — the hand-written runtime: `hc_buf` (growable buffer), `hc_arena`
   (bump allocator), `hc_json` (strict JSON DOM parser, explicit stack),
   `hc_valid` (the fixed string formats), `hc_codec` (the generic encode and
-  decode engine the generated tables drive).
+  decode engine the generated tables drive). Spike 2 (12 §13.2) added the
+  identity and synchronisation pieces: `hc_id` (UUID version 7),
+  `hc_seal` (sealed datagrams under the household key, through libsodium),
+  `hc_announce` (the private announcement, the knock and its answer),
+  `hc_vc` (the vector clock), `hc_hlc` (the hybrid logical clock stamp),
+  `hc_sync` (the event envelope's check and the message of 06 §5.3).
 - `tests/` — the round-trip test (every codec, byte-identical through
-  decode-encode-decode-encode, plus negatives) and the schema smoke test
-  (executes `schema.sql` on an in-memory SQLite with foreign keys on).
+  decode-encode-decode-encode, plus negatives), the schema smoke test
+  (executes `schema.sql` on an in-memory SQLite with foreign keys on), and
+  `test_net` (sealing, the announcement, ids, the clocks, the envelope and
+  the message, each rejected where it must be).
+- libsodium (ISC, `../third_party/PIN`) is the core's one dependency:
+  `../third_party/libsodium.sh` builds it out of tree for the host and the
+  two Android ABIs.
 
 ## Build
 
@@ -39,6 +51,20 @@ fold and the synchronisation arrive with spike 3 (12 §13.3).
 ./build.sh        # defgen, the core library, the tests (host, Ninja)
 ctest --test-dir tmp/build-host
 ./check.sh        # regenerate + diff (the CI stand-in) + tests
+```
+
+The same tests run on the baseline device (found necessary by spike 2: a
+misaligned load that an x86 host tolerates is a bus error on its 32-bit ARM):
+
+```
+cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+    -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
+cmake --build core/tmp/build-android-armeabi-v7a --target test_net test_roundtrip
+for t in test_net test_roundtrip; do
+    adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
+    adb shell /data/local/tmp/hc-$t
+done
 ```
 
 After changing `schema.sql` or a payload schema, re-run the generator and
@@ -68,6 +94,14 @@ plantuml -tsvg docs/design/db/*.puml
 - The affinity of a JSON column in SQLite assumes object payloads; a bare
   numeric scalar would be stored as a number, which parses to the same JSON
   value (see the header of `schema.sql`).
+- Every arena block is aligned for any object, whatever came before it:
+  a node after a 37-byte string used to land on an odd address, which the
+  host never noticed and the baseline device answered with SIGBUS.
+  `test_net` pins it.
+- `hc_sync_decode` checks each event in an arena of its own, dropped at
+  once: in one shared arena 510 events did not fit on a 64-bit device.
+- The announcement's clock is a damping window against replays (24 hours
+  either way), not an authentication; the key is the authentication.
 - Parked out of this increment: `projections.sql` (written with spike 3),
   the hub-only tables (`access_token`, `job`), the import and receipt
   records (D42, D44), and the food and utilities areas (phases 3 and 5).

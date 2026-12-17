@@ -3,6 +3,8 @@
 #include "hc_arena.h"
 
 #include <assert.h>
+#include <stdalign.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,14 +48,19 @@ void *hc_arena_alloc(hc_arena * a, size_t n)
 	if(n == 0) {
 		n = 1u;
 	}
-	if(n > a->chunk_cap) {
+	/* Every block starts aligned for any object: a node follows a string of
+	 * any length, and a 32-bit ARM faults on a misaligned word (the baseline
+	 * device; 12 §4) where an x86 host only slows down. */
+	size_t align = alignof(max_align_t);
+	size_t room = (n + align - 1u) & ~(align - 1u);
+	if(room > a->chunk_cap) {
 		return NULL; /* nothing this large was expected; refuse */
 	}
-	if(a->budget != 0 && a->spent + n > a->budget) {
+	if(a->budget != 0 && a->spent + room > a->budget) {
 		return NULL;
 	}
 	chunk = a->head;
-	if(chunk == NULL || chunk->cap - chunk->used < n) {
+	if(chunk == NULL || chunk->cap - chunk->used < room) {
 		chunk = malloc(sizeof(*chunk));
 		if(chunk == NULL) {
 			return NULL;
@@ -69,8 +76,8 @@ void *hc_arena_alloc(hc_arena * a, size_t n)
 		a->head = chunk;
 	}
 	ptr = chunk->bytes + chunk->used;
-	chunk->used += n;
-	a->spent += n;
+	chunk->used += room;
+	a->spent += room;
 	memset(ptr, 0, n);
 	return ptr;
 }

@@ -33,7 +33,8 @@ bool hc_arena_init(hc_arena * a, size_t chunk_cap, size_t budget);
 /* Release every chunk; safe to call twice. */
 void hc_arena_free(hc_arena * a);
 
-/* Zeroed allocation; NULL when the arena cannot serve it. */
+/* Zeroed allocation, aligned for any object; NULL when the arena cannot
+ * serve it. */
 void *hc_arena_alloc(hc_arena * a, size_t n);
 
 /* A copy of the length-bounded string, NUL-terminated; NULL on failure. */
