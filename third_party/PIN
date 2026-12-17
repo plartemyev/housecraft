@@ -1,0 +1,16 @@
+# Vendored upstream sources the core links (and the client with it).
+#
+# What only the client links is in client/third_party (PIN there);
+# third_party/update.sh serves both directories.
+#
+# name      upstream                        tag            upstream commit
+libsodium  https://github.com/jedisct1/libsodium  1.0.22-RELEASE  77e1ce5d6dee871c49ef211222ba18ef0c486bda
+#
+# libsodium was vendored from the signed release tarball
+# libsodium-1.0.22.tar.gz (2026-12-17), not from a clone:
+#   SHA-256  adddd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349
+#            (equal to the digest GitHub lists for the asset)
+#   PGP      good signature, key 54A2B8892CC3D6A597B92B6C210627AABA709FE1
+#            (Frank Denis), the key Arch Linux's libsodium PKGBUILD lists
+# After update.sh on this tree, verify the tag's tarball the same way and
+# compare it with the vendored files before committing.
