@@ -1437,12 +1437,23 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             mTextEdit.setVisibility(View.VISIBLE);
             mTextEdit.requestFocus();
 
-            InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-            imm.showSoftInput(mTextEdit, 0);
-
-            if (imm.isAcceptingText()) {
-                onNativeScreenKeyboardShown();
-            }
+            /* housecraft patch (upstream SDL issue 9068): the input method
+             * manager promotes a just-focused view to its served view on a
+             * later main-loop pass, so a synchronous showSoftInput is
+             * dropped and the keyboard never rises. Defer one pass. The
+             * isAcceptingText() probe is false even right after a
+             * successful show, so report success by the return value. */
+            final View edit = mTextEdit;
+            final Context context = getContext();
+            edit.post(new Runnable() {
+                @Override
+                public void run() {
+                    InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm.showSoftInput(edit, 0)) {
+                        onNativeScreenKeyboardShown();
+                    }
+                }
+            });
         }
     }
 
