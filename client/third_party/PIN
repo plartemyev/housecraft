@@ -8,4 +8,4 @@
 #
 # name   upstream                              tag              upstream commit
 SDL     https://github.com/libsdl-org/SDL      release-3.4.20   f00dc919ca35b9756316e86c4777392de442f9b2
-lvgl    https://github.com/lvgl/lvgl           v9.6.0           80ca777e37a2b176770726a02e07a6fb79ef0b39
+lvgl    https://github.com/lvgl/lvgl           v9.6.1           a57f5f6880774798fed780267f0c7f7ed28e4973
