@@ -1,5 +1,13 @@
 # Household-specific material never goes into the public repository (see private/README.md)
 /private/
 
+# Harness session state
+/.zcode/
+
 # Project scratch space
 /tmp/
+/client/tmp/
+
+# Generated APKs are measured, not kept.
+*.apk
+*.idsig

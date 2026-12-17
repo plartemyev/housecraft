@@ -1,0 +1,96 @@
+# housecraft client
+
+The native Android client in C23: LVGL on SDL3 (D36). This directory holds
+the interface spike of `docs/design/12-native-client.md` §13.1 and grows into
+the app afterwards.
+
+## Layout
+
+- `CMakeLists.txt` — one build for the host (a Linux SDL3 window) and for
+  Android (libmain.so + a signed APK without Gradle). The APK machinery is
+  SDL's own (`third_party/SDL/cmake/android/`): aapt2, javac, d8, zip,
+  zipalign, apksigner as CMake custom commands.
+- `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
+  (the SDL3 glue LVGL does not ship), `screens.c` (the three spike screens).
+- `java/` — one Java class, an empty `SDLActivity` subclass (D40).
+- `android/` — manifest, resources, assets (the placeholder photo and the
+  DejaVu font with its licence).
+- `lv_conf.h` — the LVGL configuration; `cmake/lvgl.cmake` builds the
+  vendored LVGL sources directly (its own CMake wants Python and
+  FetchContent at configure time).
+- `third_party/` — vendored upstream sources with `PIN` and `update.sh`.
+
+## Build
+
+```
+./build.sh host              # a window on Linux
+./build.sh android           # APKs for armeabi-v7a and arm64-v8a
+./build.sh android armeabi-v7a
+```
+
+Requirements: cmake ≥ 3.21, ninja, a JDK (javac); for android: the NDK
+(28.2.13676358) and the SDK with build-tools 36 and a plain platform such as
+`platforms;android-36` — SDL's platform finder needs a directory named
+`android-N`, so the extension-named `android-37.0`/`37.1` do not match.
+`SDL_ANDROID_HOME` points at the SDK (set by `build.sh`).
+
+`HC_AUTOSCROLL=1` scrolls the list under load for three seconds, for a
+reproducible frame-time measurement; frame intervals are logged once a
+second.
+
+## Third-party sources (PIN)
+
+| Name | Upstream | Tag | Upstream commit | Licence |
+| --- | --- | --- | --- | --- |
+| SDL | https://github.com/libsdl-org/SDL | release-3.4.20 | `f00dc919ca35b9756316e86c4777392de442f9b2` | zlib |
+| lvgl | https://github.com/lvgl/lvgl | v9.6.0 | `80ca777e37a2b176770726a02e07a6fb79ef0b39` | MIT |
+| DejaVuSans.ttf | /usr/share/fonts (ttf-dejavu) | — | — | Bitstream Vera + public domain, see `android/assets/DEJAVU-LICENSE.txt` |
+
+This repository is SHA-256 and git (2.56) cannot fetch from GitHub's SHA-1
+repositories — `git submodule` and `git subtree` are both refused
+("mismatched algorithms"), and `extensions.compatObjectFormat` does not
+enable the fetch (documented as incomplete upstream). The trees are
+therefore vendored as plain files, pinned by upstream commit; `update.sh`
+replaces one tree with another tag and leaves the diff for review. The
+licences mix with GPL-2.0-only (D36, D39): SDL zlib, LVGL MIT — the SDL
+driver question does not arise, because LVGL's SDL driver is SDL2-only in
+9.6.0 and stays unused; lodepng (zlib) and stb_truetype (inside the MIT
+tree) decode our assets.
+
+## Findings so far (12 §13.1)
+
+- LVGL 9.6.0 has no SDL3 driver ("lvgl doesn't support SDL3 yet",
+  lvgl/lvgl#6957); its driver speaks SDL2. The SDL3 glue of this client is
+  ours: `app/src/bridge.c` (~380 lines: window, software rendering blitted
+  onto the window surface, mouse and keypad input, text input into the
+  focused field, filesystem over SDL_IOStream, DejaVu fonts).
+- Pixel naming: LVGL's ARGB8888 byte layout (blue, green, red, alpha) is
+  SDL's `SDL_PIXELFORMAT_ARGB8888` on a little-endian host — SDL names
+  packed formats by the packed value, which LE memory stores reversed.
+  The renderer-texture path also mangled channels on this VM; the client
+  blits straight onto the window surface instead, which is byte-exact.
+- `LV_USE_PERF_MONITOR` in 9.6.0 poisons the measurement: with it on, the
+  screen re-renders continuously; with it off, the screen is drawn once
+  and stays. Frame time comes from the present-interval logging instead.
+- `lv_table` cannot hold a 5,000-row list (it re-measures every cell on
+  every set: 2.2 s on the host). The list is a virtualized pool of 40
+  rows over a scrollable spacer (`app/src/screens.c`), refilled on
+  scroll: 9 ms to build on the host, 622 ms on the device.
+- The Android action bar covered the top of the surface; the manifest
+  sets `Theme.Material.NoActionBar`.
+- The device renders at 1080×1704; LVGL draws at the design's logical
+  360×640 and the flush scales the blit — nine times fewer pixels.
+- APK, stripped at packaging (symbols kept in the build tree for
+  ndk-stack): **1.72 MB** armeabi-v7a, 1.90 MB arm64-v8a; unstripped
+  5.73 MB / 6.12 MB. No Gradle anywhere in the chain.
+- Host (x86_64, -O3): first paint 0.7 s; frames under continuous scroll
+  ~34 ms average, 41-59 ms maximum.
+- Baseline device (Android 7, armeabi-v7a): installs and
+  runs; Cyrillic, theme colours, the photograph and touch scroll all
+  correct. First paint ~26 s (the PNG decode ~4.9 s, the first full
+  render ~11.7 s); a scrolled frame 170–450 ms, average ~290 ms.
+- **Open: the IME does not rise on focus.** `SDL_StartTextInput` with
+  `SDL_SetTextInputArea` and `SDL_HINT_ENABLE_SCREEN_KEYBOARD=1` puts the
+  caret in the field but the keyboard never shows on Android 7 with SDL
+  3.4.20. Typing in two languages waits for this; the rendering path,
+  the caret and the Cyrillic glyphs are verified on the host.

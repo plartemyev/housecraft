@@ -1,0 +1,39 @@
+/* bridge.h — SDL3 glue for LVGL: window, display, input, filesystem, fonts. */
+#ifndef HC_BRIDGE_H
+#define HC_BRIDGE_H
+
+#include <SDL3/SDL.h>
+#include <stdbool.h>
+
+#include "lvgl.h"
+
+/* Called once by SDL_AppInit after lv_init(). */
+bool bridge_open(void);
+
+/* Every SDL event arrives here (SDL_AppEvent). */
+void bridge_handle_event(SDL_Event * event);
+
+/* Called by SDL_AppQuit. */
+void bridge_close(void);
+
+/* The LVGL tick callback (lv_tick_set_cb). */
+uint32_t tick_cb(void);
+
+/* The DejaVu fonts; NULL falls back to the built-in Latin font. */
+lv_font_t * bridge_font_body(void);
+lv_font_t * bridge_font_title(void);
+
+/* Put a focusable widget into the keyboard navigation group. */
+void bridge_group_add(lv_obj_t * obj);
+
+/* Register on editable widgets (LV_EVENT_ALL): shows and hides the system
+ * keyboard when focus enters and leaves. */
+void bridge_textarea_event_cb(lv_event_t * e);
+
+/* Lower the system keyboard (after the build's auto-focus). */
+void bridge_keyboard_down(void);
+
+/* HC_BARS calibration: fill the texture with eight known byte patterns. */
+void bridge_color_bars(void);
+
+#endif /*HC_BRIDGE_H*/
