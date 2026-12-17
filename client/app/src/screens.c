@@ -117,7 +117,10 @@ static void list_refill(void)
     bool kept[POOL_ROWS];
     for(uint32_t i = 0; i < POOL_ROWS; i++) {
         kept[i] = pool[i].idx >= need_first && pool[i].idx <= need_last;
-        if(!kept[i]) pool[i].idx = -1;
+        if(!kept[i]) {
+            pool[i].idx = -1;
+            lv_obj_add_flag(pool[i].row, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
     for(int32_t r = need_first; r <= need_last; r++) {
@@ -134,6 +137,7 @@ static void list_refill(void)
                 pool[i].idx = r;
                 lv_obj_set_y(pool[i].row, r * ROW_H);
                 row_labels_fill(&pool[i], (uint32_t)r);
+                lv_obj_remove_flag(pool[i].row, LV_OBJ_FLAG_HIDDEN);
                 break;
             }
         }
@@ -162,6 +166,9 @@ static lv_obj_t * build_list(lv_obj_t * parent)
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(row, 0, 0);
         lv_obj_set_style_pad_all(row, 0, 0);
+        /* Unassigned slots pile up at y=0 with their labels still holding
+         * the default text; keep them invisible until a row needs them. */
+        lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
 
         pool[i].ru = lv_label_create(row);
         lv_obj_set_pos(pool[i].ru, 8, 6);
