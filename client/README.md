@@ -43,7 +43,7 @@ second.
 | Name | Upstream | Tag | Upstream commit | Licence |
 | --- | --- | --- | --- | --- |
 | SDL | https://github.com/libsdl-org/SDL | release-3.4.20 | `f00dc919ca35b9756316e86c4777392de442f9b2` | zlib |
-| lvgl | https://github.com/lvgl/lvgl | v9.6.0 | `80ca777e37a2b176770726a02e07a6fb79ef0b39` | MIT |
+| lvgl | https://github.com/lvgl/lvgl | v9.6.1 | `a57f5f6880774798fed780267f0c7f7ed28e4973` | MIT |
 | DejaVuSans.ttf | /usr/share/fonts (ttf-dejavu) | — | — | Bitstream Vera + public domain, see `android/assets/DEJAVU-LICENSE.txt` |
 
 This repository is SHA-256 and git (2.56) cannot fetch from GitHub's SHA-1
@@ -57,11 +57,18 @@ driver question does not arise, because LVGL's SDL driver is SDL2-only in
 9.6.0 and stays unused; lodepng (zlib) and stb_truetype (inside the MIT
 tree) decode our assets.
 
+One patch rides on the vendored SDL tree: `android-project/app/src/main/java/org/libsdl/app/SDLActivity.java`
+defers `InputMethodManager.showSoftInput` by one main-loop pass past
+`requestFocus` (upstream issue 9068; unfixed in 3.4.x and master — the
+synchronous call is dropped, and the Android keyboard never rises).
+Re-apply it after `update.sh SDL …`.
+
 ## Findings so far (12 §13.1)
 
-- LVGL 9.6.0 has no SDL3 driver ("lvgl doesn't support SDL3 yet",
-  lvgl/lvgl#6957); its driver speaks SDL2. The SDL3 glue of this client is
-  ours: `app/src/bridge.c` (~380 lines: window, software rendering blitted
+- LVGL 9.6.0 has no SDL3 driver — its driver speaks SDL2 only, and none
+  is in the making upstream (the often-quoted lvgl/lvgl#6957 is about
+  CMake linking, closed stale 2024-11). The SDL3 glue of this client is
+  ours: `app/src/bridge.c` (window, software rendering blitted
   onto the window surface, mouse and keypad input, text input into the
   focused field, filesystem over SDL_IOStream, DejaVu fonts).
 - Pixel naming: LVGL's ARGB8888 byte layout (blue, green, red, alpha) is
@@ -89,8 +96,14 @@ tree) decode our assets.
   runs; Cyrillic, theme colours, the photograph and touch scroll all
   correct. First paint ~26 s (the PNG decode ~4.9 s, the first full
   render ~11.7 s); a scrolled frame 170–450 ms, average ~290 ms.
-- **Open: the IME does not rise on focus.** `SDL_StartTextInput` with
-  `SDL_SetTextInputArea` and `SDL_HINT_ENABLE_SCREEN_KEYBOARD=1` puts the
-  caret in the field but the keyboard never shows on Android 7 with SDL
-  3.4.20. Typing in two languages waits for this; the rendering path,
-  the caret and the Cyrillic glyphs are verified on the host.
+- *The IME on focus, resolved 2026-12-17 on the device.* The cause sat in
+  SDL's Java glue: `ShowTextInputTask` called `showSoftInput` in the same
+  main-loop pass as `requestFocus`, before the input method manager had
+  promoted the view to its served one — the request is dropped silently
+  (upstream issue 9068, unfixed in 3.4.x and master). A tap on the field
+  that already holds focus fires no FOCUSED at all, so no show was ever
+  requested. Fixed by a small patch to the vendored `SDLActivity.java`
+  (the show deferred one main-loop pass; success reported by its return
+  value) and by raising the keyboard on a CLICKED of the focused field.
+  The keyboard now rises on every field on the baseline device, and
+  typed text reaches the textareas through the IME.

@@ -47,8 +47,8 @@ and optional for good. Receipts read on the device or on the hub are parked too;
 purchases are typed for now. For now there are phones only, synchronising with
 each other directly. Implementation has started: the first interface spike
 (12 §13.1) ran on the host and on the baseline device; the record, with the
-numbers and the one question it left open, is in `docs/design/12-native-client.md`,
-the code in `client/`.
+numbers, is in `docs/design/12-native-client.md` — its one open question,
+the Android keyboard on focus, is resolved there — the code in `client/`.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

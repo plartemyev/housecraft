@@ -496,8 +496,9 @@ started the first on 2026-12-17; none of the others has started.
    *Record of the first spike (2026-12-17, host and the baseline device —
    the baseline device, Android 7, armeabi-v7a). Code: `client/`.*
 
-   - LVGL 9.6.0 has no SDL3 driver: its shipped driver speaks SDL2 only
-     ("lvgl doesn't support SDL3 yet", lvgl/lvgl#6957). The SDL3 glue is
+   - LVGL 9.6.0 has no SDL3 driver: its shipped driver speaks SDL2 only,
+     and none is in the making upstream (the often-quoted lvgl/lvgl#6957
+     is about CMake linking, closed stale 2024-11). The SDL3 glue is
      ours, in `client/app/src/bridge.c`; D36 stands — LVGL renders, SDL3
      carries it. Window, input, text input, filesystem and fonts take
      about 380 lines.
@@ -531,12 +532,17 @@ started the first on 2026-12-17; none of the others has started.
      of which the photograph's PNG decode ~4.9 s and the first full
      render ~11.7 s; a scrolled frame 170–450 ms average ~290 ms;
      touch scroll, tab switching and the photograph all work.
-   - **Open: the IME does not rise on focus.** `SDL_StartTextInput` (with
-     `SDL_SetTextInputArea` and `SDL_HINT_ENABLE_SCREEN_KEYBOARD=1`)
-     puts the caret in the field but does not show the keyboard on
-     Android 7 with SDL 3.4.20; the cause is not yet found. Typing in two
-     languages waits for it (the host works: the caret, the IMEless
-     path and the Cyrillic rendering are all verified there).
+   - *The IME on focus, resolved 2026-12-17 on the device.* The cause sat
+     in SDL's Java glue: `ShowTextInputTask` calls `showSoftInput` in the
+     same main-loop pass as `requestFocus`, before the input method
+     manager promotes the view to its served one; the request is dropped
+     silently (libsdl-org/SDL issue 9068, unfixed in 3.4.x and master).
+     A tap on the field that already holds focus fires no FOCUSED, so no
+     show was requested at all. The vendored `SDLActivity.java` now
+     defers the show by one main-loop pass and reports success by its
+     return value; the client raises the keyboard also on a CLICKED of
+     the focused field. The keyboard rises on every field on the
+     baseline device; typed text reaches the textareas.
 2. **Two phones in pockets.** Discovery, a connection and a synchronisation
    with no hub in existence; then the WAN unplugged with mobile data on and
    off; then a hotspot; then Wi-Fi Aware on two telephones that have it; then
