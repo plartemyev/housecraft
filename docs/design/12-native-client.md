@@ -543,6 +543,60 @@ started the first on 2026-12-17; none of the others has started.
      return value; the client raises the keyboard also on a CLICKED of
      the focused field. The keyboard rises on every field on the
      baseline device; typed text reaches the textareas.
+   - *The GLES2 renderer round of 2026-12-17 (on the device).* The
+     flush is now an upload into a persistent 360×640 ARGB8888 streaming
+     texture (`SDL_UpdateTexture` per area) and the last flush of a
+     frame presents the whole texture stretched over the window: the
+     GPU (SDL's `opengles2` renderer on Android) scales, and the
+     7.4 MB window-surface update is gone. The old surface-blit path
+     stays selectable with `HC_RENDER=blit`; SDL reads such switches
+     from `SDL_ENV.*` meta-data entries in the manifest
+     (`SDLActivity.getManifestEnvironmentVariables`). The channel
+     mapping was verified byte-exact with the color-bars probe through
+     the texture path on the host and on the device — the mangling once
+     seen on the dev VM did not reproduce with the explicit
+     `SDL_PIXELFORMAT_ARGB8888` texture. A/B under the instrumented
+     scroll, both after the font fix below: texture **35 ms avg, 39 max**;
+     blit 50 ms avg, 54 max. The texture path is the default.
+   - *First paint round of 2026-12-17 — the "5 s PNG decode" was
+     misattributed.* Step timing showed `lv_image_set_src` at 1 ms and
+     the decode of the spike's photograph (640×480, 14.5 kB PNG) at
+     ~18 ms with lodepng on the device; the seconds sat in the **font**.
+     tiny_ttf in file mode keeps the TTF as an `lv_fs` stream and
+     seeks and reads through it on every glyph query; over the Android
+     asset stream each `stbtt_FindGlyphIndex` measured 6–8 ms and each
+     `stbtt_GetGlyphBitmapBox` 15–19 ms — about 30 ms per character of
+     every string measured for the first time. The first forced layout
+     of the form tab paid ~4.5 s of such queries, which the spike's
+     log had attributed to the photograph. The client now reads
+     DejaVuSans.ttf (741 kB) whole into RAM once and creates the fonts
+     from the data (`lv_tiny_ttf_create_data`). Numbers, baseline
+     device: first paint (SDL main to first present) 26 s → **~0.25 s**;
+     `build_list` 620 → 27 ms; `build_form` 4975 → 8 ms; a scrolled
+     frame ~290 → 35 ms avg, max 39.
+     *Patch to propose upstream (LVGL)*: `lv_tiny_ttf_create_file`
+     should read the whole file into memory and take the existing data
+     path instead of streaming through `lv_fs` per glyph query (the
+     evidence above; the data path already exists in the same file).
+   - *Image decoder bench of 2026-12-17 (on the device; the harness and
+     the pinned upstreams live in `client/tmp/bench`, not committed).*
+     Decode to RGBA, min–avg–max over 10 runs, armeabi-v7a `-O2`:
+
+     | Image | lodepng | stb_image | libspng+zlib | libjpeg-turbo |
+     | --- | --- | --- | --- | --- |
+     | photo.png 640×480, 14.5 kB | 13.9–18.4–27.6 ms | 6.5–6.7–7.3 | 8.7–8.8–8.8 | — |
+     | photo.jpg 640×480, 15 kB | — | 17.5–23.9–34.6 | — | **4.0–4.1–4.2** |
+     | 4000×3000 PNG, 384 kB | 769–807–874 | 550–578–632 | 491–506–529 | — |
+     | 4000×3000 JPEG, 153 kB | — | 601–626–664 | — | **124–137–163** |
+
+     Reading: at interface scale every PNG decoder is acceptable; at
+     camera scale a photograph stored as PNG costs half a second or
+     more with any of them, while JPEG with NEON libjpeg-turbo (IJG and
+     BSD-3, both mix with GPL-2.0-only) decodes in ~0.14 s at a quarter
+     of the bytes. *Proposed for when photographs return (D42)*:
+     photographs are stored as JPEG and decoded with libjpeg-turbo;
+     PNG stays for interface graphics, lodepng kept for it in the
+     spike. Nothing is wired in while photographs are parked.
 2. **Two phones in pockets.** Discovery, a connection and a synchronisation
    with no hub in existence; then the WAN unplugged with mobile data on and
    off; then a hotspot; then Wi-Fi Aware on two telephones that have it; then

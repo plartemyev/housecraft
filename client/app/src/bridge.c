@@ -1,7 +1,7 @@
 /* bridge.c — the SDL3 glue that LVGL does not ship (as of v9.6.0 its SDL
  * driver speaks SDL2 only): a window, a software-rendered display buffer
- * handed to an SDL texture, input, a filesystem over SDL_IOStream, and the
- * DejaVu fonts with Cyrillic.
+ * handed to a GLES2 renderer texture, input, a filesystem over SDL_IOStream,
+ * and the DejaVu fonts with Cyrillic.
  */
 
 #include "bridge.h"
@@ -22,6 +22,18 @@ static uint8_t * draw_buf;
 static uint32_t draw_stride;
 static int32_t remake_w = -1;   /* the size the display buffer was made for */
 static int32_t remake_h = -1;
+
+/* The GLES2 renderer path: LVGL flushes every area into a persistent
+ * 360x640 ARGB8888 texture, and the present lets the GPU scale it onto
+ * the window (1080x1704 on the baseline device) — the full-window
+ * surface update that dominated the frame time disappears. The old
+ * surface-blit path stays selectable for the on-device A/B through
+ * HC_RENDER=blit (a SDL_ENV.HC_RENDER meta-data entry on Android). */
+static bool use_texture = true;
+static SDL_Renderer * rnd;
+static SDL_Texture * tex;
+static uint32_t upload_ms;
+static bool frame_open;
 
 static lv_indev_t * indev_mouse;
 static lv_indev_t * indev_keypad;
@@ -59,6 +71,20 @@ static void log_frames(void)
     }
 }
 
+/* The common tail of a present: account the interval between presents. */
+static void present_account(void)
+{
+    uint32_t now = (uint32_t)SDL_GetTicks();
+    if(last_present_tick != 0) {
+        uint32_t ms = now - last_present_tick;
+        frame_sum_ms += ms;
+        frame_count++;
+        if(ms > frame_max_ms) frame_max_ms = ms;
+    }
+    last_present_tick = now;
+    log_frames();
+}
+
 /* The LVGL display stays at the design's logical resolution (the mockups
  * are 360×640); the flush blits every area onto the window surface scaled
  * to the real screen, which on the baseline device is 1080×1704 — nine
@@ -81,6 +107,36 @@ static void flush_cb(lv_display_t * d, const lv_area_t * area, uint8_t * px_map)
      * not the screen's (see LVGL's lv_sdl_sw.c). */
     uint32_t pitch = lv_draw_buf_width_to_stride(
         lv_area_get_width(area), LV_COLOR_FORMAT_ARGB8888);
+
+    if(use_texture) {
+        if(!frame_open) {
+            upload_ms = 0;
+            frame_open = true;
+        }
+        SDL_Rect r = {
+            (int)area->x1, (int)area->y1,
+            (int)(area->x2 - area->x1 + 1), (int)(area->y2 - area->y1 + 1),
+        };
+        uint32_t t0_up = (uint32_t)SDL_GetTicks();
+        if(!SDL_UpdateTexture(tex, &r, px_map, (int)pitch)) {
+            SDL_Log("texture update failed: %s", SDL_GetError());
+        }
+        upload_ms += (uint32_t)SDL_GetTicks() - t0_up;
+        if(lv_display_flush_is_last(d)) {
+            uint32_t t0_present = (uint32_t)SDL_GetTicks();
+            SDL_RenderTexture(rnd, tex, NULL, NULL);
+            SDL_RenderPresent(rnd);
+            uint32_t now = (uint32_t)SDL_GetTicks();
+            frame_open = false;
+            if(now - t0_flush > 50) {
+                SDL_Log("frame: upload=%u ms, present=%u ms",
+                        upload_ms, now - t0_present);
+            }
+            present_account();
+        }
+        lv_display_flush_ready(d);
+        return;
+    }
 
     SDL_Rect src_r = {
         (int)area->x1, (int)area->y1,
@@ -112,14 +168,7 @@ static void flush_cb(lv_display_t * d, const lv_area_t * area, uint8_t * px_map)
                     SDL_Log("frame: blit+scale=%u ms, update=%u ms",
                             t_blit - t0_flush, now - t_blit);
                 }
-                if(last_present_tick != 0) {
-                    uint32_t ms = now - last_present_tick;
-                    frame_sum_ms += ms;
-                    frame_count++;
-                    if(ms > frame_max_ms) frame_max_ms = ms;
-                }
-                last_present_tick = now;
-                log_frames();
+                present_account();
             }
         }
         SDL_DestroySurface(src);
@@ -147,18 +196,31 @@ static void display_remake(int32_t w, int32_t h)
     lv_display_set_buffers(disp, draw_buf, NULL,
                            draw_stride * (uint32_t)HC_LOGICAL_H,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
-    /* probe: fill the window surface with magenta once, so any later
-     * magenta marks a region LVGL never flushed */
-    SDL_Surface * ws = SDL_GetWindowSurface(win);
-    if(ws != NULL && SDL_LockSurface(ws)) {
-        uint8_t * p = (uint8_t *)ws->pixels;
-        for(size_t i = 0; i + 3 < (size_t)ws->h * (size_t)ws->pitch; i += 4) {
-            p[i + 0] = 255;
-            p[i + 1] = 0;
-            p[i + 2] = 255;
-            p[i + 3] = 255;
+    if(use_texture) {
+        if(tex == NULL) {
+            tex = SDL_CreateTexture(rnd, SDL_PIXELFORMAT_ARGB8888,
+                                    SDL_TEXTUREACCESS_STREAMING,
+                                    HC_LOGICAL_W, HC_LOGICAL_H);
+            if(tex == NULL) SDL_Log("texture failed: %s", SDL_GetError());
         }
-        SDL_UnlockSurface(ws);
+        /* probe: paint the whole target magenta once, so any later
+         * magenta marks a region LVGL never flushed */
+        SDL_SetRenderDrawColor(rnd, 255, 0, 255, 255);
+        SDL_RenderClear(rnd);
+        SDL_RenderPresent(rnd);
+    }
+    else {
+        SDL_Surface * ws = SDL_GetWindowSurface(win);
+        if(ws != NULL && SDL_LockSurface(ws)) {
+            uint8_t * p = (uint8_t *)ws->pixels;
+            for(size_t i = 0; i + 3 < (size_t)ws->h * (size_t)ws->pitch; i += 4) {
+                p[i + 0] = 255;
+                p[i + 1] = 0;
+                p[i + 2] = 255;
+                p[i + 3] = 255;
+            }
+            SDL_UnlockSurface(ws);
+        }
     }
 }
 
@@ -171,10 +233,12 @@ static void mouse_read_cb(lv_indev_t * indev, lv_indev_data_t * data)
     float y = 0.0f;
     SDL_MouseButtonFlags b = SDL_GetMouseState(&x, &y);
     /* window pixels -> logical pixels */
-    SDL_Surface * ws = SDL_GetWindowSurface(win);
-    if(ws != NULL && ws->w > 0 && ws->h > 0) {
-        x = x * HC_LOGICAL_W / ws->w;
-        y = y * HC_LOGICAL_H / ws->h;
+    int pw = 0;
+    int ph = 0;
+    SDL_GetWindowSizeInPixels(win, &pw, &ph);
+    if(pw > 0 && ph > 0) {
+        x = x * (float)HC_LOGICAL_W / (float)pw;
+        y = y * (float)HC_LOGICAL_H / (float)ph;
     }
     data->point.x = (int32_t)x;
     data->point.y = (int32_t)y;
@@ -298,11 +362,59 @@ static void fs_register(void)
 
 /* ---------------- fonts ---------------- */
 
+/* DejaVuSans.ttf, loaded whole into RAM once: tiny_ttf's file mode keeps
+ * the font as an lv_fs stream and seeks+reads through it on every glyph
+ * query — on Android assets each query costs milliseconds, and the first
+ * paint paid seconds of them. In memory the same queries are microseconds.
+ * The buffer must outlive the fonts; it is freed by bridge_close. */
+static uint8_t * font_data;
+static uint32_t font_data_size;
+
+static bool font_data_load(void)
+{
+    if(font_data != NULL) return true;
+    lv_fs_file_t f;
+    if(lv_fs_open(&f, "A:DejaVuSans.ttf", LV_FS_MODE_RD) != LV_FS_RES_OK) return false;
+    /* Sequential read only: the Android asset stream behind lv_fs does not
+     * answer a seek-to-end for a size probe. */
+    uint32_t cap = 4u * 1024u * 1024u;
+    uint8_t * buf = malloc(cap);
+    if(buf == NULL) {
+        (void)lv_fs_close(&f);
+        return false;
+    }
+    uint32_t have = 0;
+    for(;;) {
+        if(have >= cap) {   /* larger than the cap: refuse, never grow */
+            free(buf);
+            (void)lv_fs_close(&f);
+            return false;
+        }
+        uint32_t br = 0;
+        lv_fs_res_t res = lv_fs_read(&f, buf + have, cap - have, &br);
+        if(res != LV_FS_RES_OK || br == 0) break;
+        have += br;
+    }
+    (void)lv_fs_close(&f);
+    if(have == 0) {
+        free(buf);
+        return false;
+    }
+    buf = realloc(buf, have);
+    font_data = buf;
+    font_data_size = have;
+    SDL_Log("font data loaded, %u kB", (unsigned)(have / 1024u));
+    return true;
+}
+
 static lv_font_t * font_open(int32_t size)
 {
-    lv_font_t * f = lv_tiny_ttf_create_file("A:DejaVuSans.ttf", size);
-    if(f == NULL) SDL_Log("DejaVu font (%d) failed: %s; Latin fallback in use",
-                          (int)size, SDL_GetError());
+    lv_font_t * f = NULL;
+    if(font_data_load()) {
+        f = lv_tiny_ttf_create_data(font_data, (size_t)font_data_size, size);
+    }
+    if(f == NULL) SDL_Log("DejaVu font (%d) failed; Latin fallback in use",
+                          (int)size);
     return f;
 }
 
@@ -313,15 +425,34 @@ bool bridge_open(void)
     /* the Android IME is the only keyboard this device has; without the
      * hint SDL may decide no screen keyboard is needed */
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
-    win = SDL_CreateWindow("housecraft", HC_WINDOW_W, HC_WINDOW_H,
-                           SDL_WINDOW_RESIZABLE);
+    const char * rm = SDL_getenv("HC_RENDER");
+    use_texture = (rm == NULL || SDL_strcmp(rm, "blit") != 0);
+    Uint32 flags = SDL_WINDOW_RESIZABLE;
+    if(use_texture) flags |= SDL_WINDOW_OPENGL;
+    win = SDL_CreateWindow("housecraft", HC_WINDOW_W, HC_WINDOW_H, flags);
     if(win == NULL) {
         SDL_Log("window failed: %s", SDL_GetError());
         return false;
     }
-    SDL_Surface * ws = SDL_GetWindowSurface(win);
-    if(ws != NULL) {
-        SDL_Log("window surface: %s", SDL_GetPixelFormatName(ws->format));
+    if(use_texture) {
+        /* the point of the exercise: the GPU (GLES2 on Android) owns the
+         * scale-and-present; the software renderer is the fallback where
+         * no GLES2 driver exists */
+        rnd = SDL_CreateRenderer(win, "opengles2");
+        if(rnd == NULL) rnd = SDL_CreateRenderer(win, NULL);
+        if(rnd == NULL) {
+            SDL_Log("no renderer, surface blit instead: %s", SDL_GetError());
+            use_texture = false;
+        }
+        else {
+            SDL_Log("renderer: %s", SDL_GetRendererName(rnd));
+        }
+    }
+    if(!use_texture) {
+        SDL_Surface * ws = SDL_GetWindowSurface(win);
+        if(ws != NULL) {
+            SDL_Log("window surface: %s", SDL_GetPixelFormatName(ws->format));
+        }
     }
     /* SDL3 starts with text input enabled; the keyboard belongs to the
      * focused field only (bridge_textarea_event_cb raises and lowers it). */
@@ -423,9 +554,14 @@ void bridge_close(void)
 {
     if(font_body != NULL) lv_tiny_ttf_destroy(font_body);
     if(font_title != NULL) lv_tiny_ttf_destroy(font_title);
+    free(font_data);
+    font_data = NULL;
+    font_data_size = 0;
     if(group != NULL) lv_group_delete(group);
     lv_display_delete(disp);
     lv_deinit();
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(rnd);
     if(win != NULL) SDL_DestroyWindow(win);
     free(draw_buf);
     draw_buf = NULL;
@@ -451,9 +587,9 @@ void bridge_group_add(lv_obj_t * obj)
     lv_group_add_obj(group, obj);
 }
 
-/* HC_BARS: eight rows of known bytes blitted onto the window surface the
- * same way a flushed frame is, to pin down the channel mapping without
- * LVGL. Each band is an eighth of the window height. */
+/* HC_BARS: eight bands of known bytes shown the same way a flushed frame
+ * is (window surface, or the renderer texture), to pin down the channel
+ * mapping without LVGL. Each band is an eighth of the height. */
 void bridge_color_bars(void)
 {
     static const uint8_t bars[8][4] = {
@@ -466,6 +602,27 @@ void bridge_color_bars(void)
         { 0x00, 0xff, 0xff, 0xff },
         { 0xff, 0xff, 0xff, 0xff },
     };
+    if(use_texture) {
+        static uint8_t px[HC_LOGICAL_W * HC_LOGICAL_H * 4];
+        int bh = HC_LOGICAL_H / 8;
+        for(int row = 0; row < 8; row++) {
+            for(int y = 0; y < bh; y++) {
+                uint8_t * p = px + (size_t)((row * bh + y) * HC_LOGICAL_W) * 4;
+                for(int x = 0; x < HC_LOGICAL_W; x++) {
+                    p[x * 4 + 0] = bars[row][0];
+                    p[x * 4 + 1] = bars[row][1];
+                    p[x * 4 + 2] = bars[row][2];
+                    p[x * 4 + 3] = bars[row][3];
+                }
+            }
+        }
+        SDL_Rect r = { 0, 0, HC_LOGICAL_W, HC_LOGICAL_H };
+        if(SDL_UpdateTexture(tex, &r, px, HC_LOGICAL_W * 4)) {
+            SDL_RenderTexture(rnd, tex, NULL, NULL);
+            SDL_RenderPresent(rnd);
+        }
+        return;
+    }
     SDL_Surface * ws = SDL_GetWindowSurface(win);
     if(ws == NULL) return;
     int bw = ws->w;
@@ -501,16 +658,18 @@ void bridge_textarea_event_cb(lv_event_t * e)
         (code == LV_EVENT_FOCUSED ||
          (code == LV_EVENT_CLICKED && target == lv_group_get_focused(group)));
     if(raise) {
-        /* the IME cursor follows the text input area: surface pixels */
-        SDL_Surface * ws = SDL_GetWindowSurface(win);
-        if(ws != NULL) {
+        /* the IME cursor follows the text input area: window pixels */
+        int pw = 0;
+        int ph = 0;
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        if(pw > 0 && ph > 0) {
             lv_area_t a;
             lv_obj_get_coords(target, &a);
             SDL_Rect r = {
-                (int)((float)a.x1 * ws->w / HC_LOGICAL_W),
-                (int)((float)a.y1 * ws->h / HC_LOGICAL_H),
-                (int)((float)(a.x2 - a.x1 + 1) * ws->w / HC_LOGICAL_W),
-                (int)((float)(a.y2 - a.y1 + 1) * ws->h / HC_LOGICAL_H),
+                (int)((float)a.x1 * (float)pw / HC_LOGICAL_W),
+                (int)((float)a.y1 * (float)ph / HC_LOGICAL_H),
+                (int)((float)(a.x2 - a.x1 + 1) * (float)pw / HC_LOGICAL_W),
+                (int)((float)(a.y2 - a.y1 + 1) * (float)ph / HC_LOGICAL_H),
             };
             SDL_SetTextInputArea(win, &r, 0);
         }

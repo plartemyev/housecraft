@@ -334,11 +334,12 @@ void screens_build(void)
     build_photo(lv_tabview_add_tab(tv, "Фото / Photo"));
     SDL_Log("build_photo %u ms", (uint32_t)SDL_GetTicks() - t0);
 
-    if(getenv("HC_AUTOSCROLL") != NULL) {
+    if(SDL_getenv("HC_AUTOSCROLL") != NULL) {
         scroll_ticks_left = SCROLL_TICKS;
         lv_timer_create(scroll_timer_cb, 50, NULL);
     }
-    if(getenv("HC_AUTOTABS") != NULL) {
+    if(SDL_getenv("HC_AUTOTABS") != NULL) {
         lv_timer_create(tabs_timer_cb, 600, NULL);
+        SDL_Log("auto tab cycle on");
     }
 }

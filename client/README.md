@@ -11,7 +11,9 @@ the app afterwards.
   SDL's own (`third_party/SDL/cmake/android/`): aapt2, javac, d8, zip,
   zipalign, apksigner as CMake custom commands.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
-  (the SDL3 glue LVGL does not ship), `screens.c` (the three spike screens).
+  (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
+  the flush uploads into, input, filesystem, fonts), `screens.c` (the
+  three spike screens).
 - `java/` — one Java class, an empty `SDLActivity` subclass (D40).
 - `android/` — manifest, resources, assets (the placeholder photo and the
   DejaVu font with its licence).
@@ -36,7 +38,11 @@ Requirements: cmake ≥ 3.21, ninja, a JDK (javac); for android: the NDK
 
 `HC_AUTOSCROLL=1` scrolls the list under load for three seconds, for a
 reproducible frame-time measurement; frame intervals are logged once a
-second.
+second. On Android these switches travel as `SDL_ENV.*` meta-data
+entries in `android/AndroidManifest.xml` (SDL reads them into the
+process environment at startup); `HC_RENDER` selects the render path
+("texture" is the default, "blit" is the old surface path) for the
+on-device A/B.
 
 ## Third-party sources (PIN)
 
@@ -130,3 +136,47 @@ Re-apply it after `update.sh SDL …`.
 - *API floor aligned with D34:* `MIN_SDK_VERSION 24` and
   `-DANDROID_PLATFORM=android-24` (the build previously said API 21 while
   the supported floor is Android 7).
+- *The GLES2 renderer round of 2026-12-17.* The flush uploads each area
+  into a persistent 360×640 ARGB8888 streaming texture and the last
+  flush of a frame presents it stretched over the window — the GPU
+  scales, the 7.4 MB window-surface update is gone. The old blit path
+  stays selectable (`HC_RENDER=blit`). Channel mapping verified
+  byte-exact through the texture path with the HC_BARS probe on the
+  host and the device — the mangling once seen on the dev VM did not
+  reproduce with the explicit `SDL_PIXELFORMAT_ARGB8888` texture.
+  On-device A/B under HC_AUTOSCROLL, both after the font fix below:
+  texture 35 ms avg / 39 max; blit 50 ms avg / 54 max. Texture is the
+  default.
+- *First paint round — the "5 s PNG decode" was misattributed.* The
+  photograph (640×480, 14.5 kB PNG) decodes in ~18 ms with lodepng on
+  the device; `lv_image_set_src` costs 1 ms. The seconds sat in the
+  font: tiny_ttf in file mode streams the TTF through `lv_fs` on every
+  glyph query, and over the Android asset stream each glyph-index
+  lookup measured 6–8 ms and each bitmap-box query 15–19 ms — about
+  30 ms per character of every string measured for the first time
+  (~4.5 s inside the first forced layout of the form tab). Fixed by
+  reading DejaVuSans.ttf (741 kB) whole into RAM once and creating the
+  fonts from the data (`lv_tiny_ttf_create_data` in bridge.c). Baseline
+  device numbers: first paint (SDL main → first present) 26 s →
+  **~0.25 s**; `build_list` 620 → 27 ms; `build_form` 4975 → 8 ms; a
+  scrolled frame (texture path) ~290 → 35 ms avg, 39 max. Patch to
+  propose upstream (LVGL): `lv_tiny_ttf_create_file` should load the
+  whole file into memory and take the existing data path — the record
+  in `docs/design/12-native-client.md` §13.1 carries the evidence.
+- *Image decoder bench of 2026-12-17 (on the device).* `tmp/bench/`
+  holds the harness (`bench.c`) and the fetched sources, kept out of
+  the repository; pinned upstreams: lodepng master `95678a98`,
+  stb master `21866938`, libspng v0.7.4, zlib v1.3.1, libjpeg-turbo
+  3.1.2 (licences: zlib, MIT/public domain, BSD-2, zlib, IJG+BSD-3 —
+  all GPL-2.0-compatible). Decode to RGBA on the baseline device:
+
+  | Image | lodepng | stb_image | libspng+zlib | libjpeg-turbo |
+  | --- | --- | --- | --- | --- |
+  | 640×480 PNG, 14.5 kB | 18 ms avg | 7 ms | 9 ms | — |
+  | 640×480 JPEG, 15 kB | — | 24 ms | — | **4 ms** |
+  | 4000×3000 PNG, 384 kB | 807 ms | 578 ms | 506 ms | — |
+  | 4000×3000 JPEG, 153 kB | — | 626 ms | — | **137 ms** |
+
+  Nothing wired in — photographs stay parked (D42). Direction
+  proposed there: photographs as JPEG decoded by libjpeg-turbo when
+  they return; PNG (lodepng) stays for interface graphics.

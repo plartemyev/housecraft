@@ -49,6 +49,11 @@ each other directly. Implementation has started: the first interface spike
 (12 §13.1) ran on the host and on the baseline device; the record, with the
 numbers, is in `docs/design/12-native-client.md` — its one open question,
 the Android keyboard on focus, is resolved there — the code in `client/`.
+A second round the same day moved the flush onto a GLES2 renderer texture
+and the font into RAM: on the baseline device the first paint fell from
+~26 s to ~0.25 s and a scrolled frame to ~35 ms average; the "seconds to
+decode a tiny image" of the first round turned out to be the font, not
+the PNG.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

@@ -25,8 +25,10 @@
 #define LV_TINY_TTF_FILE_SUPPORT 1
 
 /* The image cache: with it off (the template default), every decoder open
- * re-decodes the photograph — about 5 s of lodepng on the baseline device
- * per redraw. The decoded photo alone is 640*480*4 = 1.2 MB. */
+ * re-decodes the photograph — about 20 ms of lodepng on the baseline
+ * device per redraw, measurable in a burst of redraws. The decoded photo
+ * alone is 640*480*4 = 1.2 MB. (The spike's early "5 s per redraw"
+ * attribution was wrong; the seconds were the font, see 12 §13.1.) */
 #define LV_CACHE_DEF_SIZE (2U * 1024U * 1024U)
 #define LV_IMAGE_HEADER_CACHE_DEF_CNT 1
 
