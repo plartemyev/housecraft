@@ -24,11 +24,17 @@
 #define LV_USE_TINY_TTF 1
 #define LV_TINY_TTF_FILE_SUPPORT 1
 
+/* The image cache: with it off (the template default), every decoder open
+ * re-decodes the photograph — about 5 s of lodepng on the baseline device
+ * per redraw. The decoded photo alone is 640*480*4 = 1.2 MB. */
+#define LV_CACHE_DEF_SIZE (2U * 1024U * 1024U)
+#define LV_IMAGE_HEADER_CACHE_DEF_CNT 1
+
 /* The FPS/CPU/frame-time overlay used for the measurements (12 §13.1). */
 #define LV_USE_PERF_MONITOR 0
 
-/* LVGL's own SDL driver stays off: as of v9.6.0 it speaks SDL2 only
- * ("lvgl doesn't support SDL3 yet", lvgl/lvgl#6957). The SDL3 glue of
+/* LVGL's own SDL driver stays off: it speaks SDL2 only, and no SDL3
+ * driver exists upstream (as of 9.6.x and master). The SDL3 glue of
  * this client is in app/src/bridge.c. */
 #define LV_USE_SDL 0
 
