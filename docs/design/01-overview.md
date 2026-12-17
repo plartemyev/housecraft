@@ -232,8 +232,10 @@ libraries, when it returns (13 §6).
 Not started, by the owner's decision: implementation, and the spikes of 12 §13
 in that order (the fourth is parked with D42). Started on 2026-12-17 with the
 owner's go-ahead: the first spike (12 §13.1) ran on the host and on the
-baseline device; the IME question it left open is recorded there. Parked with
-the web client: D3,
+baseline device; the IME question it left open is recorded there; and the
+core's single definitions were written — `core/schema.sql`, the payload
+schemas and the D49 generator (`core/README.md`), with the phase-1 physical
+diagrams generated from them. Parked with the web client: D3,
 D4, D33 (until the web client returns) and the browser parts of 06 §15. Parked
 with the hub: D10, D14, D15, D26, D28, D29, the external API (08) and phases 2
 and 5. The findings behind the web client's parking are in 11. Parked by the

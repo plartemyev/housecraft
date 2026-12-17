@@ -53,7 +53,10 @@ A second round the same day moved the flush onto a GLES2 renderer texture
 and the font into RAM: on the baseline device the first paint fell from
 ~26 s to ~0.25 s and a scrolled frame to ~35 ms average; the "seconds to
 decode a tiny image" of the first round turned out to be the font, not
-the PNG.
+the PNG. The core tree has begun the same way: `core/` holds the single
+definitions — `schema.sql`, the JSON Schema payloads and the D49 generator
+that derives the physical diagrams and the C codecs from them — with its
+own record in `core/README.md`.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)
@@ -71,6 +74,7 @@ the PNG.
 - [One core, an optional hub: the core shared by the app and the hub, the hub's roles, phones alone](docs/design/13-shared-core-and-hub.md)
 - [Mock data: the generator and its scenarios — events, not rows, at every scale](docs/design/14-mock-data.md)
 - [Relational model: entity-relationship diagrams](docs/design/db/README.md)
+- [Core: the single definitions and the D49 generator](core/README.md)
 
 ## Standing constraints
 

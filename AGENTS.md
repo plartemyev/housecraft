@@ -15,8 +15,9 @@ questions live there. Update the log when a decision changes.
 
 ## Direction (owner's decisions, D35–D55)
 
-- **Do not start implementation.** No code until the owner starts it; design
-  documents only. The spikes of `docs/design/12-native-client.md` §13 come in
+- Implementation has started (the owner's go-ahead of 2026-12-17): the
+  interface spike ran, and the core's single definitions live in `core/`
+  (D49). The spikes of `docs/design/12-native-client.md` §13 still come in
   that order, and the owner starts them.
 - The client is a native Android app in C23: LVGL on SDL3 for the interface,
   no web technologies in the interface.

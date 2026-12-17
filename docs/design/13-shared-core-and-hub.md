@@ -135,7 +135,10 @@ Decided (D49): JSON Schema files are the source for the payloads, and the
 generator, in C23, derives the C structures, the codecs and the validation. It
 also derives the physical diagrams from `schema.sql`, which is what D21 asked
 the Python models for. The generator is the first thing written when
-implementation starts.
+implementation starts. Written on 2026-12-17: it is `core/tools/defgen`, with
+`core/schema.sql` and the payload schemas in `core/events/` beside it; the
+phase-1 physical diagrams of `docs/design/db/` are its output (`core/README.md`
+carries the record).
 
 Settled (2026-12-17): every projection stays pure SQL; `projections.sql` is
 executed as it is, and host code only shuttles rows (D18, D49).
