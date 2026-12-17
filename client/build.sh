@@ -46,7 +46,7 @@ case "${1:-}" in
                 -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_TOOLCHAIN_FILE="${ndk}/build/cmake/android.toolchain.cmake" \
                 -DANDROID_ABI="$abi" \
-                -DANDROID_PLATFORM=android-21 \
+                -DANDROID_PLATFORM=android-24 \
                 -DSDL_ANDROID_PLATFORM_ROOT="${sdk}/platforms/android-36" \
                 -DSDL_ANDROID_HOME="$sdk"
             cmake --build "${build_root}/build-android-${abi}" --target hc-apk
