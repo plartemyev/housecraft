@@ -407,6 +407,13 @@ void bridge_handle_event(SDL_Event * e)
             }
             break;
         }
+        case SDL_EVENT_WINDOW_EXPOSED:
+        case SDL_EVENT_WINDOW_RESTORED:
+            /* Android destroys the window surface on pause; whatever is in
+             * it now is stale — draw the whole frame again (LVGL's SDL
+             * driver does the same on expose) */
+            if(disp != NULL) lv_obj_invalidate(lv_screen_active());
+            break;
         default:
             break;
     }
@@ -483,28 +490,31 @@ void bridge_color_bars(void)
 /* Registered by screens.c on every editable widget: the system keyboard
  * (IME) is shown only while a VISIBLE editable widget holds focus. On
  * Android this is what raises and lowers the soft keyboard; off-screen
- * widgets (the other tab's fields) never raise it. */
+ * widgets (the other tab's fields) never raise it. A CLICKED on the field
+ * that already holds focus raises it too: the build-time autofocus fires
+ * no FOCUSED of its own when the user taps that field. */
 void bridge_textarea_event_cb(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);
-    if(code == LV_EVENT_FOCUSED) {
-        lv_obj_t * target = lv_event_get_target(e);
-        if(target != NULL && lv_obj_is_visible(target)) {
-            /* the IME cursor follows the text input area: surface pixels */
-            SDL_Surface * ws = SDL_GetWindowSurface(win);
-            if(ws != NULL) {
-                lv_area_t a;
-                lv_obj_get_coords(target, &a);
-                SDL_Rect r = {
-                    (int)((float)a.x1 * ws->w / HC_LOGICAL_W),
-                    (int)((float)a.y1 * ws->h / HC_LOGICAL_H),
-                    (int)((float)(a.x2 - a.x1 + 1) * ws->w / HC_LOGICAL_W),
-                    (int)((float)(a.y2 - a.y1 + 1) * ws->h / HC_LOGICAL_H),
-                };
-                SDL_SetTextInputArea(win, &r, 0);
-            }
-            SDL_StartTextInput(win);
+    lv_obj_t * target = lv_event_get_target(e);
+    bool raise = target != NULL && lv_obj_is_visible(target) &&
+        (code == LV_EVENT_FOCUSED ||
+         (code == LV_EVENT_CLICKED && target == lv_group_get_focused(group)));
+    if(raise) {
+        /* the IME cursor follows the text input area: surface pixels */
+        SDL_Surface * ws = SDL_GetWindowSurface(win);
+        if(ws != NULL) {
+            lv_area_t a;
+            lv_obj_get_coords(target, &a);
+            SDL_Rect r = {
+                (int)((float)a.x1 * ws->w / HC_LOGICAL_W),
+                (int)((float)a.y1 * ws->h / HC_LOGICAL_H),
+                (int)((float)(a.x2 - a.x1 + 1) * ws->w / HC_LOGICAL_W),
+                (int)((float)(a.y2 - a.y1 + 1) * ws->h / HC_LOGICAL_H),
+            };
+            SDL_SetTextInputArea(win, &r, 0);
         }
+        SDL_StartTextInput(win);
     }
     else if(code == LV_EVENT_DEFOCUSED) {
         SDL_StopTextInput(win);
