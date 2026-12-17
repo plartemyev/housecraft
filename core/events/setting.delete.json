@@ -1,0 +1,15 @@
+{
+  "hcType": "setting.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "hcColumns": "setting"
+}

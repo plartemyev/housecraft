@@ -1,0 +1,14 @@
+{
+  "hcType": "currency.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "hcColumns": "currency"
+}

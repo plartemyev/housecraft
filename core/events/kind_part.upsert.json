@@ -1,0 +1,26 @@
+{
+  "hcType": "kind_part.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind_id": {
+      "ref": "id"
+    },
+    "part_kind_id": {
+      "ref": "id"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "consumes",
+        "part"
+      ]
+    }
+  },
+  "required": [
+    "kind_id",
+    "part_kind_id",
+    "role"
+  ],
+  "hcColumns": "kind_part"
+}

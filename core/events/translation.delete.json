@@ -1,0 +1,26 @@
+{
+  "hcType": "translation.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string"
+    },
+    "entity_id": {
+      "ref": "id"
+    },
+    "field": {
+      "type": "string"
+    },
+    "lang": {
+      "ref": "lang"
+    }
+  },
+  "required": [
+    "entity",
+    "entity_id",
+    "field",
+    "lang"
+  ],
+  "hcColumns": "translation"
+}

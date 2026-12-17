@@ -1,0 +1,28 @@
+{
+  "hcType": "kind_alias.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "kind_id": {
+      "ref": "id"
+    },
+    "scheme": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "id",
+    "kind_id",
+    "scheme",
+    "value"
+  ],
+  "hcColumns": "kind_alias"
+}

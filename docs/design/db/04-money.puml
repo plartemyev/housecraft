@@ -1,6 +1,6 @@
-' Housecraft — money: accounts, double-entry transactions, rules, rates, assumptions
+' Generated from core/schema.sql by defgen (D49) — do not edit.
 @startuml
-title Money: accounts, double-entry transactions, rules, rates, assumptions, scenarios
+title Money: accounts, transactions, rules, rates, assumptions, scenarios
 hide circle
 skinparam linetype ortho
 skinparam shadowing false
@@ -8,111 +8,124 @@ skinparam shadowing false
 entity "currency" as currency {
   * code : TEXT <<PK>>
   --
-  exponent : INTEGER
+  * exponent : INTEGER
 }
+
 entity "account" as account {
   * id : TEXT <<PK>>
   --
-  parent_id : TEXT <<FK>>
-  type : TEXT
-  currency : TEXT <<FK>>
-  closed_on : DATE
+   parent_id : TEXT <<FK>>
+  * type : TEXT
+  * currency : TEXT <<FK>>
+   closed_on : DATE
 }
+
 entity "fx_rate" as fx_rate {
   * id : TEXT <<PK>>
   --
-  on : DATE
-  base_currency : TEXT <<FK>>
-  quote_currency : TEXT <<FK>>
-  rate_micro : INTEGER
-  source : TEXT
-  note : TEXT
+  * on : DATE
+  * base_currency : TEXT <<FK>>
+  * quote_currency : TEXT <<FK>>
+  * rate_micro : INTEGER
+  * source : TEXT
+   note : TEXT
 }
+
 entity "transaction" as transaction {
   * id : TEXT <<PK>>
   --
-  on : DATE
-  currency : TEXT <<FK>>
-  payee : TEXT
-  origin : TEXT
-  reversed_by : TEXT <<FK>>
-  transfer_id : TEXT <<FK>>
-  fx_rate_id : TEXT <<FK>>
+  * on : DATE
+  * currency : TEXT <<FK>>
+   payee : TEXT
+   origin : TEXT
+   reversed_by : TEXT <<FK>>
+   transfer_id : TEXT <<FK>>
+   fx_rate_id : TEXT <<FK>>
 }
+
 entity "transfer" as transfer {
   * id : TEXT <<PK>>
   --
-  on : DATE
-  from_account_id : TEXT <<FK>>
-  from_amount_minor : INTEGER
-  to_account_id : TEXT <<FK>>
-  to_amount_minor : INTEGER
-  fx_rate_id : TEXT <<FK>>
-  note : TEXT
+  * on : DATE
+  * from_account_id : TEXT <<FK>>
+  * from_amount_minor : INTEGER
+  * to_account_id : TEXT <<FK>>
+  * to_amount_minor : INTEGER
+   fx_rate_id : TEXT <<FK>>
+   note : TEXT
 }
+
 entity "split" as split {
   * id : TEXT <<PK>>
   --
-  transaction_id : TEXT <<FK>>
-  account_id : TEXT <<FK>>
-  amount_minor : INTEGER
-  person_id : TEXT <<FK>>
-  kind_id : TEXT <<FK>>
-  location_id : TEXT <<FK>>
+  * transaction_id : TEXT <<FK>>
+  * account_id : TEXT <<FK>>
+  * amount_minor : INTEGER
+   person_id : TEXT <<FK>>
+   kind_id : TEXT <<FK>>
+   location_id : TEXT <<FK>>
 }
+
 entity "recurring_rule" as recurring_rule {
   * id : TEXT <<PK>>
   --
-  template : JSON
-  frequency : TEXT
-  next_on : DATE
-  indexation_ppm : INTEGER
-  end_on : DATE
+  * template : JSON
+  * frequency : TEXT
+  * next_on : DATE
+  * indexation_ppm : INTEGER
+   end_on : DATE
 }
+
 entity "assumption" as assumption {
   * id : TEXT <<PK>>
   --
-  key : TEXT
-  value_low_micro : INTEGER
-  value_high_micro : INTEGER
-  unit : TEXT
-  valid_from : DATE
-  valid_to : DATE
-  source : TEXT
-  confidence : TEXT
+  * key : TEXT
+  * value_low_micro : INTEGER
+  * value_high_micro : INTEGER
+  * unit : TEXT
+   valid_from : DATE
+   valid_to : DATE
+  * source : TEXT
+  * confidence : TEXT
 }
+
 entity "scenario" as scenario {
   * id : TEXT <<PK>>
   --
-  overrides : JSON
+  * overrides : JSON
 }
+
 entity "projection_cache" as projection_cache {
   * key : TEXT <<PK>>
   --
-  computed_at : TEXT
-  baseline_hlc : TEXT
-  payload : JSON
+  * computed_at : TEXT
+  * baseline_hlc : TEXT
+  * payload : JSON
 }
 
+account |o--o{ account : "parent of"
 currency ||--o{ account
-currency ||--o{ transaction
 currency ||--o{ fx_rate : "base"
 currency ||--o{ fx_rate : "quote"
-account |o--o{ account : "parent of"
-account ||--o{ split
-transaction ||--o{ split : "sum to zero"
-transaction |o--o| transaction : "reversal"
+currency ||--o{ transaction
+transaction |o--o{ transaction : "reversal"
 transfer |o--o{ transaction : "linked transactions"
+fx_rate |o--o{ transaction : "rate used"
 account ||--o{ transfer : "from"
 account ||--o{ transfer : "to"
-fx_rate |o--o{ transaction : "rate used"
 fx_rate |o--o{ transfer : "transfer rate"
-recurring_rule |o--o{ transaction : "generated"
+transaction ||--o{ split
+account ||--o{ split
+person |o--o{ split
+kind |o--o{ split
+location |o--o{ split
 
 legend right
-  Accounts are per currency; balances may go negative and are settled by transfers.
-  A cross-currency transfer links two transactions through <b>transfer</b> at the
-  rate of the transfer date. <b>projection_cache</b> is local to each device and is
-  never synced.
+ Accounts are per currency; balances may go negative and are settled
+ by transfers (04 §2.2). The splits of a transaction sum to zero,
+ in one currency (I1).
+ A cross-currency transfer links two transactions through
+ <b>transfer</b> at the rate of the transfer date (04 §2.2).
+ <b>projection_cache</b> is local to each device and is never synced.
 endlegend
 @enduml

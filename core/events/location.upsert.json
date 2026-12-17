@@ -1,0 +1,59 @@
+{
+  "hcType": "location.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "parent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "site",
+        "building",
+        "room",
+        "furniture",
+        "container",
+        "vehicle",
+        "equipment"
+      ]
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "heated",
+        "ambient",
+        "cold",
+        "freezer",
+        "outdoor"
+      ]
+    },
+    "is_inbox": {
+      "type": "boolean"
+    },
+    "position": {
+      "type": "integer",
+      "min": 0
+    }
+  },
+  "required": [
+    "id",
+    "code",
+    "type"
+  ],
+  "hcColumns": "location"
+}

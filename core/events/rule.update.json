@@ -1,0 +1,45 @@
+{
+  "hcType": "rule.update",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "template": {
+      "type": "object"
+    },
+    "frequency": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "next_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "indexation_ppm": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "end_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "recurring_rule"
+}

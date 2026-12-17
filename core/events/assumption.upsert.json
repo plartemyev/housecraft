@@ -1,0 +1,56 @@
+{
+  "hcType": "assumption.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value_low_micro": {
+      "type": "integer"
+    },
+    "value_high_micro": {
+      "type": "integer"
+    },
+    "unit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "valid_from": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "valid_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "id",
+    "key",
+    "value_low_micro",
+    "value_high_micro",
+    "unit",
+    "source",
+    "confidence"
+  ],
+  "hcColumns": "assumption"
+}

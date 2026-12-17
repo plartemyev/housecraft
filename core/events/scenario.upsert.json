@@ -1,0 +1,18 @@
+{
+  "hcType": "scenario.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "overrides": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "overrides"
+  ],
+  "hcColumns": "scenario"
+}

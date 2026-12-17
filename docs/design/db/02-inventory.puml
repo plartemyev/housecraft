@@ -1,4 +1,4 @@
-' Housecraft — inventory: catalog, space, lots, units, stock levels
+' Generated from core/schema.sql by defgen (D49) — do not edit.
 @startuml
 title Inventory: catalog, space, lots, units, stock levels
 hide circle
@@ -8,94 +8,103 @@ skinparam shadowing false
 entity "category" as category {
   * id : TEXT <<PK>>
   --
-  parent_id : TEXT <<FK>>
-  spec_schema : JSON
-  position : INTEGER
+   parent_id : TEXT <<FK>>
+   spec_schema : JSON
+   position : INTEGER
 }
+
 entity "measure_unit" as measure_unit {
   * code : TEXT <<PK>>
   --
-  dimension : TEXT
-  factor : INTEGER
+  * dimension : TEXT
+  * factor : INTEGER
 }
+
 entity "kind" as kind {
   * id : TEXT <<PK>>
   --
-  category_id : TEXT <<FK>>
-  base_unit : TEXT <<FK>>
-  tracking : TEXT
-  specs : JSON
-  pack_size : INTEGER
-  pack_unit : TEXT
-  shelf_life_unopened_days : INTEGER
-  shelf_life_opened_days : INTEGER
-  storage_class : TEXT
-  reorder : JSON
+   category_id : TEXT <<FK>>
+  * base_unit : TEXT <<FK>>
+  * tracking : TEXT
+   specs : JSON
+   pack_size : INTEGER
+   pack_unit : TEXT
+   shelf_life_unopened_days : INTEGER
+   shelf_life_opened_days : INTEGER
+   storage_class : TEXT
+   reorder : JSON
 }
+
 entity "kind_alias" as kind_alias {
   * id : TEXT <<PK>>
   --
-  kind_id : TEXT <<FK>>
-  scheme : TEXT
-  value : TEXT
+  * kind_id : TEXT <<FK>>
+  * scheme : TEXT
+  * value : TEXT
 }
+
 entity "kind_tag" as kind_tag {
-  * kind_id : TEXT <<PK>>
+  * kind_id : TEXT <<PK>> <<FK>>
   * tagset : TEXT <<PK>>
   * tag : TEXT <<PK>>
 }
+
 entity "kind_part" as kind_part {
-  * kind_id : TEXT <<PK>>
-  * part_kind_id : TEXT <<PK>>
+  * kind_id : TEXT <<PK>> <<FK>>
+  * part_kind_id : TEXT <<PK>> <<FK>>
   --
-  role : TEXT
+  * role : TEXT
 }
+
 entity "location" as location {
   * id : TEXT <<PK>>
   --
-  parent_id : TEXT <<FK>>
-  code : TEXT
-  type : TEXT
-  environment : TEXT
-  is_inbox : BOOLEAN
-  position : INTEGER
+   parent_id : TEXT <<FK>>
+  * code : TEXT
+  * type : TEXT
+   environment : TEXT
+  * is_inbox : BOOLEAN
+   position : INTEGER
 }
+
 entity "lot" as lot {
   * id : TEXT <<PK>>
   --
-  kind_id : TEXT <<FK>>
-  qty_initial : INTEGER
-  produced_on : DATE
-  expires_on : DATE
-  opened_on : DATE
-  batch_code : TEXT
-  unit_cost_minor : INTEGER
-  currency : TEXT
+  * kind_id : TEXT <<FK>>
+  * qty_initial : INTEGER
+   produced_on : DATE
+   expires_on : DATE
+   opened_on : DATE
+   batch_code : TEXT
+   unit_cost_minor : INTEGER
+   currency : TEXT
 }
+
 entity "unit" as unit {
   * id : TEXT <<PK>>
   --
-  kind_id : TEXT <<FK>>
-  serial : TEXT
-  status : TEXT
-  is_equipment : BOOLEAN
-  acquired_on : DATE
-  price_minor : INTEGER
-  currency : TEXT
-  warranty_until : DATE
-  home_location_id : TEXT <<FK>>
-  current_location_id : TEXT <<FK>>
-  holder_person_id : TEXT <<FK>>
-  parent_unit_id : TEXT <<FK>>
-  expected_life_months : INTEGER
+  * kind_id : TEXT <<FK>>
+   serial : TEXT
+  * status : TEXT
+  * is_equipment : BOOLEAN
+   acquired_on : DATE
+   price_minor : INTEGER
+   currency : TEXT
+   warranty_until : DATE
+   home_location_id : TEXT <<FK>>
+   current_location_id : TEXT <<FK>>
+   holder_person_id : TEXT <<FK>>
+   parent_unit_id : TEXT <<FK>>
+   expected_life_months : INTEGER
 }
+
 entity "stock_level" as stock_level {
-  * kind_id : TEXT <<PK>>
-  * lot_id : TEXT <<PK>>
-  * location_id : TEXT <<PK>>
+  * kind_id : TEXT <<PK>> <<FK>>
+  * lot_id : TEXT <<PK>> <<FK>>
+  * location_id : TEXT <<PK>> <<FK>>
   --
-  qty : INTEGER
-  last_count_hlc : TEXT
+  * qty : INTEGER
+   last_count_hlc : TEXT
 }
 
 category |o--o{ category : "parent of"
@@ -104,18 +113,28 @@ measure_unit ||--o{ kind : "base unit"
 kind ||--o{ kind_alias
 kind ||--o{ kind_tag
 kind ||--o{ kind_part : "consumes or fits"
+kind ||--o{ kind_part
 location |o--o{ location : "contains"
 kind ||--o{ lot
 kind ||--o{ unit
-unit |o--o{ unit : "installed in"
 location |o--o{ unit : "home"
 location |o--o{ unit : "current"
-lot |o--o{ stock_level
+person |o--o{ unit
+unit |o--o{ unit : "installed in"
 kind ||--o{ stock_level
+lot ||--o{ stock_level
 location ||--o{ stock_level
+note bottom of measure_unit
+  Only exact integer factors are allowed (02 §2).
+end note
+note bottom of stock_level
+  One row per (kind, lot, location); lot_id is an empty
+  string for kinds tracked in bulk, because NULL does
+  not behave in unique keys (db README).
+end note
 
 legend right
-  <b>stock_level</b> is one row per (kind, lot, location);
-  <b>lot_id</b> is an empty string for kinds tracked in bulk.
+ Quantities are integer base units; fractions are integers scaled by
+ a million (db README; 02 §1).
 endlegend
 @enduml

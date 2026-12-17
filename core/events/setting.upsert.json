@@ -1,0 +1,18 @@
+{
+  "hcType": "setting.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {
+      "type": "any"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "hcColumns": "setting"
+}

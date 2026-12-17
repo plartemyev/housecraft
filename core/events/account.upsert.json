@@ -1,0 +1,43 @@
+{
+  "hcType": "account.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "parent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "asset",
+        "liability",
+        "income",
+        "expense",
+        "equity"
+      ]
+    },
+    "currency": {
+      "type": "string"
+    },
+    "closed_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "currency"
+  ],
+  "hcColumns": "account"
+}

@@ -1,0 +1,36 @@
+{
+  "hcType": "unit.move",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "unit": {
+      "ref": "id",
+      "hcColumn": "id"
+    },
+    "to": {
+      "ref": "id",
+      "hcColumn": "current_location_id"
+    },
+    "holder": {
+      "ref": "id",
+      "hcColumn": "holder_person_id"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "unsorted",
+        "ok",
+        "needs-service",
+        "broken",
+        "lent",
+        "lost",
+        "retired"
+      ]
+    }
+  },
+  "required": [
+    "unit",
+    "to"
+  ],
+  "hcColumns": "unit"
+}

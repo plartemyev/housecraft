@@ -1,0 +1,45 @@
+{
+  "hcType": "transfer.post",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "on": {
+      "ref": "date"
+    },
+    "from_account": {
+      "ref": "id",
+      "hcColumn": "from_account_id"
+    },
+    "from_amount_minor": {
+      "type": "integer"
+    },
+    "to_account": {
+      "ref": "id",
+      "hcColumn": "to_account_id"
+    },
+    "to_amount_minor": {
+      "type": "integer"
+    },
+    "fx_rate_id": {
+      "ref": "id"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "on",
+    "from_account",
+    "from_amount_minor",
+    "to_account",
+    "to_amount_minor"
+  ],
+  "hcColumns": "transfer"
+}

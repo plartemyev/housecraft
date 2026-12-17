@@ -1,0 +1,51 @@
+{
+  "hcType": "wish.update",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "kind_id": {
+      "ref": "id"
+    },
+    "qty": {
+      "ref": "qty"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "wanted",
+        "ordered",
+        "received",
+        "cancelled"
+      ]
+    },
+    "needed_by": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "reorder",
+        "menu"
+      ]
+    },
+    "order_line_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "wish_item"
+}

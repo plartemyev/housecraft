@@ -1,0 +1,54 @@
+{
+  "hcType": "device.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "user_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "client",
+        "module"
+      ]
+    },
+    "public_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "last_seq": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "revoked_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "hlc"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "public_key"
+  ],
+  "hcColumns": "device"
+}

@@ -1,0 +1,31 @@
+{
+  "hcType": "category.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "parent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "spec_schema": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "position": {
+      "type": "integer",
+      "min": 0
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "category"
+}

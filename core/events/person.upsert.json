@@ -1,0 +1,72 @@
+{
+  "hcType": "person.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "born_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "sex": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "height_cm": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "weight_g": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "activity_level": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "diet_tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allergens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "intolerances": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dislikes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "person"
+}

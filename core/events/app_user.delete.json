@@ -1,0 +1,14 @@
+{
+  "hcType": "app_user.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "app_user"
+}

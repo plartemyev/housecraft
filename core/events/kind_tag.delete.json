@@ -1,0 +1,22 @@
+{
+  "hcType": "kind_tag.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind_id": {
+      "ref": "id"
+    },
+    "tagset": {
+      "type": "string"
+    },
+    "tag": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind_id",
+    "tagset",
+    "tag"
+  ],
+  "hcColumns": "kind_tag"
+}

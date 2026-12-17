@@ -1,0 +1,89 @@
+{
+  "hcType": "delivery_line.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "delivery_id": {
+      "ref": "id"
+    },
+    "order_line_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "kind_id": {
+      "ref": "id"
+    },
+    "qty": {
+      "ref": "qty"
+    },
+    "lot": {
+      "type": "object",
+      "hcColumn": "lot_id",
+      "properties": {
+        "id": {
+          "ref": "id"
+        },
+        "produced_on": {
+          "ref": "date"
+        },
+        "expires_on": {
+          "ref": "date"
+        },
+        "batch_code": {
+          "type": "string"
+        },
+        "unit_cost_minor": {
+          "type": "integer",
+          "min": 0
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "unit": {
+      "type": "object",
+      "hcColumn": "unit_id",
+      "properties": {
+        "id": {
+          "ref": "id"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "price_minor": {
+          "type": "integer",
+          "min": 0
+        },
+        "currency": {
+          "type": "string"
+        },
+        "warranty_until": {
+          "ref": "date"
+        },
+        "home_location_id": {
+          "ref": "id"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "delivery_id",
+    "kind_id",
+    "qty"
+  ],
+  "hcColumns": "delivery_line"
+}

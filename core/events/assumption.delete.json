@@ -1,0 +1,14 @@
+{
+  "hcType": "assumption.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "assumption"
+}

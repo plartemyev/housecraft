@@ -1,0 +1,14 @@
+{
+  "hcType": "supplier.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "supplier"
+}

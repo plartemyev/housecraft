@@ -1,0 +1,42 @@
+{
+  "hcType": "fx_rate.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "on": {
+      "ref": "date"
+    },
+    "base_currency": {
+      "type": "string"
+    },
+    "quote_currency": {
+      "type": "string"
+    },
+    "rate_micro": {
+      "type": "integer",
+      "min": 0
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "on",
+    "base_currency",
+    "quote_currency",
+    "rate_micro",
+    "source"
+  ],
+  "hcColumns": "fx_rate"
+}

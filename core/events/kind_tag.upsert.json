@@ -1,0 +1,24 @@
+{
+  "hcType": "kind_tag.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind_id": {
+      "ref": "id"
+    },
+    "tagset": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tag": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "kind_id",
+    "tagset",
+    "tag"
+  ],
+  "hcColumns": "kind_tag"
+}

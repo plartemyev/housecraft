@@ -1,5 +1,4 @@
-' Housecraft — core: settings, people, devices, event log, shared services
-' Notation: information engineering (crow's foot). "JSON" = TEXT column validated by JSON Schema.
+' Generated from core/schema.sql by defgen (D49) — do not edit.
 @startuml
 title Core: settings, people, devices, event log, shared services
 hide circle
@@ -9,125 +8,116 @@ skinparam shadowing false
 entity "setting" as setting {
   * key : TEXT <<PK>>
   --
-  value : JSON
+   value : JSON
 }
+
 entity "person" as person {
   * id : TEXT <<PK>>
   --
-  born_on : DATE
-  sex : TEXT
-  height_cm : INTEGER
-  weight_g : INTEGER
-  activity_level : INTEGER
-  diet_tags : JSON
-  allergens : JSON
-  intolerances : JSON
-  dislikes : JSON
+   born_on : DATE
+   sex : TEXT
+   height_cm : INTEGER
+   weight_g : INTEGER
+   activity_level : INTEGER
+   diet_tags : JSON
+   allergens : JSON
+   intolerances : JSON
+   dislikes : JSON
 }
+
 entity "app_user" as app_user {
   * id : TEXT <<PK>>
   --
-  person_id : TEXT <<FK>>
-  role : TEXT
-  locales : JSON
-  preferred_currency : TEXT
-  time_zone : TEXT
+   person_id : TEXT <<FK>>
+  * role : TEXT
+   locales : JSON
+   preferred_currency : TEXT
+   time_zone : TEXT
 }
+
 entity "device" as device {
   * id : TEXT <<PK>>
   --
-  user_id : TEXT <<FK>>
-  name : TEXT
-  kind : TEXT
-  public_key : TEXT
-  last_seq : INTEGER
-  revoked_at : TEXT
+   user_id : TEXT <<FK>>
+   name : TEXT
+  * kind : TEXT
+  * public_key : TEXT
+   last_seq : INTEGER
+   revoked_at : TEXT
 }
-entity "access_token" as access_token {
-  * id : TEXT <<PK>>
-  --
-  holder_type : TEXT
-  holder_id : TEXT
-  scopes : JSON
-  token_hash : TEXT
-  revoked_at : TEXT
-}
+
 entity "event" as event {
-  * dev : TEXT <<PK>>
+  * dev : TEXT <<PK>> <<FK>>
   * seq : INTEGER <<PK>>
   --
-  hlc : TEXT
-  grp : TEXT
-  type : TEXT
-  version : INTEGER
-  payload : JSON
-  approved_by : TEXT
+  * hlc : TEXT
+   grp : TEXT
+  * type : TEXT
+  * version : INTEGER
+  * payload : JSON
+   approved_by : TEXT <<FK>>
 }
+
 entity "translation" as translation {
   * entity : TEXT <<PK>>
   * entity_id : TEXT <<PK>>
   * field : TEXT <<PK>>
   * lang : TEXT <<PK>>
   --
-  text : TEXT
+  * text : TEXT
 }
+
 entity "blob" as blob {
   * sha256 : TEXT <<PK>>
   --
-  media_type : TEXT
-  size_bytes : INTEGER
-  thumb_sha256 : TEXT <<FK>>
+   media_type : TEXT
+   size_bytes : INTEGER
+   thumb_sha256 : TEXT <<FK>>
 }
+
 entity "note" as note {
   * id : TEXT <<PK>>
   --
-  entity : TEXT
-  entity_id : TEXT
-  text : TEXT
+   entity : TEXT
+   entity_id : TEXT
+  * text : TEXT
 }
-entity "job" as job {
-  * id : TEXT <<PK>>
-  --
-  type : TEXT
-  status : TEXT
-  payload : JSON
-  created_at : TEXT
-  finished_at : TEXT
-}
+
 entity "extension_record" as extension_record {
   * id : TEXT <<PK>>
   --
-  module : TEXT
-  type : TEXT
-  payload : JSON
+   module : TEXT
+   type : TEXT
+   payload : JSON
 }
+
 entity "proposal" as proposal {
   * id : TEXT <<PK>>
   --
-  author_device_id : TEXT <<FK>>
-  kind : TEXT
-  title : TEXT
-  status : TEXT
-  items : JSON
-  decided_by : TEXT <<FK>>
-  decided_at : TEXT
-  note : TEXT
+  * author_device_id : TEXT <<FK>>
+  * kind : TEXT
+   title : TEXT
+  * status : TEXT
+  * items : JSON
+   decided_by : TEXT <<FK>>
+   decided_at : TEXT
+   note : TEXT
 }
 
 person |o--o{ app_user : "is"
-app_user ||--o{ device : "owns"
-event }o--|| device : "authored by"
-access_token }o--o| app_user : "user holder"
-device |o--o{ access_token : "module holder"
-blob |o--o| blob : "thumbnail"
-job }o--o| blob : "input"
+app_user |o--o{ device : "owns"
+device ||--o{ event : "authored by"
+app_user |o--o{ event
+blob |o--o{ blob : "thumbnail"
 device ||--o{ proposal : "authored by"
 app_user |o--o{ proposal : "approved or rejected by"
 
 legend right
-  Most tables are projections folded from the event log; <b>event</b>,
-  <b>access_token</b>, <b>job</b> and <b>blob</b> are the explicit non-event tables.
-  <b>translation</b> holds all display text of all records.
-  A tool's edits wait in <b>proposal</b> until a user approves them.
+ Most tables are projections folded from the event log; <b>event</b>,
+ <b>blob</b> and <b>projection_cache</b> are the explicit non-event
+ tables (db README; 13 §2).
+ <b>translation</b> holds all display text of all records (09 §5).
+ A tool's edits wait in <b>proposal</b> until a user approves them
+ (08 §3, D24).
 endlegend
 @enduml

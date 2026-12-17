@@ -1,0 +1,40 @@
+{
+  "hcType": "stock.out",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind": {
+      "ref": "id"
+    },
+    "lot": {
+      "ref": "id"
+    },
+    "loc": {
+      "ref": "id",
+      "hcColumn": "location_id"
+    },
+    "qty": {
+      "ref": "qty"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "consumed",
+        "used",
+        "given",
+        "sold",
+        "lost",
+        "spoiled"
+      ]
+    },
+    "ref": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "kind",
+    "loc",
+    "qty",
+    "reason"
+  ]
+}

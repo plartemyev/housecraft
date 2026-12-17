@@ -1,0 +1,40 @@
+{
+  "hcType": "txn.post",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "on": {
+      "ref": "date"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "payee": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "origin": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "transfer_id": {
+      "ref": "id"
+    },
+    "fx_rate_id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id",
+    "on",
+    "currency"
+  ],
+  "hcColumns": "transaction"
+}

@@ -1,0 +1,21 @@
+{
+  "hcType": "currency.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "minLength": 3
+    },
+    "exponent": {
+      "type": "integer",
+      "min": 0,
+      "max": 6
+    }
+  },
+  "required": [
+    "code",
+    "exponent"
+  ],
+  "hcColumns": "currency"
+}

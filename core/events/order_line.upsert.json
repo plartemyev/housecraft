@@ -1,0 +1,49 @@
+{
+  "hcType": "order_line.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "order_id": {
+      "ref": "id"
+    },
+    "kind_id": {
+      "ref": "id"
+    },
+    "qty": {
+      "ref": "qty"
+    },
+    "unit_price_minor": {
+      "type": "integer",
+      "min": 0
+    },
+    "currency": {
+      "type": "string"
+    },
+    "expense_account_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "received_qty": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    }
+  },
+  "required": [
+    "id",
+    "order_id",
+    "kind_id",
+    "qty",
+    "unit_price_minor",
+    "currency"
+  ],
+  "hcColumns": "order_line"
+}

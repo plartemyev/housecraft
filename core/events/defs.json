@@ -1,0 +1,9 @@
+{
+  "$defs": {
+    "id":   { "type": "string", "format": "uuid7" },
+    "date": { "type": "string", "format": "date" },
+    "hlc":  { "type": "string", "format": "hlc" },
+    "lang": { "type": "string", "format": "lang" },
+    "qty":  { "type": "integer", "min": 0 }
+  }
+}

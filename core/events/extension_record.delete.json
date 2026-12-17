@@ -1,0 +1,14 @@
+{
+  "hcType": "extension_record.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "extension_record"
+}

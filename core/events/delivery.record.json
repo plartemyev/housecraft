@@ -1,0 +1,27 @@
+{
+  "hcType": "delivery.record",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "on": {
+      "ref": "date"
+    },
+    "order": {
+      "ref": "id",
+      "hcColumn": "order_id"
+    },
+    "inbox": {
+      "ref": "id",
+      "hcColumn": "inbox_location_id"
+    }
+  },
+  "required": [
+    "id",
+    "on",
+    "inbox"
+  ],
+  "hcColumns": "delivery"
+}

@@ -1,6 +1,6 @@
-' Housecraft — procurement: wish list, orders, payments, deliveries, imports, receipts
+' Generated from core/schema.sql by defgen (D49) — do not edit.
 @startuml
-title Procurement: wish list, orders, payments, deliveries, imports, receipts
+title Procurement: wish list, orders, payments, deliveries
 hide circle
 skinparam linetype ortho
 skinparam shadowing false
@@ -8,104 +8,90 @@ skinparam shadowing false
 entity "supplier" as supplier {
   * id : TEXT <<PK>>
 }
+
 entity "wish_item" as wish_item {
   * id : TEXT <<PK>>
   --
-  kind_id : TEXT <<FK>>
-  qty : INTEGER
-  status : TEXT
-  needed_by : DATE
-  source : TEXT
-  order_line_id : TEXT <<FK>>
+  * kind_id : TEXT <<FK>>
+  * qty : INTEGER
+  * status : TEXT
+   needed_by : DATE
+   source : TEXT
+   order_line_id : TEXT <<FK>>
 }
+
 entity "purchase_order" as purchase_order {
   * id : TEXT <<PK>>
   --
-  on : DATE
-  supplier_id : TEXT <<FK>>
-  status : TEXT
-  currency : TEXT
-  origin : TEXT
-  import_batch_id : TEXT <<FK>>
+  * on : DATE
+   supplier_id : TEXT <<FK>>
+  * status : TEXT
+  * currency : TEXT
+   origin : TEXT
+   import_batch_id : TEXT
 }
+
 entity "order_line" as order_line {
   * id : TEXT <<PK>>
   --
-  order_id : TEXT <<FK>>
-  kind_id : TEXT <<FK>>
-  qty : INTEGER
-  unit_price_minor : INTEGER
-  currency : TEXT
-  expense_account_id : TEXT <<FK>>
-  received_qty : INTEGER
-  import_row_id : TEXT <<FK>>
+  * order_id : TEXT <<FK>>
+  * kind_id : TEXT <<FK>>
+  * qty : INTEGER
+  * unit_price_minor : INTEGER
+  * currency : TEXT
+   expense_account_id : TEXT <<FK>>
+  * received_qty : INTEGER
+   import_row_id : TEXT
 }
+
 entity "order_payment" as order_payment {
-  * order_id : TEXT <<PK>>
-  * transaction_id : TEXT <<PK>>
+  * order_id : TEXT <<PK>> <<FK>>
+  * transaction_id : TEXT <<PK>> <<FK>>
 }
+
 entity "delivery" as delivery {
   * id : TEXT <<PK>>
   --
-  on : DATE
-  order_id : TEXT <<FK>>
-  inbox_location_id : TEXT <<FK>>
+  * on : DATE
+   order_id : TEXT <<FK>>
+  * inbox_location_id : TEXT <<FK>>
 }
+
 entity "delivery_line" as delivery_line {
   * id : TEXT <<PK>>
   --
-  delivery_id : TEXT <<FK>>
-  order_line_id : TEXT <<FK>>
-  kind_id : TEXT <<FK>>
-  qty : INTEGER
-  lot_id : TEXT <<FK>>
-  unit_id : TEXT <<FK>>
-}
-entity "import_batch" as import_batch {
-  * id : TEXT <<PK>>
-  --
-  module : TEXT
-  source : TEXT
-  on : DATE
-  status : TEXT
-}
-entity "import_row" as import_row {
-  * id : TEXT <<PK>>
-  --
-  batch_id : TEXT <<FK>>
-  raw : JSON
-  status : TEXT
-}
-entity "receipt_draft" as receipt_draft {
-  * id : TEXT <<PK>>
-  --
-  blob_sha256 : TEXT <<FK>>
-  status : TEXT
-  draft : JSON
-  confirmed_at : TEXT
+  * delivery_id : TEXT <<FK>>
+   order_line_id : TEXT <<FK>>
+  * kind_id : TEXT <<FK>>
+  * qty : INTEGER
+   lot_id : TEXT <<FK>>
+   unit_id : TEXT <<FK>>
 }
 
-supplier ||--o{ purchase_order
+kind ||--o{ wish_item
+order_line |o--o{ wish_item : "ordered as"
+supplier |o--o{ purchase_order
 purchase_order ||--o{ order_line
 kind ||--o{ order_line
-kind ||--o{ delivery_line
-wish_item |o--o| order_line : "ordered as"
+account |o--o{ order_line
 purchase_order ||--o{ order_payment
+transaction ||--o{ order_payment
 purchase_order |o--o{ delivery
+location ||--o{ delivery
 delivery ||--o{ delivery_line
 order_line |o--o{ delivery_line
-delivery_line |o--o| lot : "creates"
-delivery_line |o--o| unit : "creates"
-import_batch ||--o{ import_row
-import_batch |o--o{ purchase_order : "source of"
-import_row |o--o{ order_line : "resolved to"
-receipt_draft |o--o| purchase_order : "confirmed as"
+kind ||--o{ delivery_line
+lot |o--o{ delivery_line : "creates"
+unit |o--o{ delivery_line : "creates"
 
 legend right
-  An over-the-counter purchase is one <b>purchase_order</b> with one
-  <b>delivery</b> written in the same group of events.
-  A late-delivery order is paid weeks before its <b>delivery</b> exists.
-  A delivery without an order is allowed: its lines carry <b>kind_id</b> and no
-  <b>order_line_id</b>.
+ An over-the-counter purchase is one <b>purchase_order</b> with one
+ <b>delivery</b> written in the same group of events (02 §7.2).
+ A late-delivery order is paid weeks before its <b>delivery</b> exists.
+ A delivery without an order is allowed: its lines carry
+ <b>kind_id</b> and no <b>order_line_id</b>.
+ The import and receipt records are parked (D42, D44); when they
+ return, purchase_order.import_batch_id and order_line.import_row_id
+ gain their REFERENCES clauses.
 endlegend
 @enduml

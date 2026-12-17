@@ -1,0 +1,20 @@
+{
+  "hcType": "kind.merge",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "survivor": {
+      "ref": "id"
+    },
+    "merged": {
+      "type": "array",
+      "items": {
+        "ref": "id"
+      }
+    }
+  },
+  "required": [
+    "survivor",
+    "merged"
+  ]
+}

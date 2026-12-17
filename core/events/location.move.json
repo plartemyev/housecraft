@@ -1,0 +1,20 @@
+{
+  "hcType": "location.move",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "location": {
+      "ref": "id",
+      "hcColumn": "id"
+    },
+    "to": {
+      "ref": "id",
+      "hcColumn": "parent_id"
+    }
+  },
+  "required": [
+    "location",
+    "to"
+  ],
+  "hcColumns": "location"
+}

@@ -1,0 +1,47 @@
+{
+  "hcType": "app_user.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "person_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "member"
+      ]
+    },
+    "locales": {
+      "type": "array",
+      "items": {
+        "ref": "lang"
+      }
+    },
+    "preferred_currency": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "time_zone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "role"
+  ],
+  "hcColumns": "app_user"
+}

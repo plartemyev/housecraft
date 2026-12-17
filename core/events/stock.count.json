@@ -1,0 +1,29 @@
+{
+  "hcType": "stock.count",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind": {
+      "ref": "id"
+    },
+    "lot": {
+      "ref": "id"
+    },
+    "loc": {
+      "ref": "id",
+      "hcColumn": "location_id"
+    },
+    "qty": {
+      "ref": "qty"
+    },
+    "counted_on": {
+      "ref": "date"
+    }
+  },
+  "required": [
+    "kind",
+    "loc",
+    "qty",
+    "counted_on"
+  ]
+}

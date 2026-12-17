@@ -1,0 +1,37 @@
+{
+  "hcType": "order.create",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "on": {
+      "ref": "date"
+    },
+    "supplier": {
+      "ref": "id",
+      "hcColumn": "supplier_id"
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1
+    },
+    "currency": {
+      "type": "string"
+    },
+    "origin": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "on",
+    "status",
+    "currency"
+  ],
+  "hcColumns": "purchase_order"
+}

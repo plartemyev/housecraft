@@ -1,0 +1,14 @@
+{
+  "hcType": "fx_rate.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "fx_rate"
+}

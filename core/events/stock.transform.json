@@ -1,0 +1,61 @@
+{
+  "hcType": "stock.transform",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "ref": "id"
+          },
+          "lot": {
+            "ref": "id"
+          },
+          "loc": {
+            "ref": "id"
+          },
+          "qty": {
+            "ref": "qty"
+          }
+        },
+        "required": [
+          "kind",
+          "loc",
+          "qty"
+        ]
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "ref": "id"
+          },
+          "loc": {
+            "ref": "id"
+          },
+          "qty": {
+            "ref": "qty"
+          },
+          "expires_on": {
+            "ref": "date"
+          }
+        },
+        "required": [
+          "kind",
+          "loc",
+          "qty"
+        ]
+      }
+    }
+  },
+  "required": [
+    "inputs",
+    "outputs"
+  ]
+}

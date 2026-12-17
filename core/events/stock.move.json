@@ -1,0 +1,28 @@
+{
+  "hcType": "stock.move",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind": {
+      "ref": "id"
+    },
+    "lot": {
+      "ref": "id"
+    },
+    "from": {
+      "ref": "id"
+    },
+    "to": {
+      "ref": "id"
+    },
+    "qty": {
+      "ref": "qty"
+    }
+  },
+  "required": [
+    "kind",
+    "from",
+    "to",
+    "qty"
+  ]
+}

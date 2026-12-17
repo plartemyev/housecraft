@@ -1,0 +1,14 @@
+{
+  "hcType": "order.cancel",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "hcColumns": "purchase_order"
+}

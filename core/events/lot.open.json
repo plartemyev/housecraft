@@ -1,0 +1,19 @@
+{
+  "hcType": "lot.open",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "lot": {
+      "ref": "id",
+      "hcColumn": "lot_id"
+    },
+    "on": {
+      "ref": "date",
+      "hcColumn": "opened_on"
+    }
+  },
+  "required": [
+    "lot",
+    "on"
+  ]
+}

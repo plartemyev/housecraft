@@ -1,0 +1,33 @@
+{
+  "hcType": "translation.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entity_id": {
+      "ref": "id"
+    },
+    "field": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lang": {
+      "ref": "lang"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "entity",
+    "entity_id",
+    "field",
+    "lang",
+    "text"
+  ],
+  "hcColumns": "translation"
+}

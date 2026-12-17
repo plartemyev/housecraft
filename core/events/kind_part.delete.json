@@ -1,0 +1,18 @@
+{
+  "hcType": "kind_part.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "kind_id": {
+      "ref": "id"
+    },
+    "part_kind_id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "kind_id",
+    "part_kind_id"
+  ],
+  "hcColumns": "kind_part"
+}

@@ -1,0 +1,87 @@
+{
+  "hcType": "kind.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "category_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "base_unit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tracking": {
+      "type": "string",
+      "enum": [
+        "bulk",
+        "lot",
+        "unit",
+        "lot+unit"
+      ]
+    },
+    "specs": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "pack_size": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "pack_unit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "shelf_life_unopened_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "shelf_life_opened_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "storage_class": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "ambient",
+        "cool",
+        "freezer",
+        "cellar"
+      ]
+    },
+    "reorder": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "base_unit",
+    "tracking"
+  ],
+  "hcColumns": "kind"
+}

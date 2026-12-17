@@ -1,0 +1,47 @@
+{
+  "hcType": "split.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "transaction_id": {
+      "ref": "id"
+    },
+    "account_id": {
+      "ref": "id"
+    },
+    "amount_minor": {
+      "type": "integer"
+    },
+    "person_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "kind_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    },
+    "location_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id",
+    "transaction_id",
+    "account_id",
+    "amount_minor"
+  ],
+  "hcColumns": "split"
+}
