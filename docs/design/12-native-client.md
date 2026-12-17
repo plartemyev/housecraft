@@ -485,13 +485,58 @@ and the first linking of each library settle:
 ## 13. Spikes, in order
 
 Each is time-boxed and ends in measured numbers, on the baseline device where it
-applies (the second spike also needs a second, current telephone). None has
-started; the owner starts them.
+applies (the second spike also needs a second, current telephone). The owner
+started the first on 2026-12-17; none of the others has started.
 
 1. **Interface.** On the baseline device: build, install, a list of five
    thousand rows scrolling, a text field with the system keyboard in two
    languages, a photograph beside a form; frame time, package size, and the
    build without Gradle.
+
+   *Record of the first spike (2026-12-17, host and the baseline device —
+   the baseline device, Android 7, armeabi-v7a). Code: `client/`.*
+
+   - LVGL 9.6.0 has no SDL3 driver: its shipped driver speaks SDL2 only
+     ("lvgl doesn't support SDL3 yet", lvgl/lvgl#6957). The SDL3 glue is
+     ours, in `client/app/src/bridge.c`; D36 stands — LVGL renders, SDL3
+     carries it. Window, input, text input, filesystem and fonts take
+     about 380 lines.
+   - The build without Gradle works through the machinery inside SDL
+     itself (`SDL/cmake/android/`): aapt2, javac, d8, zip, zipalign and
+     apksigner as CMake custom commands. The toolchain needs a plain
+     platform (`android-36`); SDL's finder does not match extension
+     names (`android-37.0`).
+   - Package size, stripped at packaging with symbols kept in the build
+     tree: **1.72 MB** armeabi-v7a, 1.90 MB arm64-v8a.
+   - `LV_USE_PERF_MONITOR` in 9.6.0 poisons measurement (continuous
+     re-render); frame time is logged from the present intervals instead.
+   - `lv_table` cannot hold a 5,000-row list: filling it re-measures every
+     cell (2.2 s on the host, tens of seconds projected on the device).
+     The list is a **virtualized pool** of 40 rows over a scrollable
+     spacer, refilled on scroll; building it takes 9 ms on the host,
+     622 ms on the device.
+   - Pixel formats: LVGL's ARGB8888 byte layout (blue, green, red, alpha)
+     is what SDL calls `SDL_PIXELFORMAT_ARGB8888` on a little-endian
+     host — SDL names packed formats by the packed value, which LE memory
+     stores reversed. Getting this wrong shifts every channel.
+   - The Android action bar overlays the top of the SDL surface; the
+     manifest now sets `Theme.Material.NoActionBar`, and the surface
+     starts under the status bar.
+   - The device renders at 1080×1704; LVGL draws at the design's logical
+     360×640 and SDL scales the flush onto the window surface (nine times
+     fewer pixels).
+   - Host numbers (x86_64, -O3): first paint 0.7 s; frames under
+     continuous scroll ~34 ms average.
+   - Device numbers (baseline, 1 GHz A53 effective): first paint ~26 s,
+     of which the photograph's PNG decode ~4.9 s and the first full
+     render ~11.7 s; a scrolled frame 170–450 ms average ~290 ms;
+     touch scroll, tab switching and the photograph all work.
+   - **Open: the IME does not rise on focus.** `SDL_StartTextInput` (with
+     `SDL_SetTextInputArea` and `SDL_HINT_ENABLE_SCREEN_KEYBOARD=1`)
+     puts the caret in the field but does not show the keyboard on
+     Android 7 with SDL 3.4.20; the cause is not yet found. Typing in two
+     languages waits for it (the host works: the caret, the IMEless
+     path and the Cyrillic rendering are all verified there).
 2. **Two phones in pockets.** Discovery, a connection and a synchronisation
    with no hub in existence; then the WAN unplugged with mobile data on and
    off; then a hotspot; then Wi-Fi Aware on two telephones that have it; then

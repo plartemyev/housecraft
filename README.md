@@ -45,7 +45,10 @@ The client is a native Android app in C23, with LVGL on SDL3 for the interface.
 The hub is parked as well: in C23 on the same core as the app when it returns,
 and optional for good. Receipts read on the device or on the hub are parked too;
 purchases are typed for now. For now there are phones only, synchronising with
-each other directly. Implementation has not started.
+each other directly. Implementation has started: the first interface spike
+(12 §13.1) ran on the host and on the baseline device; the record, with the
+numbers and the one question it left open, is in `docs/design/12-native-client.md`,
+the code in `client/`.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)
