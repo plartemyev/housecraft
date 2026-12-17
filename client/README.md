@@ -107,3 +107,26 @@ Re-apply it after `update.sh SDL …`.
   value) and by raising the keyboard on a CLICKED of the focused field.
   The keyboard now rises on every field on the baseline device, and
   typed text reaches the textareas through the IME.
+- *Render experiments of 2026-12-17 (on the device).* With the image cache
+  on, no individual flush exceeded 200 ms any more; the frame time is now
+  dominated by the flush itself — the full-window surface update (1080×1704,
+  7.4 MB) each present. An A/B with an instrumented continuous scroll
+  measured ~105–163 ms per present in *both* configurations: ARGB8888
+  scalar, and RGB565 with `LV_DRAW_SW_ASM_NEON` (the NEON kernels exist
+  only for RGB565/RGB888 destinations). The render-phase win of RGB565+NEON
+  is real but hidden under the flush, so ARGB8888 stays (the byte-exact
+  single-format path); two draw units (`LV_OS_PTHREAD`, count 2) showed no
+  gain either and were not kept. The lever that remains is the GLES2
+  renderer path: update a 360×640 texture (0.92 MB) instead of the window
+  surface and let the GPU scale — future work, to be verified against the
+  channel-mangling once seen on the dev VM.
+- *The row-1 "Text" ghosts, resolved 2026-12-17.* The unassigned slots of
+  the 40-row pool sat at y=0 with their labels still holding LVGL's
+  default text; they drew one "Text" per label column over row 1 until a
+  scroll reassigned them. Unassigned pool rows are hidden now.
+- *Transient burst after revisiting the photo tab:* a few 6×20-pixel
+  redraws at ~2.4 Hz for about three seconds, then idle; tiny and bounded,
+  left as is.
+- *API floor aligned with D34:* `MIN_SDK_VERSION 24` and
+  `-DANDROID_PLATFORM=android-24` (the build previously said API 21 while
+  the supported floor is Android 7).
