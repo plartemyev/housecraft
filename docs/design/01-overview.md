@@ -205,6 +205,10 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D53 | When a peer is missing: a slow search on any VPN or local network, at most once in twelve hours, one address at a time from the phone's own address outward in both directions; and a button, shown only while a peer is missing, for a broadcast or an aggressive search behind a warning and a confirmation. No list of the household's VPNs | Accepted | 12 §7.3 |
 | D54 | Conflicts that sync cannot resolve mechanically are presented to a user for decision, in plain language, with affected values, a recommended option and a preview of every alternative; the decision is recorded as events | Accepted | 13 §4 |
 | D55 | Localization: ICU4C bundled with subset data supplies locale rules and formats; message catalogs remain ours | Accepted | 09, 12 §8 |
+| D56 | Mock data: one generator engine serves all its consumers — interface development, merge fixtures, the growth measurements, restore and bundle tests | Accepted | 14 §1 |
+| D57 | Mock data: the generator emits event bundles, and API operations for household setup — storage locations and the like, through the proposal rule of 08 §3; no folded databases as artifacts | Accepted | 14 §3–4, 08 §3 |
+| D58 | Mock data: scenarios are generated, not hand-written — generic scenarios from realistic rules with seeded randomness, reproducible byte for byte from (generator version, rules, seed) | Accepted | 14 §2 |
+| D59 | Receipt-photo placeholder blobs in the mock data are parked with phase 2 | Accepted | 14 §4 |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked
@@ -217,7 +221,8 @@ D38 by D45 and D47 by D52; their rows keep the original text.
 ## 8. Open and deferred
 
 The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
-are decided and no decision is open. What remains are checks, which the spikes
+are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
+14); no decision is open. What remains are checks, which the spikes
 and the first linking of each library settle: whether each phone's network chip
 wakes it for a knock and what the listener costs (12 §7.3); the multicast
 address and port of the private announcement (12 §7.2); the C++ runtime of

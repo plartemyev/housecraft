@@ -69,6 +69,7 @@ the PNG.
 - [Web client research: reachability, relays, compute and receipts in the browser](docs/design/11-web-client-research.md)
 - [Native client in C23: what stays, what changes, finding devices, the licence, decisions and spikes](docs/design/12-native-client.md)
 - [One core, an optional hub: the core shared by the app and the hub, the hub's roles, phones alone](docs/design/13-shared-core-and-hub.md)
+- [Mock data: the generator and its scenarios — events, not rows, at every scale](docs/design/14-mock-data.md)
 - [Relational model: entity-relationship diagrams](docs/design/db/README.md)
 
 ## Standing constraints
