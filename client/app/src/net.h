@@ -1,0 +1,79 @@
+/* net.h — two phones finding each other and synchronising with no hub
+ * (spike 2, 12 §13.2; the design is 12 §7).
+ *
+ * One thread owns the sockets and the store: the listener, the
+ * announcement socket, the knock. The interface and the Java shims only
+ * post commands to it and read a status snapshot.
+ */
+#ifndef HC_NET_H
+#define HC_NET_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* The ports of the private announcement and the listener (12 §7.2): chosen
+ * in the second spike; unassigned at the time and out of the ephemeral
+ * range. The group address is of organisation-local scope (RFC 2365). */
+#define HC_NET_UDP_PORT 47831u
+#define HC_NET_TCP_PORT 47832u
+#define HC_NET_GROUP "239.192.99.37"
+#define HC_NET_KNOCK_PERIOD_S 900u /* the quarter of an hour (D51) */
+#define HC_NET_MAX_ADDR 8u
+
+/* A snapshot of the net thread's state, for the interface. */
+typedef struct {
+    char dev[37];
+    char key_fp[17];
+    bool running;
+    bool foreground;
+    bool battery_exempt;
+    size_t n_addr;
+    char addr[HC_NET_MAX_ADDR][40];
+    size_t events, own_events, peers;
+    uint32_t syncs, sessions_failed;
+    uint32_t knocks_sent, knocks_rcvd, announces_sent, answers_rcvd, datagrams_bad;
+    uint32_t rx_mcast, rx_bcast, rx_ucast; /* how our datagrams arrived (the lock question, 12 §7.1) */
+    uint32_t events_in, events_out;
+    uint64_t last_contact_ms; /* Unix milliseconds, 0 when none */
+    char last_peer[37];
+    uint32_t last_in, last_out;
+    uint32_t last_ms;
+    bool searching;
+    uint32_t search_asked;
+    char peers_text[1024];
+} hc_net_status;
+
+/* Start once: the key and the device id of dir (made when absent; a
+ * passphrase, when given, derives a key alike on every device), the store,
+ * the sockets and the thread. Idempotent; false when it cannot run. */
+bool net_start(const char *dir, const char *passphrase);
+
+/* The application is in front: announcements begin and multicast frames
+ * are let in; in the background only knocks and answers flow (12 §7.3). */
+void net_foreground(bool on);
+
+/* Lab switch --hc-quiet: no announcement when the application comes to
+ * the front (knocks, answers and searches go on) — to exercise a search
+ * between two devices that have not met. */
+void net_quiet(void);
+
+/* One announcement now, to the group and the broadcast. */
+void net_announce(void);
+
+/* Knock every remembered peer now (the alarm and a new network do this). */
+void net_knock(void);
+
+/* The two searches for a missing peer (D53): one address every two
+ * seconds up to 256, or every address of the range at speed. Addresses in
+ * the skip list (net_skip) are never asked. */
+void net_search_slow(void);
+void net_search_aggressive(void);
+void net_skip(const char *ip);
+
+/* Own events: a group of count notes. */
+void net_add_events(uint32_t count);
+
+void net_status(hc_net_status *st);
+
+#endif /* HC_NET_H */

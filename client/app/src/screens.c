@@ -1,9 +1,11 @@
-/* screens.c — the three screens of the interface spike (12 §13.1):
+/* screens.c — the screens of the spikes (12 §13):
  *
  *   1. a list of five thousand rows, scrolled;
  *   2. a form with text fields, filled through the system keyboard in
  *      Russian and English, with a photograph beside it;
- *   3. the photograph on its own, full width.
+ *   3. the photograph on its own, full width;
+ *   4. the synchronisation of spike 2: what the net thread does, and
+ *      the commands that can be given to it.
  *
  * All names here are generic inventory words, nothing from private/.
  */
@@ -14,6 +16,8 @@
 #include <stdlib.h>
 
 #include "bridge.h"
+#include "net.h"
+#include "platform.h"
 
 #define ROWS 5000U
 #define PHOTO_PATH "A:photo.png"
@@ -51,9 +55,9 @@ static const item_t ITEMS[] = {
 };
 #define ITEM_COUNT (sizeof(ITEMS) / sizeof(ITEMS[0]))
 
-/* HC_AUTOTABS=1 cycles the three tabs forever, so screenshots of every
- * screen can be taken without touching the window. */
-#define TAB_COUNT 3U
+/* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
+ * can be taken without touching the window. */
+#define TAB_COUNT 4U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -295,6 +299,133 @@ static void build_photo(lv_obj_t * parent)
         "(the \"Entry\" tab); the text is Latin and Cyrillic.");
 }
 
+/* ---------------- sync (spike 2, 12 §13.2) ----------------
+ *
+ * The fourth tab shows what the net thread does and gives it commands:
+ * an announcement, a knock, a search, and the spike's own events. The
+ * numbers come from a snapshot the net thread keeps; the log is the tail
+ * of the ring platform.c fills. */
+
+#define SYNC_LOG_CAP 3072u
+
+static lv_obj_t *sync_status, *sync_peers, *sync_log;
+
+static void sync_command_cb(lv_event_t * e)
+{
+    /* the command rides in user_data as a small integer */
+    uintptr_t cmd = (uintptr_t)(void *)lv_event_get_user_data(e);
+    switch(cmd) {
+        case 'a':    net_announce(); break;
+        case 'k':    net_knock(); break;
+        case 's':    net_search_slow(); break;
+        case '1':    net_add_events(10); break;
+        case '5':    net_add_events(500); break;
+        default:     break;
+    }
+}
+
+static lv_obj_t *sync_button(lv_obj_t * parent, const char * text, uintptr_t cmd)
+{
+    lv_obj_t * b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(31), 52); /* the row is shared equally, whatever the text */
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, sync_command_cb, LV_EVENT_CLICKED, (void *)cmd);
+    bridge_group_add(b);
+    return b;
+}
+
+static void sync_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+    net_status(&st);
+    char text[1400];
+    size_t used = (size_t)SDL_snprintf(text, sizeof(text),
+        "Устройство / Device  %.12s…\n"
+        "Ключ / Key  %s\n"
+        "Слушатель / Listener  %s%s\n"
+        "Батарея / Battery  %s\n"
+        "Адреса / Addresses (%u)\n",
+        st.dev, st.key_fp, st.running ? "up" : "DOWN", st.foreground ? ", in front" : "",
+        st.battery_exempt ? "exempt from optimisation" : "NOT exempt", (unsigned)st.n_addr);
+    for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR; i++) {
+        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used, "%s\n", st.addr[i]);
+    }
+    if(used < sizeof(text)) {
+        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
+            "События / Events  %u total, %u own\n"
+            "Синхронизации / Sessions  %u ok, %u failed\n"
+            "Last  %s, in %u out %u, %u ms\n"
+            "Knocks %u sent, %u received; announces %u; answers %u; bad %u\n"
+            "Received by group %u, broadcast %u, unicast %u\n"
+            "Search %s (%u asked)",
+            (unsigned)st.events, (unsigned)st.own_events, st.syncs, st.sessions_failed,
+            st.last_peer, st.last_in, st.last_out, st.last_ms,
+            st.knocks_sent, st.knocks_rcvd, st.announces_sent, st.answers_rcvd,
+            st.datagrams_bad, st.rx_mcast, st.rx_bcast, st.rx_ucast,
+            st.searching ? "on" : "off", st.search_asked);
+    }
+    lv_label_set_text(sync_status, text);
+    lv_label_set_text(sync_peers, st.peers_text);
+    char log[SYNC_LOG_CAP];
+    plat_log_text(log, sizeof(log));
+    lv_label_set_text(sync_log, log);
+}
+
+static void build_sync(lv_obj_t * parent)
+{
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+
+    sync_status = lv_label_create(parent);
+    lv_label_set_long_mode(sync_status, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(sync_status, LV_PCT(100));
+    lv_obj_set_style_text_color(sync_status, lv_palette_main(LV_PALETTE_GREY), 0);
+
+    lv_obj_t * row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    (void)sync_button(row, "Анонс\nAnnounce", 'a');
+    (void)sync_button(row, "Стук\nKnock", 'k');
+    (void)sync_button(row, "Поиск\nSearch", 's');
+
+    lv_obj_t * row2 = lv_obj_create(parent);
+    lv_obj_set_size(row2, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(row2, 0, 0);
+    lv_obj_set_style_bg_opa(row2, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(row2, 0, 0);
+    lv_obj_set_flex_flow(row2, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row2, 6, 0);
+    (void)sync_button(row2, "+10\nсобытий", '1');
+    (void)sync_button(row2, "+500\nсобытий", '5');
+
+    lv_obj_t * cap = lv_label_create(parent);
+    lv_label_set_text(cap, "Устройства / Peers");
+    lv_obj_set_style_text_color(cap, lv_palette_main(LV_PALETTE_GREY), 0);
+    sync_peers = lv_label_create(parent);
+    lv_label_set_long_mode(sync_peers, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(sync_peers, LV_PCT(100));
+
+    lv_obj_t * cap2 = lv_label_create(parent);
+    lv_label_set_text(cap2, "Журнал / Log");
+    lv_obj_set_style_text_color(cap2, lv_palette_main(LV_PALETTE_GREY), 0);
+    sync_log = lv_label_create(parent);
+    lv_label_set_long_mode(sync_log, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(sync_log, LV_PCT(100));
+
+    lv_timer_create(sync_refresh_cb, 1000, NULL);
+    sync_refresh_cb(NULL);
+}
+
 /* ---------------- assembly ---------------- */
 
 /* HC_AUTOSCROLL=1 scrolls the list under load for three seconds, so the
@@ -333,6 +464,9 @@ void screens_build(void)
     t0 = (uint32_t)SDL_GetTicks();
     build_photo(lv_tabview_add_tab(tv, "Фото / Photo"));
     SDL_Log("build_photo %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
+    build_sync(lv_tabview_add_tab(tv, "Синхронизация / Sync"));
+    SDL_Log("build_sync %u ms", (uint32_t)SDL_GetTicks() - t0);
 
     if(SDL_getenv("HC_AUTOSCROLL") != NULL) {
         scroll_ticks_left = SCROLL_TICKS;

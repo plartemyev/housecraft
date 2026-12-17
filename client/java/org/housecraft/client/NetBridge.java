@@ -1,0 +1,93 @@
+package org.housecraft.client;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.net.wifi.WifiManager;
+import android.os.PowerManager;
+
+/**
+ * The Java side of the net thread (12 §7.3): its directory and the two
+ * locks Android keeps — the processor held for a session, the multicast
+ * frames let in while the application is in front. The logic is in C
+ * (app/src/platform.c, net.c); these are the shims of D40, a few lines
+ * each. The service and the activity share one bridge per process.
+ */
+public class NetBridge extends ContextWrapper {
+    private static NetBridge instance;
+
+    private PowerManager.WakeLock wake;
+    private WifiManager.MulticastLock multicast;
+
+    private NetBridge(Context base) {
+        super(base.getApplicationContext());
+    }
+
+    /** Start the net thread once; the listener service and the activity both
+     * call it. The passphrase is the lab provision of the spike (a key made
+     * alike on every device); it is NULL when the key exists, which is the
+     * service's case. Pairing replaces it (spike 3). */
+    public static void start(Context context, String passphrase) {
+        if (instance == null) {
+            instance = new NetBridge(context);
+        }
+        nativeStart(instance, passphrase);
+    }
+
+    static NetBridge get() {
+        return instance;
+    }
+
+    /** The application's files directory: the key, the device id, the log. */
+    public String filesDir() {
+        return getFilesDir().getAbsolutePath();
+    }
+
+    /** Hold the processor for at most ms milliseconds, or let it go. */
+    public void wakeLock(boolean on, int ms) {
+        if (on) {
+            if (wake == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "housecraft:sync");
+            }
+            if (!wake.isHeld()) {
+                wake.acquire(ms);
+            }
+        } else if (wake != null && wake.isHeld()) {
+            wake.release();
+        }
+    }
+
+    /** Let multicast and broadcast frames in: only in front (D45). */
+    public void multicastLock(boolean on) {
+        if (multicast == null) {
+            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) {
+                return; /* no Wi-Fi: nothing to let in */
+            }
+            multicast = wifi.createMulticastLock("housecraft:announce");
+            multicast.setReferenceCounted(false);
+        }
+        if (on && !multicast.isHeld()) {
+            multicast.acquire();
+        } else if (!on && multicast.isHeld()) {
+            multicast.release();
+        }
+    }
+
+    /** Whether the user has exempted the application from battery optimisation. */
+    public boolean batteryExempt() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    public static native void nativeStart(NetBridge bridge, String passphrase);
+    public static native void knock();
+    public static native void search();
+    public static native void foreground(boolean on);
+    public static native boolean running();
+
+    static {
+        System.loadLibrary("SDL3");
+        System.loadLibrary("main");
+    }
+}

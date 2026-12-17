@@ -9,13 +9,50 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <SDL3/SDL_main.h>
 
 #include "bridge.h"
+#include "net.h"
+#include "platform.h"
 #include "screens.h"
 #include "lvgl.h"
 
 static bool bars_mode;
+
+static const char *arg_value(int argc, char *argv[], const char *name)
+{
+    for(int i = 0; i + 1 < argc; i++) {
+        if(SDL_strcmp(argv[i], name) == 0) return argv[i + 1];
+    }
+    return NULL;
+}
+
+static bool arg_flag(int argc, char *argv[], const char *name)
+{
+    for(int i = 0; i < argc; i++) {
+        if(SDL_strcmp(argv[i], name) == 0) return true;
+    }
+    return false;
+}
+
+/* --hc-skip a.b.c.d[,e.f.g.h]: addresses no search ever asks — a fragile
+ * device on the network, say. */
+static void skips_load(const char *list)
+{
+    char item[64];
+    size_t used = 0;
+    for(const char *p = list;; p++) {
+        if(*p != ',' && *p != '\0' && used + 1u < sizeof(item)) {
+            item[used++] = *p;
+            continue;
+        }
+        item[used] = '\0';
+        net_skip(item);
+        used = 0;
+        if(*p == '\0') break;
+    }
+}
 
 SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
 {
@@ -43,6 +80,25 @@ SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
         screens_build();
         bridge_keyboard_down();
     }
+
+    /* Spike 2 (12 §13.2): on the host the net thread starts here; on
+     * Android the listener service starts it (NetBridge.start), before or
+     * after the interface. */
+    const char *skip = arg_value(argc, argv, "--hc-skip");
+    if(skip != NULL) skips_load(skip);
+    /* --hc-trace: the session step logs what each side holds */
+    if(arg_flag(argc, argv, "--hc-trace")) (void)setenv("HC_NET_TRACE", "1", 0);
+    if(arg_flag(argc, argv, "--hc-quiet")) net_quiet();
+#ifndef __ANDROID__
+    if(!bars_mode) {
+        const char *dir = SDL_getenv("HC_NET_DIR");
+        if(!net_start((dir != NULL && dir[0] != '\0') ? dir : "tmp/net",
+                      arg_value(argc, argv, "--hc-key"))) {
+            SDL_Log("net_start failed");
+        }
+        net_foreground(true);
+    }
+#endif
     return SDL_APP_CONTINUE;
 }
 

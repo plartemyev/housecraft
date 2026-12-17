@@ -1,8 +1,9 @@
 # housecraft client
 
 The native Android client in C23: LVGL on SDL3 (D36). This directory holds
-the interface spike of `docs/design/12-native-client.md` §13.1 and grows into
-the app afterwards.
+the spikes of `docs/design/12-native-client.md` §13 — the interface (§13.1)
+and two phones finding each other and synchronising with no hub (§13.2) —
+and grows into the app afterwards.
 
 ## Layout
 
@@ -13,14 +14,27 @@ the app afterwards.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
   (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
   the flush uploads into, input, filesystem, fonts), `screens.c` (the
-  three spike screens).
-- `java/` — one Java class, an empty `SDLActivity` subclass (D40).
-- `android/` — manifest, resources, assets (the placeholder photo and the
-  DejaVu font with its licence).
+  spike screens, the fourth being the Sync tab); and the net code of spike 2:
+  `net.c` (one thread: the listener, the announcement, the knock, the two
+  searches; `net.h` carries the ports and the group address), `session.c`
+  (one synchronisation session over TCP, 06 §5.3), `store.c` (the stand-in
+  for the core's log until spike 3: events in a JSON-lines file, peers in a
+  text file), `platform.c` (the clock, the directory, the log, the two
+  Android locks), `jni.c` (the door the Java shims come through).
+- `java/org/housecraft/client/` — four small classes (D40): the
+  `SDLActivity` subclass, `NetBridge` (the locks and the files directory the
+  net thread calls), `ListenerService` (the foreground service of type
+  connectedDevice, the quarter-hour alarm, the network callback),
+  `BootReceiver`.
+- `android/` — manifest (the permissions of spike 2, the service, the
+  receiver), resources, assets (the placeholder photo and the DejaVu font
+  with its licence).
 - `lv_conf.h` — the LVGL configuration; `cmake/lvgl.cmake` builds the
   vendored LVGL sources directly (its own CMake wants Python and
   FetchContent at configure time).
-- `third_party/` — vendored upstream sources with `PIN` and `update.sh`.
+- `third_party/` — what only the client links (SDL, LVGL), with `PIN`.
+  The core (`../core`, with its libsodium from `../third_party`) is added
+  as a subproject: the client links `hc_core`.
 
 ## Build
 
@@ -30,11 +44,29 @@ the app afterwards.
 ./build.sh android armeabi-v7a
 ```
 
-Requirements: cmake ≥ 3.21, ninja, a JDK (javac); for android: the NDK
-(28.2.13676358) and the SDK with build-tools 36 and a plain platform such as
-`platforms;android-36` — SDL's platform finder needs a directory named
-`android-N`, so the extension-named `android-37.0`/`37.1` do not match.
-`SDL_ANDROID_HOME` points at the SDK (set by `build.sh`).
+Requirements: cmake ≥ 3.21, ninja, a JDK (javac), the autotools and make
+(libsodium, built by `../third_party/libsodium.sh`, which `build.sh` runs
+for its target); for android: the NDK (28.2.13676358) and the SDK with
+build-tools 36 and a plain platform such as `platforms;android-36` — SDL's
+platform finder needs a directory named `android-N`, so the extension-named
+`android-37.0`/`37.1` do not match. `SDL_ANDROID_HOME` points at the SDK (set
+by `build.sh`).
+
+Arguments of the net code (spike 2), on the host on the command line and on
+Android in the launch intent's `args` extra
+(`am start -n org.housecraft.client/.HousecraftActivity --es args "…"`):
+
+- `--hc-key <passphrase>` — the lab provision: one key for every device
+  given the same phrase (a plain hash; replaced by pairing in spike 3).
+  Without it a key is made at random.
+- `--hc-skip a.b.c.d[,…]` — addresses no search ever asks (a fragile device
+  on the network).
+- `--hc-quiet` — nothing announced in front; knocks and searches only.
+- `--hc-trace` — the session step logs what each side holds.
+
+`HC_NET_DIR` (host) is the directory of the state: the key, the device id,
+`events.jsonl`, `peers.txt`, `contacts.log`; on Android the application's
+files directory.
 
 `HC_AUTOSCROLL=1` scrolls the list under load for three seconds, for a
 reproducible frame-time measurement; frame intervals are logged once a
@@ -56,8 +88,10 @@ This repository is SHA-256 and git (2.56) cannot fetch from GitHub's SHA-1
 repositories — `git submodule` and `git subtree` are both refused
 ("mismatched algorithms"), and `extensions.compatObjectFormat` does not
 enable the fetch (documented as incomplete upstream). The trees are
-therefore vendored as plain files, pinned by upstream commit; `update.sh`
-replaces one tree with another tag and leaves the diff for review. The
+therefore vendored as plain files, pinned by upstream commit;
+`../third_party/update.sh` replaces one tree with another tag and leaves the
+diff for review (it serves this `PIN` and `../third_party/PIN`, where libsodium
+— linked through the core — is recorded). The
 licences mix with GPL-2.0-only (D36, D39): SDL zlib, LVGL MIT — the SDL
 driver question does not arise, because LVGL's SDL driver is SDL2-only in
 9.6.0 and stays unused; lodepng (zlib) and stb_truetype (inside the MIT
@@ -67,7 +101,7 @@ One patch rides on the vendored SDL tree: `android-project/app/src/main/java/org
 defers `InputMethodManager.showSoftInput` by one main-loop pass past
 `requestFocus` (upstream issue 9068; unfixed in 3.4.x and master — the
 synchronous call is dropped, and the Android keyboard never rises).
-Re-apply it after `update.sh SDL …`.
+Re-apply it after `third_party/update.sh SDL …`.
 
 ## Findings so far (12 §13.1)
 
@@ -180,3 +214,62 @@ Re-apply it after `update.sh SDL …`.
   Nothing wired in — photographs stay parked (D42). Direction
   proposed there: photographs as JPEG decoded by libjpeg-turbo when
   they return; PNG (lodepng) stays for interface graphics.
+
+## Findings so far (12 §13.2)
+
+- One net thread owns the sockets and the store (`net.c`): it polls the
+  listener, the announcement socket and a command pipe, and between events
+  holds no lock and turns no wheel. Everything else — the interface, the
+  Java shims — posts commands to it and reads a snapshot.
+- The private datagram is 82 bytes for one address (24 nonce, 16
+  authenticator, 42 plaintext); the session frames are a 4-byte length and
+  one JSON message. On the wire an announcement is answered in 8 ms and a
+  session with nothing to exchange takes 5–40 ms end to end.
+- On the baseline device the announcements arrive **by the multicast
+  group** (239.192.99.37) and **never by broadcast** — the same phone that
+  received no broadcast in the browser round (06 §3.4). Unicast knocks
+  always arrive. With the application in the background, without the
+  multicast lock, one run received an announcement and another did not:
+  nothing relies on it (12 §7.3).
+- A listener in the background answers a unicast knock and runs the
+  session. The slow search of D53
+  asked one address every two seconds from the searcher's own address
+  outward and found a peer three addresses away on its fifth ask, after
+  8.05 s.
+- Volumes: 500 events (about 95 kB) went from the Android 16 guest to the
+  baseline phone in 198 ms, checked and stored; 510 the other way in 38–66
+  ms on the guest; a wiped device took all 1,020 events of its peer back
+  in 198 ms — with no hub in existence.
+- Android: the listener is a foreground service of type `connectedDevice`
+  and runs so on Android 7.1.1 and on Android 16; `START_STICKY` brought
+  it back after a crash by itself. A `PendingIntent` needs
+  `FLAG_IMMUTABLE` from target SDK 31 on. The exemption dialog of the
+  system pauses the activity — announcements stop while it is up.
+- The core, linked into the client, met the baseline device for the first
+  time and showed two defects the x86 host cannot see: the arena handed out
+  misaligned blocks (a bus error on 32-bit ARM), and the message decoder
+  checked every event in one arena, which 510 events exhausted on a 64-bit
+  device. Both are fixed and the core's tests run on the phone now
+  (`core/README.md`).
+- The build's dex step did not re-run when the Java changed (a target-level
+  dependency only): an APK shipped the old activity and nothing of the new
+  classes. It now depends on the jar file.
+- Not exercised on this rig: a hotspot and Wi-Fi Aware (neither device has
+  the hardware for the latter), two networks with one VPN, the WAN
+  unplugged (the LAN is shared), mobile data on (the phone's SIM brings up
+  no data connection in either switch position), and the battery of a
+  current telephone.
+- Lab scaffolding, to go with spike 3: the passphrase key, the skip list,
+  the quiet switch, the JSON-lines store, plain TCP between the devices
+  (TLS and the signed handshake come with pairing).
+- **The long run** (3 h 21 min, screen off, in light doze — the phone never
+  suspended: Google Play services held a wake lock for 2 h 54 min): 18
+  meetings, every session well, gaps 1 m 33 s to 23 m 21 s, sessions 8–20
+  ms on the phone. The doze-tolerant alarm fired 15 to 25 minutes after a
+  fifteen-minute request on the phone and every 26 m 15 s on the guest. A
+  knock was answered in 49–205 ms (the guest's measure) and the phone's
+  session was over 24–34 ms after the knock arrived.
+  Our process: 310 ms of processor time and a wake lock held 18 times for
+  219 ms in all (the system's battery statistics). Whether a knock wakes a
+  *suspended* phone stays open — the run needs an unplugged phone without
+  adb.

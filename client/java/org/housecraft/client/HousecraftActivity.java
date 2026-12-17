@@ -1,10 +1,68 @@
 package org.housecraft.client;
 
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+
 import org.libsdl.app.SDLActivity;
 
 /**
- * The one Java class of the spike: an SDL activity that loads libSDL3.so
- * and then libmain.so, which holds SDL_main. Everything else is C.
+ * The application's one activity: an SDL activity that loads libSDL3.so
+ * and then libmain.so, which holds SDL_main. Everything else is C. What
+ * lives here is what only an activity can do: start the listener service
+ * and tell the net thread when the application is in front, ask once for
+ * the exemption from battery optimisation (D45), and hand the launch
+ * intent's arguments to SDL_main.
  */
 public class HousecraftActivity extends SDLActivity {
+    private static final String ASKED_KEY = "battery-asked";
+
+    /** `am start … --es args "--hc-skip a.b.c.d"`: the spike's switches. */
+    @Override
+    protected String[] getArguments() {
+        String args = getIntent().getStringExtra("args");
+        if (args == null || args.trim().isEmpty()) {
+            return super.getArguments();
+        }
+        return args.trim().split("\\s+");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        NetBridge.start(this, argValue(getArguments(), "--hc-key"));
+        ListenerService.start(this);
+        NetBridge.foreground(true);
+    }
+
+    private static String argValue(String[] args, String name) {
+        for (int i = 0; i + 1 < args.length; i++) {
+            if (name.equals(args[i])) {
+                return args[i + 1];
+            }
+        }
+        return null;
+    }
+
+    @Override
+    protected void onPause() {
+        NetBridge.foreground(false);
+        super.onPause();
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (!getPreferences(MODE_PRIVATE).getBoolean(ASKED_KEY, false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean(ASKED_KEY, true).apply();
+            Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()));
+            try {
+                startActivity(ask);
+            } catch (RuntimeException e) {
+                /* no such screen on this device */
+            }
+        }
+    }
 }

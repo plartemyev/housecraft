@@ -49,6 +49,13 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory("${HC_SDL_DIR}" third_party/SDL.build)
 include(cmake/lvgl.cmake)
 
+# --- the core ----------------------------------------------------------------
+# The libraries only: the generator and the core's own tests belong to
+# core/build.sh. libsodium comes with the core (third_party/PIN).
+
+set(HC_CORE_LIBRARY_ONLY ON CACHE BOOL "" FORCE)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core" core.build)
+
 # --- the application -------------------------------------------------------
 
 add_subdirectory(app)
@@ -77,8 +84,11 @@ if(ANDROID)
         ANDROID_JAR "${SDL_ANDROID_PLATFORM_ANDROID_JAR}"
     )
 
-    # Java: our one activity against SDL's jar and the platform jar.
-    set(hc_java_dir "${CMAKE_CURRENT_SOURCE_DIR}/java")
+    # Java: our activity and the shims of spike 2 against SDL's jar and
+    # the platform jar. Every .java of our package is compiled; a new one
+    # needs no line here.
+    set(hc_java_dir "${CMAKE_CURRENT_SOURCE_DIR}/java/org/housecraft/client")
+    file(GLOB hc_java_sources CONFIGURE_DEPENDS "${hc_java_dir}/*.java")
     set(hc_classes_dir "${CMAKE_BINARY_DIR}/CMakeFiles/hc-java.dir/classes")
     set(hc_jar "${CMAKE_BINARY_DIR}/hc-java.jar")
     file(MAKE_DIRECTORY "${hc_classes_dir}")
@@ -86,12 +96,12 @@ if(ANDROID)
         OUTPUT "${hc_jar}"
         COMMAND ${Java_JAVAC_EXECUTABLE} -encoding utf-8 -source 1.8 -target 1.8
             -cp "$<TARGET_PROPERTY:SDL3::Jar,JAR_FILE>:${SDL_ANDROID_PLATFORM_ANDROID_JAR}"
-            "${hc_java_dir}/org/housecraft/client/HousecraftActivity.java"
+            ${hc_java_sources}
             "$<TARGET_PROPERTY:hc-apk-linked,JAVA_R>"
             -d "${hc_classes_dir}"
         COMMAND ${Java_JAR_EXECUTABLE} cf "${hc_jar}" -C "${hc_classes_dir}" .
         DEPENDS "$<TARGET_PROPERTY:SDL3::Jar,JAR_FILE>" "$<TARGET_PROPERTY:hc-apk-linked,JAVA_R>"
-            "${hc_java_dir}/org/housecraft/client/HousecraftActivity.java"
+            ${hc_java_sources}
         VERBATIM
     )
     add_custom_target(hc-java DEPENDS "${hc_jar}")
@@ -106,7 +116,7 @@ if(ANDROID)
             "$<TARGET_PROPERTY:SDL3::Jar,JAR_FILE>"
             --lib "${SDL_ANDROID_PLATFORM_ANDROID_JAR}"
             --output "${hc_dex_dir}"
-        DEPENDS hc-java
+        DEPENDS hc-java "${hc_jar}"
         VERBATIM
     )
     add_custom_target(hc-dex DEPENDS "${hc_dex_dir}/classes.dex")

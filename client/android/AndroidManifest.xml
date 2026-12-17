@@ -10,6 +10,22 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Spike 2 (12 §7): finding the other phones and synchronising -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- the networks that appear, to knock at once (D51) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- the multicast lock: announcements are received only in front (D45) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- the listener after a boot, and its alarm -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- the listener as a foreground service of type connectedDevice -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- the exemption from battery optimisation (D45), asked once -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -35,5 +51,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The listener (12 §7.3, D45): keeps the sockets while holding
+             nothing; the type lets it start at boot on Android 15 too. -->
+        <service
+            android:name="org.housecraft.client.ListenerService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name="org.housecraft.client.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
