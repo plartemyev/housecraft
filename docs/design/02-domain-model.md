@@ -12,7 +12,9 @@ D13 (orders), D15 (external API).
 - **Time.** Ordering uses hybrid logical clocks (06 §5.2). Business dates (`on`,
   `expires_on`) are calendar dates in the installation's time zone. A backdated entry
   (yesterday's generator run, typed today) keeps its business date; its position in
-  the log is the moment it was recorded.
+  the log is the moment it was recorded. A clock more than 30 minutes ahead of local
+  time is refused and warned about; future-stamped events of this device can be
+  repaired after the clock is corrected (D62, 06 §5.2).
 - **Quantities.** `{amount, unit}`. An amount is an integer count of the base unit
   (gram, millilitre, piece). Kilograms and litres are display formats, never storage.
 - **Money.** `{amount_minor, currency}` with an ISO 4217 code, in the currency the
@@ -102,7 +104,11 @@ have" report: group kinds by `specs` and sum stock per location.
 
 Remaining quantity is always derived (§6.2), never edited directly. Opening applies
 to the whole lot; portions opened at different times are created as separate lots
-(one delivery line may create a lot per package, or a transform may split one).
+(one delivery line may create a lot per package, or a transform may split one, its
+outputs naming lot ids created by `lot.upsert`). A lot made by a delivery line is
+soft-deleted when that line is tombstoned or moved to another lot, and revived by a
+later creator; an explicit `lot.upsert`/`lot.delete` follows the same soft-delete
+rule (D63, D64).
 
 ### 4.2 Unit — one durable item
 
@@ -118,7 +124,9 @@ to the whole lot; portions opened at different times are created as separate lot
 
 Derived: `current_location_id` and `holder_person_id`, taken from the latest
 `unit.move` event. `unsorted` is the state of an item that came in through an import
-and has not been placed or written off yet (07 §7).
+and has not been placed or written off yet (07 §7). A unit made by a delivery line
+is soft-deleted when that line is tombstoned or moved to another unit, and revived
+by a later line (D64).
 
 ### 4.3 Equipment
 
@@ -172,8 +180,10 @@ to file a thing. The code is set in large type (D25).
 | `stock.out` | kind, lot?, location, qty, reason, ref | Removes. Reasons: `consumed`, `used`, `given`, `sold`, `lost`, `spoiled` |
 | `stock.move` | kind, lot?, from, to, qty | Moves |
 | `stock.count` | kind, lot?, location, qty, counted_on | Sets the level. The truth observed on the shelf |
-| `stock.transform` | inputs[], outputs[] | Converts: 10 kg potatoes → 7.5 kg peeled; strawberries + sugar → jam (new lot) |
+| `stock.transform` | inputs[], outputs[] (`lot?` per output) | Converts: 10 kg potatoes → 7.5 kg peeled; strawberries + sugar → jam (new lot). A lot output names a lot id created by `lot.upsert` in the same group (D63) |
 | `lot.open` | lot, on | Starts the opened shelf life |
+| `lot.upsert` | id, kind_id, qty_initial, produced_on?, expires_on?, batch_code?, unit_cost_minor?, currency? | Creates or updates a lot explicitly (a transform's output lot, D63) |
+| `lot.delete` | id | Tombstones an explicitly managed lot (D64) |
 | `unit.move` | unit, to, holder?, status? | Places a durable item |
 
 `ref` points at the cause: an order line, a menu item, a maintenance job, a boat
@@ -220,7 +230,9 @@ orders.
   goods, a purchase without documents). Each delivery line creates the lot and/or
   unit it names; a unit-tracked quantity gets one line per unit, and a lot-tracked
   quantity may be split into one line per lot. A delivery creates the lots and units
-  and posts the `stock.in` events.
+  and posts the `stock.in` events. Deleting or reassigning a delivery line
+  soft-deletes the lot/unit it created when that was their latest creator; a later
+  active line or `lot.upsert` revives it (D64).
 - An over-the-counter purchase is an order, its payment and its delivery written in
   one group of events. A late-delivery order is paid weeks before its delivery
   exists, and may arrive in several deliveries.
@@ -333,7 +345,7 @@ whole group (12 §13.3).
 | Area | Types |
 | --- | --- |
 | Records | `<entity>.upsert` (set and unset fields), `<entity>.delete` (tombstone), `kind.merge`, `conflict.resolve` (a user's decision, 13 §4) |
-| Stock | `stock.in`, `stock.out`, `stock.move`, `stock.count`, `stock.transform`, `lot.open`, `unit.move`, `location.move` |
+| Stock | `stock.in`, `stock.out`, `stock.move`, `stock.count`, `stock.transform`, `lot.open`, `lot.upsert`, `lot.delete`, `unit.move`, `location.move` |
 | Procurement | `order.create`, `order.update`, `order.cancel`, `order_payment.upsert`, `order_payment.delete`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
 | Food | `menu.cooked` (emits its `stock.out` group) |
 | Money | `txn.post` (immutable; corrections are reversing transactions), `transfer.post` (cross-currency transfer group), `rule.*` |

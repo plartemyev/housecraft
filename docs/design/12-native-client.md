@@ -372,7 +372,9 @@ signed by its authoring device as well (`sig`, 02 §10.1, D60), and the keys and
 their revocation are in the synchronised device directory; a safety code at the
 first pairing, compared by the people holding the phones. This replaces DTLS
 and the fingerprint of the web design (06 §6.3, §7). Pairing itself needs no
-hub (13 §4).
+hub (13 §4). The signed hello also carries the wall clock: a difference over
+30 minutes refuses the session and warns, and this device's future-stamped
+events can be repaired after the clock is corrected (D62, 06 §5.2).
 
 ## 8. Libraries and the licence
 
@@ -909,6 +911,23 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      costs four to eight times what it did; if that weighs on the battery,
      resuming a TLS session between paired devices is the next thing to
      measure.
+   - **Clock skew and recovery (D62).** The handshake hello carries the wall
+     clock and is signed; hellos more than 30 minutes apart are refused on both
+     sides. The store's `hc_store_apply_at` refuses future-stamped events
+     beyond the same bound (the session and bundle import pass the wall
+     clock). `hc_store_future_events` counts this device's future-stamped
+     events and `hc_store_repair_future` re-signs them at `now` keeping
+     `dev:seq`, payload and order; the Sync and Pairing tabs warn, offer the
+     system time settings (Android `NetBridge.openTimeSettings`) and a Repair
+     button. `test_store` covers the refusal and the repair; `test_session`
+     covers the handshake refusal and the two sides' offsets.
+   - **Lots and units (D63, D64).** `stock.transform` output items carry an
+     optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
+     in the same group; the projection keys output stock by that lot and
+     merges its metadata with delivery-line lots. Lots and units follow their
+     latest creator line: reassignment or deletion touches both old and new
+     ids, soft-deletes the entity via `deleted_at` when no active creator,
+     and revives it on a later creator. `test_store` covers both lifecycles.
    - **Signed events (D60).** Every envelope now carries `sig`, an Ed25519
      signature over the domain `housecraft-event-v1` and the length-prefixed
      fields `dev`, `seq`, `hlc`, `grp`, `t`, `v`, `p` and `approved_by`

@@ -224,6 +224,14 @@ from an older bundle, and the prefix alone made two devices send each other the
 events above it without end. A message's clock now carries the ranges the sender
 holds above its holes, and a page leaves those out.
 
+**Clock skew (D62).** The signed handshake hello carries each side's wall clock;
+a difference beyond 30 minutes refuses the session on both sides, and the store
+refuses events stamped more than 30 minutes ahead of local time (bundle import
+included). The client warns which clock is ahead, opens the system time settings,
+and after the clock is corrected can re-sign this device's future-stamped events
+with fresh HLC values, keeping `dev:seq`, payload and order, so a corrected clock
+recovers without losing unsynced work.
+
 ### 5.3 Protocol
 
 ```
@@ -364,7 +372,7 @@ data channel are two modules behind the same messages.
 | --- | --- |
 | Device ↔ hub, in transit | TLS with certificate verification on every connection. The hub has a hostname of its own; nginx obtains and renews its certificate from a public certificate authority (ACME). A certificate that does not verify is never accepted |
 | Device ↔ hub, identity | Pairing with a one-time code created by an admin; the device receives a 256-bit token (stored hashed on the hub) and registers a public key generated with WebCrypto. Tokens are revocable; pairing attempts are rate-limited |
-| Device ↔ device | DTLS, plus the fingerprint carried in the hand-carried description, plus the safety-code comparison (§6.3). The device directory (device id → public key) syncs as data, so a peer's key can be checked against what the hub registered |
+| Device ↔ device | TLS with a signed handshake and a safety number at first pairing; the device directory (device id → public key) syncs as data. Events are signed individually (D60) and future clock skew beyond 30 minutes is refused with a warning and recovery (D62) |
 | Authorship | Every event names the device that authored it and carries its Ed25519 signature, verified against the device directory (02 §10.1, D60); tool-authored events also name the approving user (08 §3) |
 | Hub at rest | Disk encryption recommended; the service runs as an unprivileged user in its container; no shell, no SSH inside the container |
 | Clients at rest | Protected by the operating system (device encryption, screen lock). Field-level encryption at rest is out of scope for the first version (D29) |

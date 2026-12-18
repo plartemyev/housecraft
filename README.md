@@ -87,8 +87,9 @@ directory is refused. The baseline phone and the guest paired with a code
 and a safety number that read the same on both, the household key went
 over, and an empty session between them now costs 139–266 ms against 21–52
 ms on plain TCP. Events are signed individually by their authoring device
-(D60), and the pairing screens are on the Pairing tab; the clock-skew policy
-is still under discussion.
+(D60), the pairing screens are on the Pairing tab, clock skew beyond 30
+minutes is refused and recoverable (D62), and transform lots and lot/unit
+lifecycles are explicit and soft-deleted (D63, D64).
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

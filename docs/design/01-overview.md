@@ -211,6 +211,9 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D59 | Receipt-photo placeholder blobs in the mock data are parked with phase 2 | Accepted | 14 §4 |
 | D60 | Every event is signed by its authoring device with Ed25519; the envelope carries `sig`, verified against the device directory (a device's own signed `device.upsert` enrolls its key) | Accepted | 02 §10.1, 12 §7.6 |
 | D61 | A group larger than one message or the page's event capacity is split across messages; the fold tolerates partial groups | Accepted | 02 §10.2, 12 §13.3 |
+| D62 | Clock skew: a session or event more than 30 minutes ahead of the local wall clock is refused and warned; the user can open time settings and repair this device's unsynced future-stamped events | Accepted | 06 §5.2, 12 §7.6 |
+| D63 | `stock.transform` output lots are explicit `lot.upsert` events in the same group; an output names its lot id and bulk outputs omit it | Accepted | 02 §4.1, §6.1 |
+| D64 | Lots and units created by delivery lines are soft-deleted when their latest creator is tombstoned or reassigned, and revived by a later creator; both old and new ids are recomputed | Accepted | 02 §4.1–4.2, §7.2 |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked
@@ -224,8 +227,9 @@ D38 by D45 and D47 by D52; their rows keep the original text.
 
 The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
-14); event signing was decided on 2026-12-18 (D60), and the clock-skew policy
-remains to be discussed (below). What remains are checks, which the spikes
+14); event signing was decided on 2026-12-18 (D60), and clock skew, transform
+lots and lot/unit lifecycle on 2026-12-19 (D62–D64). What remains are checks,
+which the spikes
 and the first linking of each library settle: whether each phone's network chip
 wakes it for a knock and what the listener costs (12 §7.3) — answered in
 light doze for the baseline device (12 §13.2), open for deep sleep and a
@@ -268,10 +272,6 @@ owner's decision:
   model.
 - The first implementation spike of the parked web client (06 §15), and the
   growth measurements of 10 §7 (on the native client).
-- Decision to discuss (owner): clock-skew policy. Timezones do not change Unix/HLC
-  time, but a wrong device clock can skew it by hours; the proposal is to reject or
-  flag future HLC skew beyond 30 minutes, warn the user, and offer a check against
-  NTP/GPS and adopting corrected time (see 12 §13.3).
 - Research: deriving age-specific nutrition norms as coefficients of adult norms
   (D22).
 - Implementation choices: meter and sensor hardware classes and the on-site MQTT
