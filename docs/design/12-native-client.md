@@ -367,7 +367,8 @@ carried by hand is the way.
 
 ### 7.6 Security between devices
 
-TLS, and a handshake that each side signs with its device key; the keys and
+TLS, and a handshake that each side signs with its device key; every event is
+signed by its authoring device as well (`sig`, 02 §10.1, D60), and the keys and
 their revocation are in the synchronised device directory; a safety code at the
 first pairing, compared by the people holding the phones. This replaces DTLS
 and the fingerprint of the web design (06 §6.3, §7). Pairing itself needs no
@@ -741,10 +742,10 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      test. This settles what 06 §4 left to the first spike: every projection
      stays pure SQL, the recompute after a late count included. The cost the
      owner is asked to look at: nothing in the fold waits for a group to be
-     complete (02 §10.2 is kept on the wire, where a message never splits
-     one), and an event whose row cannot be written yet — a unit before the
-     delivery line that makes it — is kept, counted and written by the later
-     event that completes it.
+     complete (a group larger than a message is split, 02 §10.2, D61), and
+     an event whose row cannot be written yet — a unit before the delivery
+     line that makes it — is kept, counted and written by the later event
+     that completes it.
    - **What the definitions needed.** Soft delete is the domain model's
      (02 §1) and the schema had no column for it: record tables end in
      `deleted_at`, the stamp of the tombstone; link and key-value tables keep
@@ -773,7 +774,7 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      **1.0 ms** in memory and **4.5 ms** in a file, an event received
      **0.48 ms**, the fold alone **0.28 ms** an event, the file **1.29 KB**
      an event with the log's 19 indexes (the growth model assumed 0.7:
-     10 §2). The core's four tests run on it. The APK: **2.54 MB**
+     10 §2). The core's eight test entries run on it. The APK: **2.54 MB**
      armeabi-v7a, 2.79 MB arm64-v8a.
    - **The two devices.** The phone and the guest, both on the store, each
      wrote a group at start and found the other: the first session took
@@ -810,10 +811,11 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      The owner is asked to look at it: it is the one place this spike
      extended the protocol rather than the implementation.
    - **The mock data generator** (14, `core/tools/mockgen`). One engine for
-     the profiles of 14 §6 — `tiny` 230 events, `merge` 569, `week` about
-     7,300, `year` 369,000, `ten-year` 3.6 million — each built on the
+     the profiles of 14 §6 — `tiny` 231 events, `merge` 574, `week` about
+     7,300, `year` 368,000, `ten-year` 3.6 million — each built on the
      generated codecs' structs and checked as an arriving event is before it
-     is written; the same seed gives byte-identical files on the host and
+     is written; every mock event is signed by its device's deterministic
+     Ed25519 key; the same seed gives byte-identical files on the host and
      on the baseline device. A household is set up as three proposals of the
      module's that the scripted user approves; they are appended on the
      module's behalf with `approved_by`, as 08 §3.2 says, by the user's
@@ -898,18 +900,30 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      sound because the client binds first and signs last — a man in the
      middle fails the client's check and never gets the client's signature
      — but it rests on that order. (3) A device is trusted by whatever its
-     row in the directory says, and events are not signed one by one: a
+     row in the directory says, and events were not signed one by one: a
      device relaying a forged `device.upsert` of a third one would change
-     the key trusted for it. Signing events is the owner's decision. (4)
+     the key trusted for it. Decided 2026-12-18: every event is signed by
+     its authoring device (D60, 02 §10.1). (4)
      While the people compare the numbers the net thread waits, up to five
      minutes: no announcement, knock or answer meanwhile. (5) A meeting
      costs four to eight times what it did; if that weighs on the battery,
      resuming a TLS session between paired devices is the next thing to
      measure.
-   - **Not done:** the pairing screens — the code, the number, the two
-     buttons, the request's fields. The flow ran through the lab's switches
-     and intents (`client/README.md`), the number read from each device's
-     log.
+   - **Signed events (D60).** Every envelope now carries `sig`, an Ed25519
+     signature over the domain `housecraft-event-v1` and the length-prefixed
+     fields `dev`, `seq`, `hlc`, `grp`, `t`, `v`, `p` and `approved_by`
+     (02 §10.1). The store verifies the signature before keeping an event,
+     under this device's identity, the directory key or a self-signed
+     `device.upsert` that enrolls a new device; old events stay valid after
+     revocation, which is enforced when a session opens. The bundle version
+     is 2, and mockgen signs its events with deterministic per-device keys
+     whose public keys its device records carry. `test_store` covers
+     tampered signatures and self-enrollment.
+   - **Pairing screens:** written after the spike (the code, the safety
+     number, the two buttons, the request's fields) on the Pairing tab; the
+     original flow ran through the lab's switches and intents, the number
+     read from each device's log. The tab also shows the local addresses to
+     type on the other device when offering a pairing.
    - **Not exercised:** a bundle leaving the phone (it stays in the
      application's own directory: the place the user chooses is the share
      sheet, a shim not written), the scheduled export, and a bundle between

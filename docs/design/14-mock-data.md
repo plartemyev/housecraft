@@ -42,8 +42,10 @@ produce, at every scale the design has to survive.
   inside the tool (no libc `rand`), so platform libraries cannot perturb a
   fixture.
 - It emits **events and API operations** — §3 — the events in the wire
-  envelope of 02 §10.1 (`dev`, `seq`, `hlc`, `grp`, `t`, `v`, `p`), one group
-  per user action as 02 §10.2 asks.
+  envelope of 02 §10.1 (`dev`, `seq`, `hlc`, `grp`, `t`, `v`, `p`, `sig`),
+  one group per user action as 02 §10.2 asks. Each mock device has a
+  deterministic Ed25519 key pair and signs its events; the device records
+  carry the matching public keys (D60).
 - Every payload validates against the JSON Schema files that the D49
   generator derives codecs from; mockgen compiles against those codecs, so a
   schema change that forgets mockgen fails the build. One definition, many
@@ -88,8 +90,9 @@ Driven by the generated scenario, per the areas of 02 §10.3:
   group per run — a header event and one event per line (02 §10.1). Lots with
   dates for the tracked share (W2), put-away moves (W4), consumption (W5),
   counts (W6).
-- **Procurement** (07): orders with delivery and payment as one group;
-  wish-list items; lead times long enough to exercise late deliveries.
+- **Procurement** (07): orders with delivery and payment as one group, the
+  payment linked to the order by `order_payment.upsert`; wish-list items;
+  lead times long enough to exercise late deliveries.
 - **Money** (04): one ledger split per line; several currencies as the
   scenario says; reversing transactions as corrections.
 - **Food** (03): menus cooked at the scenario's rhythm, each emitting its
@@ -156,9 +159,11 @@ With spike 3, as §7 asked: `core/tools/mockgen` — `mock.c` the engine,
 `mock_life.c` the rules, `mock_events.c` one small function an event type —
 and the host tool `mockgen`; `core/README.md` says how to run them.
 
-- **Profiles** (generator 1, rules 1, seed 1): `tiny` 230 events, `merge`
-  569, `week` 7,313, `year` 368,758, `ten-year` 3,647,335 — the ten years in
-  53 s and 23 MB on the host, a 1.3 GB file. A profile is one row of rule
+- **Profiles** (generator 1, rules 1, seed 1): `tiny` 231 events, `merge`
+  574, `week` 7,329, `year` 368,385, `ten-year` 3,648,509 — the ten years in
+  about 1.7 GB of signed envelopes (signing and verifying every event adds
+  minutes to the host run; before signatures it was 53 s and 1.3 GB at
+  3,647,335 events). A profile is one row of rule
   parameters (`hc_mock_rules` in `mock_data.h`): the runs, the lines a run,
   the phones, the rate of new kinds, whether the overlaps of §5 are planned.
   A line makes 7.1 events, not the eight of 10 §3: "lot created" has no

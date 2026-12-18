@@ -209,6 +209,8 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D57 | Mock data: the generator emits event bundles, and API operations for household setup — storage locations and the like, through the proposal rule of 08 §3; no folded databases as artifacts | Accepted | 14 §3–4, 08 §3 |
 | D58 | Mock data: scenarios are generated, not hand-written — generic scenarios from realistic rules with seeded randomness, reproducible byte for byte from (generator version, rules, seed) | Accepted | 14 §2 |
 | D59 | Receipt-photo placeholder blobs in the mock data are parked with phase 2 | Accepted | 14 §4 |
+| D60 | Every event is signed by its authoring device with Ed25519; the envelope carries `sig`, verified against the device directory (a device's own signed `device.upsert` enrolls its key) | Accepted | 02 §10.1, 12 §7.6 |
+| D61 | A group larger than one message or the page's event capacity is split across messages; the fold tolerates partial groups | Accepted | 02 §10.2, 12 §13.3 |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked
@@ -222,7 +224,8 @@ D38 by D45 and D47 by D52; their rows keep the original text.
 
 The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
-14); no decision is open. What remains are checks, which the spikes
+14); event signing was decided on 2026-12-18 (D60), and the clock-skew policy
+remains to be discussed (below). What remains are checks, which the spikes
 and the first linking of each library settle: whether each phone's network chip
 wakes it for a knock and what the listener costs (12 §7.3) — answered in
 light doze for the baseline device (12 §13.2), open for deep sleep and a
@@ -231,9 +234,9 @@ address and port of the private announcement (12 §7.2), chosen; the C++ runtime
 third-party engines, including ICU4C, against GPL-2.0-only (12 §8); the hub's
 libraries, when it returns (13 §6).
 
-Not started, by the owner's decision: implementation, and the spikes of 12 §13
-in that order (the fourth is parked with D42). Started on 2026-12-17 with the
-owner's go-ahead: the first spike (12 §13.1) ran on the host and on the
+Implementation, and the spikes of 12 §13 in that order (the fourth is parked
+with D42), started on 2026-12-17 with the owner's go-ahead: the first spike
+(12 §13.1) ran on the host and on the
 baseline device; the IME question it left open is recorded there; the
 core's single definitions were written — `core/schema.sql`, the payload
 schemas and the D49 generator (`core/README.md`), with the phase-1 physical
@@ -253,7 +256,7 @@ number it lost. The same day the mock data generator (14) and pairing:
 every session between devices runs over TLS and is authenticated by a
 handshake both sides sign with their device keys, trusted by the device
 directory alone; the baseline phone and the guest paired with a code and a
-safety number (12 §13.3). The pairing screens are not written yet. Parked
+safety number (12 §13.3), with the pairing UI added on 2026-12-18. Parked
 with the web
 client: D3,
 D4, D33 (until the web client returns) and the browser parts of 06 §15. Parked
@@ -265,6 +268,10 @@ owner's decision:
   model.
 - The first implementation spike of the parked web client (06 §15), and the
   growth measurements of 10 §7 (on the native client).
+- Decision to discuss (owner): clock-skew policy. Timezones do not change Unix/HLC
+  time, but a wrong device clock can skew it by hours; the proposal is to reject or
+  flag future HLC skew beyond 30 minutes, warn the user, and offer a check against
+  NTP/GPS and adopting corrected time (see 12 §13.3).
 - Research: deriving age-specific nutrition norms as coefficients of adult norms
   (D22).
 - Implementation choices: meter and sensor hardware classes and the on-site MQTT

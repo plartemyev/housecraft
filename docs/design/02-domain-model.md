@@ -212,7 +212,8 @@ orders.
 
 - **Order.** `{on, supplier_id, status, currency, origin}` with **order lines**
   `{kind_id, qty, unit_price_minor, currency, expense_account_id, received_qty}` and
-  payments, which are ledger transactions (04 §2).
+  payments, which are ledger transactions (04 §2) linked to the order by
+  `order_payment.upsert` / `order_payment.delete` record events.
 - **Delivery.** What actually arrived, when, and where it was put: `{on, order_id?,
   inbox_location_id}` with **delivery lines** `{order_line_id?, kind_id, qty,
   lot_id?, unit_id?}`. A delivery without an order is allowed (a gift, home-made
@@ -298,18 +299,23 @@ a setting or a record, not code.
   "dev": "7f3c…",            // author: a device id
   "seq": 4211,               // per device, strictly increasing; id = "dev:seq"
   "hlc": "0193a2b4c5d6e7f8", // hybrid logical clock: total order across devices
-  "grp": "9d1e…",            // atomic group id or null
+  "grp": "9d1e…",            // group id or null
   "t":   "stock.out",
   "v":   1,
   "p":   { "kind": "…", "lot": "…", "loc": "…", "qty": 1000,
-           "reason": "consumed", "ref": "menu-item-id" }
+           "reason": "consumed", "ref": "menu-item-id" },
+  "sig": "base64(64-byte Ed25519 signature)"
 }
 ```
 
-Events authored by a module carry `approved_by`: the user who accepted the proposal
-(08 §3). The wire keys `t`, `v`, `p` map to the `type`, `version`, `payload` columns
-of the event table. Events are immutable and small. Attachments are blobs referenced
-by hash.
+Every event is signed by its authoring device (D60): `sig` covers the domain
+`housecraft-event-v1` and the length-prefixed semantic fields `dev`, `seq`, `hlc`,
+`grp`, `t`, `v`, `p` and `approved_by`. A receiver verifies it against the public
+key in the device directory; a new device enrolls itself with its own signed
+`device.upsert` record. Events authored by a module carry `approved_by`: the user
+who accepted the proposal (08 §3). The wire keys `t`, `v`, `p` map to the `type`,
+`version`, `payload` columns of the event table. Events are immutable and small.
+Attachments are blobs referenced by hash.
 There is one event per record change: the children of a record are events of their
 own inside the same group, so an order of a thousand lines is one header event and a
 thousand line events, and no event has to carry a list.
@@ -317,8 +323,10 @@ thousand line events, and no event has to carry a list.
 ### 10.2 Groups
 
 One user action often means several events (an order with its delivery and payment, a
-move, a menu cooked). They share a `grp`. A group is applied only when all its events
-are present; a sync message never splits a group.
+move, a menu cooked). They share a `grp`. A page carries whole groups where they fit;
+a group larger than one message (or the page's event capacity) travels in several
+messages, and the fold applies its events as they arrive without waiting for the
+whole group (12 §13.3).
 
 ### 10.3 Event types
 
@@ -326,7 +334,7 @@ are present; a sync message never splits a group.
 | --- | --- |
 | Records | `<entity>.upsert` (set and unset fields), `<entity>.delete` (tombstone), `kind.merge`, `conflict.resolve` (a user's decision, 13 §4) |
 | Stock | `stock.in`, `stock.out`, `stock.move`, `stock.count`, `stock.transform`, `lot.open`, `unit.move`, `location.move` |
-| Procurement | `order.create`, `order.update`, `order.cancel`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
+| Procurement | `order.create`, `order.update`, `order.cancel`, `order_payment.upsert`, `order_payment.delete`, `delivery.record`, `wish.update`, `import.*`, `receipt.*` (07 §8) |
 | Food | `menu.cooked` (emits its `stock.out` group) |
 | Money | `txn.post` (immutable; corrections are reversing transactions), `transfer.post` (cross-currency transfer group), `rule.*` |
 | Utilities | `reading.add`, `run.record`, `outage.open`, `outage.close`, `service.record` |

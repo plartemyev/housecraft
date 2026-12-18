@@ -32,8 +32,8 @@ other directly; a self-hosted hub is optional and joins them when there is one.
 
 ## Status
 
-Design phase, no code yet. Everything below is a working draft; the decision log in
-the overview says what is settled.
+Implementation is under way (spikes 1–3 are recorded below). Everything below is a
+working draft; the decision log in the overview says what is settled.
 
 The experiments planned for a real phone (Fennec's persistent-storage prompt,
 installation, OPFS with SQLite-WASM, a WebRTC data channel) were run on a baseline
@@ -75,7 +75,7 @@ a file under a passphrase, read back only when the whole of it has proved
 intact — on the phone 301 events out in 1.2 s and back in 1.3 s, and a
 device restored from an old bundle goes on at a sequence of its own above
 what it lost. The mock data generator came with the spike (14): one seeded
-engine for profiles of 230 events to 3.6 million, byte-identical on the host
+engine for profiles of 231 events to 3.6 million, byte-identical on the host
 and on the phone, and set-up as proposals a user approves. Its first week
 found three defects in the store — an event over 8 KiB refused, and two fold
 statements that scanned the log for every event — and a week of 7,300 events
@@ -86,7 +86,9 @@ trusted by the synchronised device directory alone; a device in no
 directory is refused. The baseline phone and the guest paired with a code
 and a safety number that read the same on both, the household key went
 over, and an empty session between them now costs 139–266 ms against 21–52
-ms on plain TCP. The pairing screens are not written yet.
+ms on plain TCP. Events are signed individually by their authoring device
+(D60), and the pairing screens are on the Pairing tab; the clock-skew policy
+is still under discussion.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

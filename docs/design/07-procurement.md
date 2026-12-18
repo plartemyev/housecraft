@@ -157,7 +157,8 @@ catalogue the boxes of electronics that came out of it.
 
 ## 8. Event types
 
-`order.create`, `order.update`, `order.cancel`; `delivery.record`; `wish.update`;
+`order.create`, `order.update`, `order.cancel`; `order_payment.upsert`,
+`order_payment.delete`; `delivery.record`; `wish.update`;
 `receipt.queued`, `receipt.ready`, `receipt.confirmed`, `receipt.discarded`;
 `import.applied` (after the proposal was approved).
 

@@ -155,7 +155,7 @@ What follows from it:
   the pending changes, without writing, is the shape to aim for.
 - A message to a Chromium peer is at most 256 KiB, and both engines reject a larger
   one with an exception instead of dropping the channel. A group that is larger
-  travels as several messages that the receiver joins before applying it (§5.3).
+  travels as several messages that the receiver applies as they arrive (§5.3, D61).
 - The WebRTC descriptions are small enough to carry by hand as they are, before any
   compression (§6.3).
 - On one LAN, ordinary UDP packets travelled both ways between a phone and the
@@ -203,7 +203,9 @@ reference the fold is tested against.
   fallen behind. Records and reports are derived on every device.
 - Delivery is idempotent and order-independent: any two replicas that have seen
   the same set of events compute identical state.
-- Groups (02 §10.2) are atomic; a message never splits one.
+- A group (02 §10.2) keeps its events together where a message fits them; a
+  group larger than a message or the page's event capacity is split, and the
+  fold applies its events as they arrive without waiting for the group (D61).
 - The messages are the same whatever the transport: HTTPS to the hub or a WebRTC
   data channel to another device.
 
@@ -227,20 +229,20 @@ holds above its holes, and a page leaves those out.
 ```
 POST /api/v1/sync            (or the same JSON over a data channel)
   { "vc": {"phone-a": 4211, "hub": 9007},
-    "events": [ …own events not yet pushed, whole groups only… ] }
+    "events": [ …own events not yet pushed, groups together where they fit… ] }
 → { "vc": {…the peer's vector clock…},
-    "events": [ …events the caller lacks, oldest first, groups intact… ],
+    "events": [ …events the caller lacks, oldest first, groups together where they fit… ],
     "more": false }
 ```
 
 The caller applies what it receives, updates its vector clock and repeats until
 neither side has anything left. Merging is idempotent on `dev:seq`. Responses are
-paginated only at group boundaries: `more: true` means the caller repeats with its
-updated vector clock for the next page, and a group is never split across pages.
-Request and response size limits allow one whole group (a shopping run may be about
-a thousand small events). Over a data channel one message is at most 256 KiB
-(§3.2), so a group larger than that travels as several messages that carry the
-group's id, and the receiver applies the group when the last one has arrived. A peer
+paginated where no group is open where groups fit; a group larger than one message
+or the page's event capacity is split across pages (D61), and the receiver applies
+its events as they arrive. Request and response size limits allow a shopping run
+(a thousand small events) where it fits in one message. Over a data channel one
+message is at most 256 KiB (§3.2), so a larger group travels as several messages
+that carry the group's id, without waiting for its last one. A peer
 that no longer holds events below its
 snapshot boundary cannot serve them; it offers its snapshot instead (§5.5) or
 directs the caller to another holder.
@@ -363,7 +365,7 @@ data channel are two modules behind the same messages.
 | Device ↔ hub, in transit | TLS with certificate verification on every connection. The hub has a hostname of its own; nginx obtains and renews its certificate from a public certificate authority (ACME). A certificate that does not verify is never accepted |
 | Device ↔ hub, identity | Pairing with a one-time code created by an admin; the device receives a 256-bit token (stored hashed on the hub) and registers a public key generated with WebCrypto. Tokens are revocable; pairing attempts are rate-limited |
 | Device ↔ device | DTLS, plus the fingerprint carried in the hand-carried description, plus the safety-code comparison (§6.3). The device directory (device id → public key) syncs as data, so a peer's key can be checked against what the hub registered |
-| Authorship | Every event names the device that authored it; tool-authored events also name the approving user (08 §3). Batch signatures with the device keys are an optional later hardening |
+| Authorship | Every event names the device that authored it and carries its Ed25519 signature, verified against the device directory (02 §10.1, D60); tool-authored events also name the approving user (08 §3) |
 | Hub at rest | Disk encryption recommended; the service runs as an unprivileged user in its container; no shell, no SSH inside the container |
 | Clients at rest | Protected by the operating system (device encryption, screen lock). Field-level encryption at rest is out of scope for the first version (D29) |
 | Bundles leaving the property | Encrypted and authenticated with a key derived from a passphrase (WebCrypto, AES-GCM) |
