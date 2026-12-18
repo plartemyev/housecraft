@@ -30,11 +30,12 @@ into the app afterwards.
   its fold are now the core's, `../core/src/hc_store.h`, in `housecraft.db`
   of the state directory), `platform.c` (the clock, the directory, the log,
   the two Android locks), `jni.c` (the door the Java shims come through).
-- `java/org/housecraft/client/` — four small classes (D40): the
-  `SDLActivity` subclass, `NetBridge` (the locks and the files directory the
-  net thread calls), `ListenerService` (the foreground service of type
-  connectedDevice, the quarter-hour alarm, the network callback),
-  `BootReceiver`.
+- `java/org/housecraft/client/` — five small classes (D40): the exported
+  `LauncherActivity` that starts the real activity without extras, the
+  `SDLActivity` subclass, `NetBridge` (the locks, the files directory and the
+  system time-settings screen the net thread calls), `ListenerService` (the
+  foreground service of type connectedDevice, the quarter-hour alarm, the
+  network callback), `BootReceiver`.
 - `android/` — manifest (the permissions of spike 2, the service, the
   receiver), resources, assets (the placeholder photo and the DejaVu font
   with its licence).
@@ -445,3 +446,10 @@ Re-apply it after `third_party/update.sh SDL …`.
   request's fields) were added on the Pairing tab after the spike; the
   original flow ran through the switches and the number read from each log.
   The session worker handles the wait, leaving the net thread responsive.
+- **Clock skew and recovery (D62).** The signed handshake carries each
+  device's wall clock and refuses a difference over 30 minutes on both sides;
+  the store refuses future-stamped events and bundles beyond the same bound.
+  The Sync and Pairing tabs warn which clock is ahead, a button opens the
+  Android time settings, and Repair re-signs this device's future-stamped
+  events once the clock is fixed; `test_session` covers the handshake refusal
+  and its opposite offsets.

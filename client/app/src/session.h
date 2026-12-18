@@ -18,6 +18,8 @@ typedef struct {
     bool ok;
     bool refused; /* the handshake refused the peer; why says why */
     bool paired; /* a device the directory did not know, paired by the safety number */
+    bool skew; /* the handshake refused a clock difference beyond the bound */
+    int64_t skew_ms; /* peer wall clock minus this device's, when skew is set */
     char peer[HC_ID_TEXT];
     unsigned char peer_pk[HC_IDENTITY_PK]; /* the key the session was trusted by */
     char why[160];
@@ -43,6 +45,8 @@ typedef struct {
     char request_code[HC_PAIR_CODE_DIGITS + 1u];
     /* The household key: what an offer hands over, what a request receives. */
     hc_seal_key *household;
+    /* A test's wall-clock offset in the hello, milliseconds; 0 normally. */
+    int64_t wall_offset_ms;
 } hc_session_auth;
 
 /* Connect to the peer and run the session as the caller, on store. False

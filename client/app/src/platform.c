@@ -108,7 +108,7 @@ size_t plat_log_text(char *out, size_t cap)
 
 static JavaVM *vm;
 static jobject bridge;      /* a global reference, never released: one bridge per process */
-static jmethodID mid_wake, mid_mcast, mid_dir, mid_exempt;
+static jmethodID mid_wake, mid_mcast, mid_dir, mid_exempt, mid_time;
 
 /* The JNIEnv of the calling thread: threads Android did not create attach
  * for the call and detach after it. */
@@ -143,6 +143,7 @@ void plat_attach(void *java_vm, void *obj)
     mid_mcast = (*env)->GetMethodID(env, cls, "multicastLock", "(Z)V");
     mid_dir = (*env)->GetMethodID(env, cls, "filesDir", "()Ljava/lang/String;");
     mid_exempt = (*env)->GetMethodID(env, cls, "batteryExempt", "()Z");
+    mid_time = (*env)->GetMethodID(env, cls, "openTimeSettings", "()V");
     (*env)->DeleteLocalRef(env, cls);
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
 }
@@ -214,11 +215,26 @@ void plat_multicast_lock(bool on)
     bridge_call(mid_mcast, on, 0);
 }
 
+void plat_open_time_settings(void)
+{
+    JNIEnv *env = NULL;
+    bool attached = false;
+    if(vm == NULL || bridge == NULL || mid_time == NULL || !thread_env(&env, &attached)) {
+        return;
+    }
+    (*env)->CallVoidMethod(env, bridge, mid_time);
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+    }
+    if(attached) (void)(*vm)->DetachCurrentThread(vm);
+}
+
 #else /* host */
 
 void plat_wake_lock(uint32_t ms) { (void)ms; }
 void plat_wake_release(void) {}
 void plat_multicast_lock(bool on) { (void)on; }
 bool plat_battery_exempt(void) { return true; }
+void plat_open_time_settings(void) { (void)plat_log("time: open time settings is Android-only"); }
 
 #endif

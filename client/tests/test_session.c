@@ -499,6 +499,21 @@ int main(int argc, char *argv[])
 	own_record(b, &id_b);
 	test_pairing();
 
+	/* a clock difference beyond 30 minutes is refused on both sides, with
+	 * the offset each needs for its warning and recovery */
+	auth_b.wall_offset_ms = (int64_t)HC_CLOCK_SKEW_MS + 60000;
+	memset(&caller, 0, sizeof(caller));
+	memset(&listener, 0, sizeof(listener));
+	expect(!session(&caller, &listener), "clock skew", "a session with skewed clocks ran");
+	expect(caller.refused && listener.refused && caller.skew && listener.skew,
+		"clock skew", "not refused for skew on both sides");
+	expect(caller.skew_ms > 0 && listener.skew_ms < 0
+		&& caller.skew_ms == -listener.skew_ms, "clock skew",
+		"the two sides disagree on the offset or direction");
+	expect(strstr(caller.why, "clock") != NULL && strstr(listener.why, "clock") != NULL,
+		"clock skew", listener.why);
+	auth_b.wall_offset_ms = 0;
+
 	/* nothing to exchange */
 	memset(&caller, 0, sizeof(caller));
 	memset(&listener, 0, sizeof(listener));

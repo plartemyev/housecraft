@@ -2,8 +2,10 @@ package org.housecraft.client;
 
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
 import android.net.wifi.WifiManager;
 import android.os.PowerManager;
+import android.provider.Settings;
 
 /**
  * The Java side of the net thread (12 §7.3): its directory and the two
@@ -82,6 +84,17 @@ public class NetBridge extends ContextWrapper {
     public boolean batteryExempt() {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** Show the system date and time settings; an app cannot set the clock. */
+    public void openTimeSettings() {
+        Intent i = new Intent(Settings.ACTION_DATE_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (RuntimeException e) {
+            /* no such screen on this device */
+        }
     }
 
     public static native void nativeStart(NetBridge bridge, String passphrase, boolean wipe);

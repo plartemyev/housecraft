@@ -42,6 +42,10 @@ void plat_multicast_lock(bool on);
  * optimisation (D45): without it the listener is deaf in doze. */
 bool plat_battery_exempt(void);
 
+/* Ask the platform to show its date and time settings: the app cannot set
+ * the wall clock itself. On the host this is just a log line. */
+void plat_open_time_settings(void);
+
 #ifdef __ANDROID__
 /* The Java side: called once by NetBridge.start() with the virtual machine
  * and the bridge object. */

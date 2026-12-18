@@ -311,8 +311,41 @@ static void build_photo(lv_obj_t * parent)
 
 static lv_obj_t *sync_status, *sync_peers, *sync_log;
 static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
+static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
 #define AGGR_TEXT "Сеть\nAggressive"
 #define AGGR_CONFIRM "Точно?\nConfirm"
+
+static size_t append_text(size_t cap, size_t used, int n)
+{
+    if(n <= 0) return used;
+    if((size_t)n > cap - 1u - used) return cap - 1u;
+    return used + (size_t)n;
+}
+
+static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
+{
+    size_t used = 0;
+    if(cap == 0) return false;
+    out[0] = '\0';
+    if(st->clock_skew) {
+        const bool local = st->clock_skew_ms < 0;
+        const int64_t mag = local ? -st->clock_skew_ms : st->clock_skew_ms;
+        const long long mins = (long long)((mag + 59999) / 60000);
+        used = append_text(cap, used, SDL_snprintf(out, cap,
+            local ? "Часы этого устройства спешат примерно на %lld мин.\n"
+                    "This device's clock is ahead by about %lld min.\n"
+                  : "Часы другого устройства спешат примерно на %lld мин.\n"
+                    "Another device's clock is ahead by about %lld min.\n",
+            mins, mins));
+    }
+    if(st->future_events > 0 && used < cap - 1u) {
+        used = append_text(cap, used, SDL_snprintf(out + used, cap - used,
+            "Событий с будущей меткой времени: %zu; исправьте время и нажмите «Исправить».\n"
+            "Future-stamped events: %zu; fix the clock, then press Repair.\n",
+            st->future_events, st->future_events));
+    }
+    return used > 0;
+}
 
 static void sync_command_cb(lv_event_t * e)
 {
@@ -324,6 +357,8 @@ static void sync_command_cb(lv_event_t * e)
         case 's':    net_search_slow(); break;
         case '1':    net_add_events(10); break;
         case '5':    net_add_events(500); break;
+        case 'T':    net_open_time_settings(); break;
+        case 'R':    net_clock_repair(); break;
         default:     break;
     }
 }
@@ -392,6 +427,14 @@ static void sync_refresh_cb(lv_timer_t * t)
     }
     lv_label_set_text(sync_status, text);
     lv_label_set_text(sync_peers, st.peers_text);
+    char warn[512];
+    const bool warn_on = clock_warning_text(&st, warn, sizeof(warn));
+    if(clock_warn_lbl != NULL) {
+        lv_label_set_text(clock_warn_lbl, warn);
+        lv_obj_set_hidden(clock_warn_lbl, !warn_on);
+    }
+    if(clock_row != NULL) lv_obj_set_hidden(clock_row, !warn_on);
+    if(clock_repair_btn != NULL) lv_obj_set_hidden(clock_repair_btn, st.future_events == 0);
     if(aggr_btn != NULL) {
         lv_obj_set_hidden(aggr_btn, !st.peer_missing);
         if(!st.peer_missing && aggr_armed) {
@@ -418,6 +461,25 @@ static void build_sync(lv_obj_t * parent)
     lv_label_set_long_mode(sync_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sync_status, LV_PCT(100));
     lv_obj_set_style_text_color(sync_status, lv_palette_main(LV_PALETTE_GREY), 0);
+
+    clock_warn_lbl = lv_label_create(parent);
+    lv_obj_set_width(clock_warn_lbl, LV_PCT(100));
+    lv_label_set_long_mode(clock_warn_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(clock_warn_lbl, lv_palette_main(LV_PALETTE_ORANGE), 0);
+    lv_obj_set_hidden(clock_warn_lbl, true);
+
+    clock_row = lv_obj_create(parent);
+    lv_obj_set_size(clock_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(clock_row, 0, 0);
+    lv_obj_set_style_bg_opa(clock_row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(clock_row, 0, 0);
+    lv_obj_set_flex_flow(clock_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(clock_row, 6, 0);
+    lv_obj_t *clock_set_btn = sync_button(clock_row, "Настройки\nвремени", 'T');
+    clock_repair_btn = sync_button(clock_row, "Исправить\nRepair", 'R');
+    lv_obj_set_width(clock_set_btn, LV_PCT(48));
+    lv_obj_set_width(clock_repair_btn, LV_PCT(48));
+    lv_obj_set_hidden(clock_row, true);
 
     lv_obj_t * row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -475,7 +537,8 @@ static void build_sync(lv_obj_t * parent)
 
 /* ---------------- pairing (12 §7.6) ---------------- */
 
-static lv_obj_t *pair_status_lbl, *pair_addr_lbl, *pair_offer_lbl, *pair_safety_lbl;
+static lv_obj_t *pair_status_lbl, *pair_addr_lbl, *pair_clock_lbl;
+static lv_obj_t *pair_offer_lbl, *pair_safety_lbl;
 static lv_obj_t *pair_ip_ta, *pair_code_ta, *pair_match_btn, *pair_reject_btn;
 static bool pair_answered;
 
@@ -566,6 +629,12 @@ static void pair_refresh_cb(lv_timer_t * t)
         (void)SDL_snprintf(addrs + used, sizeof(addrs) - used, " —");
     }
     if(pair_addr_lbl != NULL) lv_label_set_text(pair_addr_lbl, addrs);
+    char warn[512];
+    const bool warn_on = clock_warning_text(&st, warn, sizeof(warn));
+    if(pair_clock_lbl != NULL) {
+        lv_label_set_text(pair_clock_lbl, warn);
+        lv_obj_set_hidden(pair_clock_lbl, !warn_on);
+    }
 
     char safety[HC_SAFETY_TEXT + 1u];
     if(net_pair_safety(safety)) {
@@ -624,6 +693,12 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_width(pair_addr_lbl, LV_PCT(100));
     lv_label_set_long_mode(pair_addr_lbl, LV_LABEL_LONG_WRAP);
     lv_label_set_text(pair_addr_lbl, "Адрес этого устройства / This device's address: —");
+
+    pair_clock_lbl = lv_label_create(parent);
+    lv_obj_set_width(pair_clock_lbl, LV_PCT(100));
+    lv_label_set_long_mode(pair_clock_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(pair_clock_lbl, lv_palette_main(LV_PALETTE_ORANGE), 0);
+    lv_obj_set_hidden(pair_clock_lbl, true);
 
     lv_obj_t * offer_cap = lv_label_create(parent);
     lv_label_set_text(offer_cap, "На этом устройстве / On this device");

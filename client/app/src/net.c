@@ -82,7 +82,7 @@ static bool bundle_wanted[2]; /* an export, an import: asked for before the thre
 static char bundle_name[2][HC_BUNDLE_NAME_MAX];
 static char bundle_pass[2][HC_LAB_PASS_MAX];
 static uint64_t floor_kept; /* the device's own sequence as last kept on disk */
-static size_t cached_events, cached_own;
+static size_t cached_events, cached_own, cached_future;
 static uint64_t cached_own_seq;
 static char dev_id[HC_ID_TEXT];
 static char key_fp[17];
@@ -446,14 +446,17 @@ static void store_cache_refresh(void)
 {
     hc_store_stats counts;
     uint64_t seq;
+    size_t future = 0;
 
     session_store_lock();
     hc_store_info(store, &counts);
     seq = hc_store_own_seq(store);
+    (void)hc_store_future_events(store, plat_unix_ms(), &future);
     session_store_unlock();
     pthread_mutex_lock(&st_mu);
     cached_events = counts.events;
     cached_own = counts.own;
+    cached_future = future;
     cached_own_seq = seq;
     pthread_mutex_unlock(&st_mu);
 }
@@ -546,7 +549,8 @@ static void do_bundle(uint32_t which)
         ok = hc_bundle_export(store, path, pass, strlen(pass), &info, err, sizeof(err));
     }
     else {
-        ok = hc_bundle_import(store, path, pass, strlen(pass), &info, err, sizeof(err));
+        ok = hc_bundle_import(store, path, pass, strlen(pass), plat_unix_ms(),
+            &info, err, sizeof(err));
     }
     uint64_t own_seq = hc_store_own_seq(store);
     if(ok) {
@@ -879,9 +883,18 @@ static void session_end(const char *role, const char *peer, bool ok,
     st.last_ms = res->ms;
     st.last_contact_ms = now;
     (void)snprintf(st.last_peer, sizeof(st.last_peer), "%s", peer);
+    if(res->skew) {
+        st.clock_skew = true;
+        st.clock_skew_ms = res->skew_ms;
+    }
+    else if(ok) {
+        st.clock_skew = false;
+        st.clock_skew_ms = 0;
+    }
     pthread_mutex_unlock(&st_mu);
     plat_log("sync %s with %s: %s, in %zu out %zu, %u ms", role, sid,
         ok ? "done" : "failed", res->events_in, res->events_out, res->ms);
+    if(res->skew) plat_log("clock: %s", res->why);
     if(res->refused) plat_log("sync %s with %s: refused: %s", role, sid, res->why);
     else if(!ok && res->why[0] != '\0') plat_log("sync %s with %s: %s", role, sid, res->why);
     if(contact_log != NULL) {
@@ -1214,6 +1227,7 @@ static void status_refresh(void)
     st.battery_exempt = exempt;
     st.events = cached_events;
     st.own_events = cached_own;
+    st.future_events = cached_future;
     uint64_t seq_to_save = cached_own_seq;
     size_t n = 0;
     const hc_peer *peers = peers_all(&n);
@@ -1380,6 +1394,33 @@ void net_pair_auto(void)
     atomic_store_explicit(&pair_auto, true, memory_order_release);
 }
 
+/* ---------------- clock recovery ---------------- */
+
+void net_open_time_settings(void)
+{
+    plat_open_time_settings();
+}
+
+static void do_clock_repair(void)
+{
+    if(store == NULL) return;
+    size_t repaired = 0;
+    char why[256] = "";
+    uint64_t now = plat_unix_ms();
+    session_store_lock();
+    bool ok = hc_store_repair_future(store, now, &repaired);
+    if(!ok) (void)snprintf(why, sizeof(why), "%s", hc_store_error(store));
+    session_store_unlock();
+    store_cache_refresh();
+    if(ok) plat_log("clock: repaired %zu future-stamped event(s)", repaired);
+    else plat_log("clock: the future events were not repaired: %s", why);
+}
+
+void net_clock_repair(void)
+{
+    (void)post('R', 0);
+}
+
 void net_pair_request(uint32_t addr, const char *code)
 {
     pthread_mutex_lock(&st_mu);
@@ -1428,6 +1469,9 @@ static void command(uint8_t cmd, uint32_t arg)
         case 'P':
             queue_pair_request();
             break;
+        case 'R':
+            do_clock_repair();
+            break;
         case 'B':
             if(arg < 2u) {
                 pthread_mutex_lock(&pre_mu);
@@ -1441,6 +1485,7 @@ static void command(uint8_t cmd, uint32_t arg)
             plat_multicast_lock(true);
             announce_gap = ANNOUNCE_MIN_MS;
             announce_at = atomic_load_explicit(&quiet, memory_order_acquire) ? 0 : plat_mono_ms();
+            if(store != NULL) store_cache_refresh();
             break;
         case 'b':
             foreground = false;

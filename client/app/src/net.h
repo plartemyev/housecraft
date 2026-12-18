@@ -44,6 +44,9 @@ typedef struct {
     bool searching;
     bool peer_missing;
     uint32_t search_asked;
+    bool clock_skew; /* a session was refused for a clock difference */
+    int64_t clock_skew_ms; /* peer wall clock minus this device's, when set */
+    size_t future_events; /* own events stamped beyond the clock-skew bound */
     char peers_text[1024];
 } hc_net_status;
 
@@ -107,6 +110,11 @@ void net_pair_request(uint32_t addr, const char *code);
 /* The lab's answer — "the numbers match" given with no one to compare on
  * a screen; for a drill from the command line. */
 void net_pair_auto(void);
+
+/* Clock recovery: open the platform's time settings, or re-sign this
+ * device's future-stamped events after the clock is corrected. */
+void net_open_time_settings(void);
+void net_clock_repair(void);
 
 void net_status(hc_net_status *st);
 

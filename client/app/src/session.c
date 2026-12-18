@@ -170,7 +170,7 @@ static bool step(hc_store *store, hc_wire *w, hc_buf *frame, hc_sync_event *page
     char store_err[256] = "";
     session_store_lock();
     hc_store_info(store, &before);
-    size_t kept = hc_store_apply(store, msg.events, msg.n);
+    size_t kept = hc_store_apply_at(store, msg.events, msg.n, plat_unix_ms());
     hc_store_info(store, &after);
     (void)snprintf(store_err, sizeof(store_err), "%s", hc_store_error(store));
     session_store_unlock();
@@ -383,7 +383,9 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
 
     tls_own_hash(own);
     tls_peer_hash(w->tls, seen);
+    int64_t wall = (int64_t)plat_unix_ms() + auth->wall_offset_ms;
     ok = hc_handshake_hello(&h->mine, auth->id, own,
+        (wall > 0) ? (uint64_t)wall : 0u,
         (initiator && auth->request_code[0] != '\0') ? auth->request_code : NULL);
     if(ok) {
         ok = initiator ? send_frame(w, h->mine.data, h->mine.len) && recv_frame(w, &h->theirs) == 0
@@ -395,6 +397,21 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
     }
     if(!ok) {
         return refuse(why, cap, "cannot say what this device is, or the peer's hello is not one of ours");
+    }
+    const uint64_t local_wall = initiator ? a.unix_ms : b.unix_ms;
+    const uint64_t peer_wall = initiator ? b.unix_ms : a.unix_ms;
+    const int64_t rel = (peer_wall >= local_wall)
+        ? (int64_t)(peer_wall - local_wall)
+        : -(int64_t)(local_wall - peer_wall);
+    if(rel > (int64_t)HC_CLOCK_SKEW_MS || rel < -(int64_t)HC_CLOCK_SKEW_MS) {
+        res->skew = true;
+        res->skew_ms = rel;
+        const uint64_t mag = (uint64_t)((rel < 0) ? -rel : rel);
+        char msg[160];
+        (void)snprintf(msg, sizeof(msg), "device clock skew: %s by %llu ms (limit %llu ms)",
+            (rel < 0) ? "this device is ahead" : "the peer is ahead",
+            (unsigned long long)mag, (unsigned long long)HC_CLOCK_SKEW_MS);
+        return refuse(why, cap, msg);
     }
     peer = initiator ? &b : &a;
     word = directory(store, peer->dev, trusted);
