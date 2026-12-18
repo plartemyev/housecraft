@@ -11,6 +11,7 @@
 #include "hc_arena.h"
 #include "hc_hlc.h"
 #include "hc_id.h"
+#include "hc_json.h"
 #include "hc_seal.h"
 #include "hc_sync.h"
 #include "hc_valid.h"
@@ -51,6 +52,46 @@ static void test_arena(void)
 		"a block after 37 bytes is not aligned");
 	*wide = 1u;
 	hc_arena_free(&a);
+}
+
+static void test_json_strict(void)
+{
+	hc_arena a;
+	char err[128];
+	static const char *const bad[] = {
+		"{\"a\":1,\"a\":2}",
+		"{\"a\":\"\\u0000x\"}",
+		"{\"a\":\"line\nbreak\"}",
+		"{\"a\":\"\xc0\xaf\"}",
+		"{\"a\":\"\xed\xa0\x80\"}",
+	};
+	static const char *const good[] = {
+		"{\"a\":1}",
+		"{\"a\":\"ok\"}",
+	};
+
+	expect(!hc_valid_uuid7("") && !hc_valid_uuid7("0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1c7"),
+		"hc_valid_uuid7", "accepted a short UUID7");
+	expect(!hc_valid_date("") && !hc_valid_date("2026") && !hc_valid_date("2026-01-"),
+		"hc_valid_date", "accepted a short date");
+	expect(!hc_valid_hlc("") && !hc_valid_hlc("abc"), "hc_valid_hlc",
+		"accepted a short HLC");
+	expect(!hc_valid_lang("") && !hc_valid_lang("e") && !hc_valid_lang("en-"),
+		"hc_valid_lang", "accepted a short language tag");
+	for(size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		hc_arena_init(&a, 8192u, 1024u * 1024u);
+		if(hc_json_parse(&a, bad[i], strlen(bad[i]), err, sizeof(err)) != NULL) {
+			fail("hc_json_parse", "accepted malformed JSON");
+		}
+		hc_arena_free(&a);
+	}
+	for(size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+		hc_arena_init(&a, 8192u, 1024u * 1024u);
+		if(hc_json_parse(&a, good[i], strlen(good[i]), err, sizeof(err)) == NULL) {
+			fail("hc_json_parse", "refused valid JSON");
+		}
+		hc_arena_free(&a);
+	}
 }
 
 static void test_id(void)
@@ -222,13 +263,52 @@ static void test_clocks(void)
 
 /* ---------------- the message ---------------- */
 
-static const char NOTE[] =
-	"{\"dev\":\"" U "\",\"seq\":1,\"hlc\":\"0193a2b4c5d60001\",\"grp\":null,"
-	"\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U2 "\",\"text\":\"a note\"}}";
-static const char STOCK[] =
-	"{\"dev\":\"" U "\",\"seq\":2,\"hlc\":\"0193a2b4c5d60002\",\"grp\":\"" U3 "\","
-	"\"t\":\"stock.out\",\"v\":1,\"p\":{\"kind\":\"" U2 "\",\"loc\":\"" U3 "\","
-	"\"qty\":250,\"reason\":\"consumed\"}}";
+static hc_identity net_id;
+static char NOTE[1024];
+static char STOCK[1024];
+
+static void build_event(char *out, size_t cap, const hc_identity *id,
+	uint64_t seq, const char *hlc, const char *grp, const char *type, int version,
+	const char *payload)
+{
+	hc_event_head head;
+	hc_buf env;
+
+	memset(&head, 0, sizeof(head));
+	(void)snprintf(head.dev, sizeof(head.dev), "%s", id->dev);
+	head.seq = seq;
+	(void)snprintf(head.hlc, sizeof(head.hlc), "%s", hlc);
+	if(grp != NULL) (void)snprintf(head.grp, sizeof(head.grp), "%s", grp);
+	(void)snprintf(head.type, sizeof(head.type), "%s", type);
+	head.version = version;
+	head.payload = payload;
+	head.payload_len = strlen(payload);
+	(void)hc_buf_init(&env, 512u);
+	if(!hc_event_sign(&head, id) || !hc_event_build(&env, &head)
+		|| env.len + 1u > cap) {
+		fail("build_event", "could not build the signed envelope");
+	}
+	else {
+		memcpy(out, env.data, env.len);
+		out[env.len] = '\0';
+	}
+	hc_buf_free(&env);
+}
+
+static void init_events(void)
+{
+	unsigned char seed[HC_IDENTITY_SEED];
+	memset(seed, 7, sizeof(seed));
+	if(!hc_identity_from_seed(&net_id, U, seed)) {
+		fail("hc_identity_from_seed", "refused");
+		return;
+	}
+	build_event(NOTE, sizeof(NOTE), &net_id, 1, "0193a2b4c5d60001", NULL,
+		"note.upsert", 1, "{\"id\":\"" U2 "\",\"text\":\"a note\"}");
+	build_event(STOCK, sizeof(STOCK), &net_id, 2, "0193a2b4c5d60002", U3,
+		"stock.out", 1, "{\"kind\":\"" U2 "\",\"loc\":\"" U3 "\","
+		"\"qty\":250,\"reason\":\"consumed\"}");
+}
 
 static bool decode_message(const char *text, size_t len, hc_arena * a,
 	hc_sync_msg * msg)
@@ -248,13 +328,35 @@ static void test_event(void)
 		&& head.version == 1 && head.known, "hc_event_check", "not the envelope's fields");
 	expect(memcmp(head.payload, "{\"id\":\"" U2 "\",\"text\":\"a note\"}", head.payload_len) == 0,
 		"hc_event_check", "payload not verbatim");
+	expect(hc_event_verify(&head, net_id.pk), "hc_event_verify", "the author's signature did not hold");
+	hc_identity other;
+	unsigned char oseed[HC_IDENTITY_SEED];
+	memset(oseed, 9, sizeof(oseed));
+	(void)hc_identity_from_seed(&other, U2, oseed);
+	expect(!hc_event_verify(&head, other.pk), "hc_event_verify", "verified under another key");
 	hc_buf built;
 	(void)hc_buf_init(&built, 256);
 	expect(hc_event_build(&built, &head), "hc_event_build", "failed");
 	hc_event_head again;
 	expect(hc_event_check(built.data, built.len, &a, &again), "hc_event_build", "does not decode");
+	expect(hc_event_verify(&again, net_id.pk), "hc_event_build", "the signature changed");
 	hc_buf_free(&built);
 	hc_arena_free(&a);
+
+	/* a tampered payload no longer verifies, though the envelope parses */
+	char tampered[1024];
+	(void)snprintf(tampered, sizeof(tampered), "%s", NOTE);
+	char *at = strstr(tampered, "a note");
+	expect(at != NULL, "tampered copy", "text not found");
+	if(at != NULL) {
+		at[0] = 'b';
+		hc_event_head th;
+		hc_arena_init(&a, 8u * 1024u, 1024u * 1024u);
+		expect(hc_event_check(tampered, strlen(tampered), &a, &th)
+			&& !hc_event_verify(&th, net_id.pk), "hc_event_verify",
+			"a tampered payload verified");
+		hc_arena_free(&a);
+	}
 
 	/* rejected whole */
 	static const char *bad[] = {
@@ -281,9 +383,9 @@ static void test_event(void)
 
 	/* a type this build does not know: the envelope stands, the payload is
 	 * kept and skipped (02 §10.3) */
-	const char *unknown =
-		"{\"dev\":\"" U "\",\"seq\":1,\"hlc\":\"0193a2b4c5d60001\",\"t\":\"menu.cooked\",\"v\":7,"
-		"\"p\":{\"anything\":[1,2]}}";
+	char unknown[1024];
+	build_event(unknown, sizeof(unknown), &net_id, 3, "0193a2b4c5d60003", NULL,
+		"menu.cooked", 7, "{\"anything\":[1,2]}");
 	hc_arena_init(&a, 8u * 1024u, 1024u * 1024u);
 	if(!hc_event_check(unknown, strlen(unknown), &a, &head) || head.known) {
 		fail("hc_event_check", "an unknown type was not stored-and-skipped");
@@ -404,9 +506,10 @@ static void test_message(void)
 	hc_buf_free(&out);
 
 	/* a good event inside a message passes whole */
-	const char *good = "{\"vc\":{},\"events\":[{\"dev\":\"" U "\",\"seq\":1,"
-		"\"hlc\":\"0193a2b4c5d60001\",\"grp\":null,\"t\":\"note.upsert\",\"v\":1,"
-		"\"p\":{\"id\":\"" U2 "\",\"text\":\"x\"}}],\"more\":true}";
+	char note_good[1024], good[1400];
+	build_event(note_good, sizeof(note_good), &net_id, 1, "0193a2b4c5d60001", NULL,
+		"note.upsert", 1, "{\"id\":\"" U2 "\",\"text\":\"x\"}");
+	(void)snprintf(good, sizeof(good), "{\"vc\":{},\"events\":[%s],\"more\":true}", note_good);
 	if(!decode_message(good, strlen(good), &a, &msg) || msg.n != 1 || !msg.more) {
 		fail("hc_sync_decode", "refused a good message with one event");
 	}
@@ -420,6 +523,8 @@ int main(void)
 		return 1;
 	}
 	test_arena();
+	test_json_strict();
+	init_events();
 	test_id();
 	test_seal();
 	test_announce();

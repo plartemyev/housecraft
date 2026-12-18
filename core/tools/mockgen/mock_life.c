@@ -274,7 +274,7 @@ static void block_catalog(hc_mock_t *m)
 static void household(hc_mock_t *m)
 {
 	static const char *const kinds[MOCK_DEVS] = { "client", "client", "module" };
-	char person[2][HC_ID_TEXT], user[2][HC_ID_TEXT], key[MOCK_KEY_CHARS + 1u];
+	char person[2][HC_ID_TEXT], user[2][HC_ID_TEXT], key[HC_IDENTITY_PK_TEXT];
 
 	for(int i = 0; i < 2; i++) {
 		take_id(m, person[i]);
@@ -286,7 +286,7 @@ static void household(hc_mock_t *m)
 	}
 	m->user = hc_mock_keep(m, user[0]);
 	for(int d = 0; d < MOCK_DEVS; d++) {
-		hc_mock_key(m, key);
+		hc_identity_public_text(&m->id[d], key);
 		ev_device(m, d, m->dev[d], (d < 2) ? user[d] : NULL,
 			(d == MOCK_MODULE) ? "module" : "phone", kinds[d], key);
 		hc_mock_tick(m, 1);
@@ -559,6 +559,7 @@ static void run(hc_mock_t *m, int dev, const hc_mock_rules *r)
 		m->currency[x.cur]);
 	ev_txn(m, dev, x.grp, x.txn, x.on, m->currency[x.cur], m->supplier[x.cur], "order",
 		NULL);
+	ev_order_payment(m, dev, x.grp, x.order, x.txn);
 	ev_delivery(m, dev, x.grp, x.delivery, x.on, x.order, m->loc[INBOX]);
 	for(int i = 0; i < r->lines && !m->broken; i++) {
 		total += line(m, dev, &x, r);

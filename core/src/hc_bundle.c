@@ -1,5 +1,7 @@
 /* hc_bundle.c — see hc_bundle.h. */
 
+#define _POSIX_C_SOURCE 200809L
+
 #include "hc_bundle.h"
 
 #include <assert.h>
@@ -7,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "hc_buf.h"
 #include "hc_id.h"
@@ -16,7 +20,7 @@
 
 #define BUNDLE_MAGIC "HCBUNDLE"
 #define BUNDLE_MAGIC_LEN 8u
-#define BUNDLE_VERSION 1u
+#define BUNDLE_VERSION 2u
 #define BUNDLE_SALT crypto_pwhash_SALTBYTES
 #define BUNDLE_KEY crypto_secretstream_xchacha20poly1305_KEYBYTES
 #define BUNDLE_HEADER crypto_secretstream_xchacha20poly1305_HEADERBYTES
@@ -225,6 +229,15 @@ bool hc_bundle_export(hc_store *s, const char *path, const char *passphrase,
 	/* the last block carries the final tag, when it holds nothing else */
 	if(ok) {
 		ok = writer_push(&w, crypto_secretstream_xchacha20poly1305_tag_final());
+	}
+	if(ok && fflush(w.f) != 0) {
+		ok = fail(err, errsz, "cannot flush the bundle");
+	}
+	if(ok && fchmod(fileno(w.f), 0600) != 0) {
+		ok = fail(err, errsz, "cannot protect the bundle");
+	}
+	if(ok && fsync(fileno(w.f)) != 0) {
+		ok = fail(err, errsz, "cannot sync the bundle");
 	}
 	if(fclose(w.f) != 0) {
 		ok = fail(err, errsz, "cannot close the bundle");
@@ -468,6 +481,9 @@ static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
 	if(ok && (batch == NULL || line.data == NULL)) {
 		ok = fail(err, errsz, "out of memory");
 	}
+	if(ok && !hc_store_tx_begin(s)) {
+		ok = fail(err, errsz, hc_store_error(s));
+	}
 	while(ok && reader_next(r, &clear, &len)) {
 		for(size_t i = 0; ok && i < len; i++) {
 			if(clear[i] != '\n') {
@@ -501,6 +517,12 @@ static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
 	}
 	if(ok && applied > 0u) {
 		ok = apply_batch(s, batch, applied, err, errsz);
+	}
+	if(!ok) {
+		hc_store_tx_rollback(s);
+	}
+	else if(!hc_store_tx_commit(s)) {
+		ok = fail(err, errsz, hc_store_error(s));
 	}
 	free(batch);
 	hc_arena_free(&a);

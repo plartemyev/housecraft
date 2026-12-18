@@ -71,6 +71,22 @@ the bundle — and the mock data generator (14).
   engine everywhere; libsodium (ISC), built out of tree by
   `../third_party/libsodium.sh`.
 
+## Event signatures (D60)
+
+Every event carries `sig`, a 64-byte Ed25519 signature by its authoring
+device over the domain `housecraft-event-v1` and the length-prefixed semantic
+fields `dev`, `seq`, `hlc`, `grp`, `t`, `v`, `p` and `approved_by`
+(`hc_sync.h`: `hc_event_sign`, `hc_event_verify`). The envelope check keeps
+`sig` syntax only; the store verifies the signature before keeping an event,
+under this device's identity for its own events and under the directory's
+`public_key` for others (`hc_store_set_identity`, `hc_store_trust_device`).
+A new device enrolls itself with its own signed `device.upsert` record, whose
+payload `id` must equal the envelope's `dev` and whose `public_key` is the key
+the signature verifies under. Revocation is enforced when a session opens (a
+revoked device is refused before events move); old signed events remain valid
+because they were signed by the key the directory records. The bundle format is
+version 2 because its envelopes now carry `sig`.
+
 ## The store (spike 3, 12 §13.3)
 
 The log is the record and the state tables are what the fold makes of it
@@ -117,9 +133,10 @@ in a savepoint); the later event of what it touches recomputes it.
 transaction, each checked whole and kept when its `dev:seq` is new, and the
 new ones are then folded in (hlc, dev, seq) order; a failure rolls the whole
 message back. A page is a prefix of the log in that order, cut where no
-group is open, about 192 KiB, never more than one message holds — a group
-larger than a message is cut, which the fold tolerates: nothing in it waits
-for a group to be complete (02 §10.2 is kept on the wire, not in the fold).
+group is open, about 192 KiB (the event capacity is a hard bound), never more
+than one message holds — a group larger than a message or the event capacity
+is cut, which the fold tolerates: nothing in it waits for a group to be
+complete (02 §10.2 is kept on the wire where groups fit, not in the fold).
 
 **The clock says what is held above a hole.** The vector clock is a
 contiguous prefix per device (06 §5.2): `vc[dev] = n` means 1..n are held.
@@ -146,8 +163,8 @@ transport of last resort, the restore path and the readable backup (06 §5.5,
 06 §7). The file is ours (`hc_bundle.h`): Argon2id over the passphrase and a
 random salt gives the key; the content is a stream (XChaCha20 with
 Poly1305) in blocks of 64 KiB whose last block carries a final tag. The
-clear text is lines: a head with the version, the count and the clock of
-what the writer held, then the events, one envelope a line, the JSON of the
+clear text is lines: a head with the version (2), the count and the clock of
+what the writer held, then the signed events, one envelope a line, the JSON of the
 wire unchanged, in fold order. A bundle is read twice on import: once to
 the final tag and the count, and only then into the store — a wrong
 passphrase, a changed byte, a truncated file or something after the end
@@ -195,11 +212,11 @@ inside the tool, the ids and the stamps come from the story's clock, and the
 
 | Profile | Events (seed 1) | For |
 | --- | --- | --- |
-| `tiny` | 230 | a household's set-up and a small run: the interface's lists, once they read from the store |
-| `week` | 7,313 | one run of a thousand lines, end to end |
-| `merge` | 569 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
-| `year` | 368,758 | 52 runs: the feedstock of the measurements of 10 §7 |
-| `ten-year` | 3,647,335 | 520 runs: 53 s and 23 MB on the host, a 1.3 GB file |
+| `tiny` | 231 | a household's set-up and a small run: the interface's lists, once they read from the store |
+| `week` | 7,329 | one run of a thousand lines, end to end |
+| `merge` | 574 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
+| `year` | 368,385 | 52 runs: the feedstock of the measurements of 10 §7 |
+| `ten-year` | 3,648,509 | 520 runs: about 1.7 GB of signed envelopes |
 
 A profile is one row of rule parameters (`hc_mock_rules` in
 `tools/mockgen/mock_data.h`). The story: two people, their users and three

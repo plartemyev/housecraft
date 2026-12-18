@@ -1,5 +1,7 @@
 /* hc_identity.c — see hc_identity.h. */
 
+#define _POSIX_C_SOURCE 200809L
+
 #include "hc_identity.h"
 
 #include <assert.h>
@@ -7,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "hc_valid.h"
 
@@ -62,8 +65,12 @@ bool hc_identity_save(const hc_identity *id, const char *path)
 	if(f == NULL) {
 		return false;
 	}
-	ok = fwrite(file, 1, sizeof(file), f) == sizeof(file) && fclose(f) == 0
-		&& chmod(tmp, 0600) == 0 && rename(tmp, path) == 0;
+	ok = fwrite(file, 1, sizeof(file), f) == sizeof(file);
+	if(ok && fflush(f) != 0) ok = false;
+	if(ok && fsync(fileno(f)) != 0) ok = false;
+	if(ok && fchmod(fileno(f), 0600) != 0) ok = false;
+	if(fclose(f) != 0) ok = false;
+	if(ok && rename(tmp, path) != 0) ok = false;
 	sodium_memzero(file, sizeof(file));
 	if(!ok) {
 		(void)remove(tmp);

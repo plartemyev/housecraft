@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "hc_events.h"
+#include "hc_identity.h"
 #include "hc_sync.h"
 
 #define MOCK_START_MS 1767657600000ull /* a Monday, 08:00 */
@@ -117,34 +118,24 @@ const char *hc_mock_num(hc_mock_t *m, long long v)
 	return hc_mock_keep(m, tmp);
 }
 
-/* A public key's text, as the device directory will carry it: base64 of 32
- * bytes. Fixture keys, not key material — nothing is signed with them. */
-void hc_mock_key(hc_mock_t *m, char out[MOCK_KEY_CHARS + 1u])
+/* A deterministic Ed25519 seed for a mock device, from the run's seed
+ * alone: the story's PRNG stream is not consumed by key generation. */
+static uint64_t mix64(uint64_t z)
 {
-	static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	unsigned char bytes[32];
-	size_t o = 0;
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+	z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+	return z ^ (z >> 31);
+}
 
-	for(size_t i = 0; i < sizeof(bytes); i += 8) {
-		const uint64_t r = next(m);
-		for(size_t j = 0; j < 8 && i + j < sizeof(bytes); j++) {
-			bytes[i + j] = (unsigned char)(r >> (8 * j));
+static void mock_key_seed(uint64_t seed, int dev, unsigned char out[HC_IDENTITY_SEED])
+{
+	for(size_t i = 0; i < HC_IDENTITY_SEED / 8u; i++) {
+		uint64_t z = mix64(seed ^ (0x9e3779b97f4a7c15ull * (uint64_t)(dev + 1))
+			^ mix64((uint64_t)i + 1u));
+		for(size_t j = 0; j < 8u; j++) {
+			out[i * 8u + j] = (unsigned char)(z >> (8u * j));
 		}
 	}
-	for(size_t i = 0; i + 2u < sizeof(bytes); i += 3) {
-		const uint32_t v = ((uint32_t)bytes[i] << 16) | ((uint32_t)bytes[i + 1u] << 8)
-			| bytes[i + 2u];
-		out[o++] = digits[(v >> 18) & 63u];
-		out[o++] = digits[(v >> 12) & 63u];
-		out[o++] = digits[(v >> 6) & 63u];
-		out[o++] = digits[v & 63u];
-	}
-	out[o++] = digits[(bytes[30] >> 2) & 63u];
-	out[o++] = digits[((bytes[30] & 0x03u) << 4) | (bytes[31] >> 4)];
-	out[o++] = '=';
-	out[o++] = '=';
-	out[o] = '\0';
-	assert(o == MOCK_KEY_CHARS);
 }
 
 /* ─────────────────────────── the clock ─────────────────────────── */
@@ -233,13 +224,15 @@ static void emit_raw(hc_mock_t *m, int dev, const char *grp, const char *type,
 	(void)snprintf(head.approved_by, sizeof(head.approved_by), "%s",
 		(m->approve != NULL) ? m->approve : "");
 	m->line.len = 0;
-	ok = hc_event_build(&m->line, &head) && hc_buf_putc(&m->line, '\n');
+	ok = hc_event_sign(&head, &m->id[dev])
+		&& hc_event_build(&m->line, &head) && hc_buf_putc(&m->line, '\n');
 	if(ok) {
 		/* the check copies the whole payload into one chunk of its arena */
 		ok = hc_arena_init(&a, m->line.len + MOCK_CHECK_MARGIN, 0);
 	}
 	if(ok) {
-		ok = hc_event_check(m->line.data, m->line.len - 1u, &a, &back) && back.known;
+		ok = hc_event_check(m->line.data, m->line.len - 1u, &a, &back) && back.known
+			&& hc_event_verify(&back, m->id[dev].pk);
 		hc_arena_free(&a);
 	}
 	if(ok) {
@@ -446,6 +439,9 @@ bool hc_mock_run(hc_mock_profile profile, uint64_t seed, FILE *out, size_t *even
 		&& hc_buf_init(&m->pay, 4096u) && hc_buf_init(&m->line, 4096u);
 	for(int i = 0; ok && i < MOCK_DEVS; i++) {
 		id_at(m, m->dev[i]);
+		unsigned char key_seed[HC_IDENTITY_SEED];
+		mock_key_seed(seed, i, key_seed);
+		ok = hc_identity_from_seed(&m->id[i], m->dev[i], key_seed);
 	}
 	if(ok) {
 		hc_mock_scenario(m);

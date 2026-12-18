@@ -104,6 +104,7 @@ CREATE TABLE event (
   type TEXT NOT NULL,
   version INTEGER NOT NULL,
   payload JSON NOT NULL,
+  sig TEXT NOT NULL,
   approved_by TEXT REFERENCES app_user(id),
   PRIMARY KEY (dev, seq)
 );

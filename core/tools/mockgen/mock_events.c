@@ -262,6 +262,17 @@ void ev_order(hc_mock_t *m, int dev, const char *grp, const char *id, const char
 	OUT(m, dev, grp, order_create, "order.create");
 }
 
+void ev_order_payment(hc_mock_t *m, int dev, const char *grp, const char *order,
+	const char *txn)
+{
+	hc_ev_order_payment_upsert_t e;
+
+	memset(&e, 0, sizeof(e));
+	e.order_id = order;
+	e.transaction_id = txn;
+	OUT(m, dev, grp, order_payment_upsert, "order_payment.upsert");
+}
+
 void ev_order_line(hc_mock_t *m, int dev, const char *grp, const char *id,
 	const char *order, const char *kind, long long qty, long long price,
 	const char *currency, const char *expense)

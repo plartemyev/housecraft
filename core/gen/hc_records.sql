@@ -13,6 +13,7 @@ CREATE INDEX IF NOT EXISTS "idx_event_key_code" ON event (type, json_extract(pay
 CREATE INDEX IF NOT EXISTS "idx_event_key_kind_id_part_kind_id" ON event (type, json_extract(payload, '$.kind_id'), json_extract(payload, '$.part_kind_id'));
 CREATE INDEX IF NOT EXISTS "idx_event_key_kind_id_tagset_tag" ON event (type, json_extract(payload, '$.kind_id'), json_extract(payload, '$.tagset'), json_extract(payload, '$.tag'));
 CREATE INDEX IF NOT EXISTS "idx_event_key_location" ON event (type, json_extract(payload, '$.location'));
+CREATE INDEX IF NOT EXISTS "idx_event_key_order_id_transaction_id" ON event (type, json_extract(payload, '$.order_id'), json_extract(payload, '$.transaction_id'));
 CREATE INDEX IF NOT EXISTS "idx_event_key_key" ON event (type, json_extract(payload, '$.key'));
 CREATE INDEX IF NOT EXISTS "idx_event_key_entity_entity_id_field_lang" ON event (type, json_extract(payload, '$.entity'), json_extract(payload, '$.entity_id'), json_extract(payload, '$.field'), json_extract(payload, '$.lang'));
 
@@ -315,6 +316,17 @@ SELECT r.k0,
 FROM (SELECT json_extract(payload, '$.id') AS k0 FROM event WHERE dev = ?1 AND seq = ?2) AS r
 WHERE true
 ON CONFLICT ("id") DO UPDATE SET "order_id" = excluded."order_id", "kind_id" = excluded."kind_id", "qty" = excluded."qty", "unit_price_minor" = excluded."unit_price_minor", "currency" = excluded."currency", "expense_account_id" = excluded."expense_account_id", "received_qty" = excluded."received_qty", "deleted_at" = excluded."deleted_at";
+
+-- hc: order_payment.delete
+DELETE FROM "order_payment"
+WHERE ("order_payment"."order_id", "order_payment"."transaction_id") = (SELECT json_extract(payload, '$.order_id'), json_extract(payload, '$.transaction_id') FROM event WHERE dev = ?1 AND seq = ?2) AND (SELECT CASE s.type WHEN 'order_payment.delete' THEN 1 END FROM event s WHERE s.type IN ('order_payment.upsert', 'order_payment.delete') AND json_extract(s.payload, '$.order_id') = "order_payment"."order_id" AND json_extract(s.payload, '$.transaction_id') = "order_payment"."transaction_id" ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) IS NOT NULL;
+
+-- hc: order_payment.upsert
+INSERT INTO "order_payment" ("order_id", "transaction_id")
+SELECT r.k0, r.k1
+FROM (SELECT json_extract(payload, '$.order_id') AS k0, json_extract(payload, '$.transaction_id') AS k1 FROM event WHERE dev = ?1 AND seq = ?2) AS r
+WHERE (SELECT CASE s.type WHEN 'order_payment.delete' THEN 1 END FROM event s WHERE s.type IN ('order_payment.upsert', 'order_payment.delete') AND json_extract(s.payload, '$.order_id') = r.k0 AND json_extract(s.payload, '$.transaction_id') = r.k1 ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) IS NULL
+ON CONFLICT ("order_id", "transaction_id") DO NOTHING;
 
 -- hc: person.delete
 UPDATE "person" SET "deleted_at" = (SELECT CASE s.type WHEN 'person.delete' THEN s.hlc END FROM event s WHERE s.type IN ('person.upsert', 'person.delete') AND json_extract(s.payload, '$.id') = "person"."id" ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1)

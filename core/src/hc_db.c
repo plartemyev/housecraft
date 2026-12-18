@@ -31,7 +31,7 @@ bool hc_db_open(hc_db ** out, const char *path)
 	}
 	(void)sqlite3_busy_timeout(h->db, 5000);
 	const char *pragmas = (path != NULL)
-		? "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;"
+		? "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;"
 		  " PRAGMA foreign_keys = OFF;"
 		: "PRAGMA foreign_keys = OFF;";
 	if(sqlite3_exec(h->db, pragmas, NULL, NULL, NULL) != SQLITE_OK) {

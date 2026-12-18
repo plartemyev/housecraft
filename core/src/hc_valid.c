@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <stddef.h>
+#include <string.h>
 
 static bool lower_hex(const char *s, size_t n)
 {
@@ -40,6 +41,9 @@ bool hc_valid_uuid7(const char *s)
 {
 	assert(s != NULL);
 
+	if(strlen(s) != 36u) {
+		return false;
+	}
 	size_t i = 0;
 	for(int group = 0; group < 5; group++) {
 		static const size_t widths[] = { 8u, 4u, 4u, 4u, 12u };
@@ -69,7 +73,7 @@ bool hc_valid_date(const char *s)
 {
 	assert(s != NULL);
 
-	if(s[4] != '-' || s[7] != '-' || s[10] != '\0') {
+	if(strlen(s) != 10u || s[4] != '-' || s[7] != '-') {
 		return false;
 	}
 	if(!digits(s, 4u) || !digits(s + 5, 2u) || !digits(s + 8, 2u)) {
@@ -97,14 +101,15 @@ bool hc_valid_hlc(const char *s)
 {
 	assert(s != NULL);
 
-	return lower_hex(s, 16u) && s[16] == '\0';
+	return strlen(s) == 16u && lower_hex(s, 16u);
 }
 
 bool hc_valid_lang(const char *s)
 {
 	assert(s != NULL);
 
-	if(!((s[0] >= 'a' && s[0] <= 'z') && (s[1] >= 'a' && s[1] <= 'z'))) {
+	if(strlen(s) < 2u
+		|| !((s[0] >= 'a' && s[0] <= 'z') && (s[1] >= 'a' && s[1] <= 'z'))) {
 		return false;
 	}
 	if(s[2] == '\0') {

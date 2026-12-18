@@ -116,6 +116,10 @@ static const struct {
 		"\"qty\":10,\"unit_price_minor\":9900,\"currency\":\"RUB\","
 		"\"expense_account_id\":null,\"received_qty\":null}"},
 	{"order_line.delete", "{\"id\":\"" U "\"}"},
+	{"order_payment.upsert",
+		"{\"order_id\":\"" U "\",\"transaction_id\":\"" U2 "\"}"},
+	{"order_payment.delete",
+		"{\"order_id\":\"" U "\",\"transaction_id\":\"" U2 "\"}"},
 	{"person.upsert",
 		"{\"id\":\"" U "\",\"born_on\":null,\"sex\":null,\"height_cm\":null,"
 		"\"weight_g\":null,\"activity_level\":null,\"diet_tags\":[],"

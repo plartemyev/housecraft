@@ -69,30 +69,70 @@ static bool utf8_ok(const char *t, size_t len)
 	size_t i = 0;
 
 	while(i < len) {
-		unsigned char c = (unsigned char)t[i];
-		size_t cont;
+		const unsigned char c = (unsigned char)t[i];
 		if(c < 0x80) {
 			i++;
 			continue;
 		}
 		if(c >= 0xc2 && c <= 0xdf) {
-			cont = 1;
-		} else if(c >= 0xe0 && c <= 0xef) {
-			cont = 2;
-		} else if(c >= 0xf0 && c <= 0xf4) {
-			cont = 3;
-		} else {
-			return false;
-		}
-		if(i + cont >= len) {
-			return false;
-		}
-		for(size_t k = 1; k <= cont; k++) {
-			if(((unsigned char)t[i + k] & 0xc0) != 0x80) {
+			if(i + 1u >= len || ((unsigned char)t[i + 1u] & 0xc0) != 0x80) {
 				return false;
 			}
+			i += 2u;
+			continue;
 		}
-		i += cont + 1u;
+		if(c >= 0xe0 && c <= 0xef) {
+			if(i + 2u >= len) {
+				return false;
+			}
+			const unsigned char c1 = (unsigned char)t[i + 1u];
+			const unsigned char c2 = (unsigned char)t[i + 2u];
+			if((c2 & 0xc0) != 0x80) {
+				return false;
+			}
+			if(c == 0xe0) {
+				if(c1 < 0xa0 || c1 > 0xbf) {
+					return false;
+				}
+			}
+			else if(c == 0xed) {
+				if(c1 < 0x80 || c1 > 0x9f) {
+					return false;
+				}
+			}
+			else if((c1 & 0xc0) != 0x80) {
+				return false;
+			}
+			i += 3u;
+			continue;
+		}
+		if(c >= 0xf0 && c <= 0xf4) {
+			if(i + 3u >= len) {
+				return false;
+			}
+			const unsigned char c1 = (unsigned char)t[i + 1u];
+			const unsigned char c2 = (unsigned char)t[i + 2u];
+			const unsigned char c3 = (unsigned char)t[i + 3u];
+			if((c2 & 0xc0) != 0x80 || (c3 & 0xc0) != 0x80) {
+				return false;
+			}
+			if(c == 0xf0) {
+				if(c1 < 0x90 || c1 > 0xbf) {
+					return false;
+				}
+			}
+			else if(c == 0xf4) {
+				if(c1 < 0x80 || c1 > 0x8f) {
+					return false;
+				}
+			}
+			else if((c1 & 0xc0) != 0x80) {
+				return false;
+			}
+			i += 4u;
+			continue;
+		}
+		return false;
 	}
 	return true;
 }
@@ -174,6 +214,9 @@ static size_t read_escape(const char *t, size_t len, size_t *pos, char *out)
 		cp = cp * 16u + (unsigned long)v;
 	}
 	i += 5u;
+	if(cp == 0u) {
+		return ESC_FAIL; /* a C string here cannot carry a NUL */
+	}
 	if(cp >= 0xd800 && cp <= 0xdbff) {
 		unsigned long lo;
 		if(i + 6u >= len || t[i] != '\\' || t[i + 1u] != 'u') {
@@ -239,6 +282,10 @@ static const char *parse_string(hc_arena * a, const char *t, size_t len,
 		char c = t[i];
 		if(c == '"') {
 			break; /* cannot happen: end found the quote */
+		}
+		if((unsigned char)c < 0x20u) {
+			fail(err, errsz, t, len, i, "unescaped control character");
+			return NULL;
 		}
 		if(c != '\\') {
 			out[n++] = c;
@@ -450,6 +497,13 @@ hc_jnode *hc_json_parse(hc_arena * a, const char *text, size_t len, char *err,
 			if(key == NULL) {
 				return NULL;
 			}
+			const size_t key_len = strlen(key);
+			for(const hc_jnode *old = f->container->child; old != NULL; old = old->next) {
+				if(old->key_len == key_len && memcmp(old->key, key, key_len) == 0) {
+					fail(err, errsz, text, len, at, "duplicate object key");
+					return NULL;
+				}
+			}
 			hc_jnode *k = new_node(a);
 			if(k == NULL) {
 				fail(err, errsz, text, len, save,
@@ -458,7 +512,7 @@ hc_jnode *hc_json_parse(hc_arena * a, const char *text, size_t len, char *err,
 			}
 			k->type = HC_J_STR;
 			k->str = key;
-			k->str_len = strlen(key);
+			k->str_len = key_len;
 			f->pending = k;
 			save = skip_ws(text, len, save);
 			if(save >= len || text[save] != ':') {

@@ -1,0 +1,18 @@
+{
+  "hcType": "order_payment.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "ref": "id"
+    },
+    "transaction_id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "order_id",
+    "transaction_id"
+  ],
+  "hcColumns": "order_payment"
+}

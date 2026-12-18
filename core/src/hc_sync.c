@@ -4,12 +4,15 @@
 
 #include <assert.h>
 #include <limits.h>
+#include <sodium.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "hc_events.h"
 #include "hc_json.h"
 #include "hc_valid.h"
+
+#define EVENT_DOMAIN "housecraft-event-v1"
 
 static bool put_num(hc_buf * out, uint64_t v)
 {
@@ -33,7 +36,8 @@ static bool copy_fixed(char * dst, size_t cap, const char *s, size_t n)
 
 static bool envelope_fields(const hc_jnode * root, const hc_jnode **field)
 {
-	static const char *const keys[] = { "dev", "seq", "hlc", "grp", "t", "v", "p", "approved_by" };
+	static const char *const keys[] = { "dev", "seq", "hlc", "grp", "t", "v", "p",
+		"sig", "approved_by" };
 	const size_t nkeys = sizeof(keys) / sizeof(keys[0]);
 
 	for(size_t i = 0; i < nkeys; i++) {
@@ -64,10 +68,106 @@ static bool envelope_valid(const hc_jnode *const *f, const hc_jnode **payload)
 	if(f[5] == NULL || f[5]->type != HC_J_NUM || f[5]->num < 1
 		|| f[5]->num > INT_MAX) return false;
 	if(f[6] == NULL || f[6]->type != HC_J_OBJ) return false;
-	if(f[7] != NULL && !(f[7]->type == HC_J_NULL
-		|| (f[7]->type == HC_J_STR && hc_valid_uuid7(f[7]->str)))) return false;
+	if(f[7] == NULL || f[7]->type != HC_J_STR
+		|| f[7]->str_len != HC_SYNC_SIG_TEXT - 1u) return false;
+	if(f[8] != NULL && !(f[8]->type == HC_J_NULL
+		|| (f[8]->type == HC_J_STR && hc_valid_uuid7(f[8]->str)))) return false;
 	*payload = f[6];
 	return true;
+}
+
+static bool put_u32(hc_buf *out, uint32_t v)
+{
+	unsigned char b[4] = {
+		(unsigned char)(v >> 24), (unsigned char)(v >> 16),
+		(unsigned char)(v >> 8), (unsigned char)v
+	};
+	return hc_buf_putb(out, (const char *)b, sizeof(b));
+}
+
+static bool put_u64(hc_buf *out, uint64_t v)
+{
+	unsigned char b[8];
+	for(size_t i = 0; i < 8u; i++) {
+		b[i] = (unsigned char)(v >> (8u * (7u - i)));
+	}
+	return hc_buf_putb(out, (const char *)b, sizeof(b));
+}
+
+static bool put_field(hc_buf *out, const char *s, size_t n)
+{
+	return n <= UINT32_MAX && put_u32(out, (uint32_t)n)
+		&& (n == 0 || hc_buf_putb(out, s, n));
+}
+
+static bool event_transcript(hc_buf *out, const hc_event_head *head)
+{
+	out->len = 0;
+	const char *grp = (head->grp[0] != '\0') ? head->grp : "";
+	const char *by = (head->approved_by[0] != '\0') ? head->approved_by : "";
+
+	return hc_buf_puts(out, EVENT_DOMAIN)
+		&& put_field(out, head->dev, strlen(head->dev))
+		&& put_u64(out, head->seq)
+		&& put_field(out, head->hlc, strlen(head->hlc))
+		&& put_field(out, grp, strlen(grp))
+		&& put_field(out, head->type, strlen(head->type))
+		&& put_u32(out, (uint32_t)head->version)
+		&& put_field(out, head->payload, head->payload_len)
+		&& put_field(out, by, strlen(by));
+}
+
+bool hc_event_sign(hc_event_head *head, const hc_identity *id)
+{
+	unsigned char sig[HC_SYNC_SIG_BYTES];
+	hc_buf t;
+
+	assert(head != NULL);
+
+	if(id == NULL || strcmp(head->dev, id->dev) != 0) {
+		return false;
+	}
+	(void)hc_buf_init(&t, 512u);
+	if(t.data == NULL) {
+		return false;
+	}
+	bool ok = event_transcript(&t, head)
+		&& crypto_sign_detached(sig, NULL, (const unsigned char *)t.data, t.len, id->sk) == 0;
+	hc_buf_free(&t);
+	if(!ok) {
+		return false;
+	}
+	if(sodium_bin2base64(head->sig, sizeof(head->sig), sig, sizeof(sig),
+			sodium_base64_VARIANT_ORIGINAL) == NULL) {
+		return false;
+	}
+	sodium_memzero(sig, sizeof(sig));
+	return true;
+}
+
+bool hc_event_verify(const hc_event_head *head, const unsigned char pk[HC_IDENTITY_PK])
+{
+	unsigned char sig[HC_SYNC_SIG_BYTES];
+	size_t len = 0;
+	hc_buf t;
+
+	assert(head != NULL);
+	assert(pk != NULL);
+
+	if(strlen(head->sig) != HC_SYNC_SIG_TEXT - 1u
+		|| sodium_base642bin(sig, sizeof(sig), head->sig, strlen(head->sig), NULL,
+			&len, NULL, sodium_base64_VARIANT_ORIGINAL) != 0
+		|| len != sizeof(sig)) {
+		return false;
+	}
+	(void)hc_buf_init(&t, 512u);
+	if(t.data == NULL) {
+		return false;
+	}
+	bool ok = event_transcript(&t, head)
+		&& crypto_sign_verify_detached(sig, (const unsigned char *)t.data, t.len, pk) == 0;
+	hc_buf_free(&t);
+	return ok;
 }
 
 bool hc_event_check(const char * json, size_t len, hc_arena * a,
@@ -82,7 +182,7 @@ bool hc_event_check(const char * json, size_t len, hc_arena * a,
 	if(root == NULL || root->type != HC_J_OBJ) {
 		return false;
 	}
-	const hc_jnode *f[8];
+	const hc_jnode *f[9];
 	const hc_jnode *payload = NULL;
 	if(!envelope_fields(root, f) || !envelope_valid(f, &payload)) {
 		return false;
@@ -90,6 +190,18 @@ bool hc_event_check(const char * json, size_t len, hc_arena * a,
 	if(!copy_fixed(head->dev, sizeof(head->dev), f[0]->str, f[0]->str_len)
 		|| !copy_fixed(head->hlc, sizeof(head->hlc), f[2]->str, f[2]->str_len)
 		|| !copy_fixed(head->type, sizeof(head->type), f[4]->str, f[4]->str_len)) {
+		return false;
+	}
+	unsigned char sig_bin[HC_SYNC_SIG_BYTES];
+	size_t sig_len = 0;
+	if(sodium_base642bin(sig_bin, sizeof(sig_bin), f[7]->str, f[7]->str_len, NULL,
+			&sig_len, NULL, sodium_base64_VARIANT_ORIGINAL) != 0
+		|| sig_len != sizeof(sig_bin)) {
+		return false;
+	}
+	head->sig[0] = '\0';
+	if(sodium_bin2base64(head->sig, sizeof(head->sig), sig_bin, sizeof(sig_bin),
+			sodium_base64_VARIANT_ORIGINAL) == NULL) {
 		return false;
 	}
 	head->grp[0] = '\0';
@@ -101,8 +213,8 @@ bool hc_event_check(const char * json, size_t len, hc_arena * a,
 	head->seq = (uint64_t)f[1]->num;
 	head->version = (int)f[5]->num;
 	head->approved_by[0] = '\0';
-	if(f[7] != NULL && f[7]->type == HC_J_STR
-		&& !copy_fixed(head->approved_by, sizeof(head->approved_by), f[7]->str, f[7]->str_len)) {
+	if(f[8] != NULL && f[8]->type == HC_J_STR
+		&& !copy_fixed(head->approved_by, sizeof(head->approved_by), f[8]->str, f[8]->str_len)) {
 		return false;
 	}
 	head->payload = hc_arena_strdup(a, json + payload->raw_off, payload->raw_len);
@@ -128,6 +240,9 @@ bool hc_event_build(hc_buf * out, const hc_event_head * head)
 	assert(head != NULL);
 	assert(head->payload != NULL);
 
+	if(head->sig[0] == '\0') {
+		return false;
+	}
 	bool ok = hc_buf_puts(out, "{\"dev\":") && hc_buf_put_json_str(out, head->dev, strlen(head->dev))
 		&& hc_buf_puts(out, ",\"seq\":") && put_num(out, head->seq)
 		&& hc_buf_puts(out, ",\"hlc\":") && hc_buf_put_json_str(out, head->hlc, strlen(head->hlc))
@@ -142,14 +257,13 @@ bool hc_event_build(hc_buf * out, const hc_event_head * head)
 		&& hc_buf_put_json_str(out, head->type, strlen(head->type))
 		&& hc_buf_puts(out, ",\"v\":") && put_num(out, (uint64_t)head->version)
 		&& hc_buf_puts(out, ",\"p\":") && hc_buf_putb(out, head->payload, head->payload_len)
-		&& hc_buf_putc(out, '}');
+		&& hc_buf_puts(out, ",\"sig\":")
+		&& hc_buf_put_json_str(out, head->sig, strlen(head->sig));
 	if(ok && head->approved_by[0] != '\0') {
-		out->len--; /* the closing brace: the last key goes before it */
 		ok = hc_buf_puts(out, ",\"approved_by\":")
-			&& hc_buf_put_json_str(out, head->approved_by, strlen(head->approved_by))
-			&& hc_buf_putc(out, '}');
+			&& hc_buf_put_json_str(out, head->approved_by, strlen(head->approved_by));
 	}
-	return ok;
+	return ok && hc_buf_putc(out, '}');
 }
 
 bool hc_sync_encode(hc_buf * out, const hc_vc * vc, const hc_hold * hold,

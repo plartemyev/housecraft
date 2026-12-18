@@ -37,8 +37,13 @@ void hc_hlc_now(hc_hlc * h, uint64_t unix_ms, char out[HC_HLC_TEXT])
 		ms = h->last_ms;
 		count = h->count + 1u;
 		if(count > 0xffffu) {
-			ms++;
-			count = 0;
+			if(ms < 0xffffffffffffull) {
+				ms++;
+				count = 0;
+			}
+			else {
+				count = 0xffffu; /* never wrap the 48-bit clock to zero */
+			}
 		}
 	}
 	h->last_ms = ms;

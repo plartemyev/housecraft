@@ -543,6 +543,24 @@ typedef struct {
 bool hc_ev_encode_order_line_upsert(hc_buf *out, const hc_ev_order_line_upsert_t *ev);
 bool hc_ev_decode_order_line_upsert(hc_arena *a, const char *json, size_t len, hc_ev_order_line_upsert_t **out);
 
+/* ---- order_payment.delete ---- */
+typedef struct {
+	const char *order_id;
+	const char *transaction_id;
+} hc_ev_order_payment_delete_t;
+
+bool hc_ev_encode_order_payment_delete(hc_buf *out, const hc_ev_order_payment_delete_t *ev);
+bool hc_ev_decode_order_payment_delete(hc_arena *a, const char *json, size_t len, hc_ev_order_payment_delete_t **out);
+
+/* ---- order_payment.upsert ---- */
+typedef struct {
+	const char *order_id;
+	const char *transaction_id;
+} hc_ev_order_payment_upsert_t;
+
+bool hc_ev_encode_order_payment_upsert(hc_buf *out, const hc_ev_order_payment_upsert_t *ev);
+bool hc_ev_decode_order_payment_upsert(hc_arena *a, const char *json, size_t len, hc_ev_order_payment_upsert_t **out);
+
 /* ---- person.delete ---- */
 typedef struct {
 	const char *id;
@@ -885,6 +903,6 @@ bool hc_ev_decode_wish_update(hc_arena *a, const char *json, size_t len, hc_ev_w
 const hc_codec_t *hc_ev_find(const char *type, int version);
 
 extern const hc_codec_t *const hc_ev_codecs[];
-#define HC_EV_CODEC_COUNT 68
+#define HC_EV_CODEC_COUNT 70
 
 #endif /* HC_EVENTS_H */

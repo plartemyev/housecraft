@@ -58,6 +58,7 @@ entity "event" as event {
   * type : TEXT
   * version : INTEGER
   * payload : JSON
+  * sig : TEXT
    approved_by : TEXT <<FK>>
 }
 

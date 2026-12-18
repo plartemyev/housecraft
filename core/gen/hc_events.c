@@ -1903,6 +1903,78 @@ bool hc_ev_decode_order_line_upsert(hc_arena *a, const char *json, size_t len, h
 	return true;
 }
 
+/* ---- order_payment.delete ---- */
+static const hc_prop_t hc_ev_order_payment_delete_codec_props[] = {
+	{ .key = "order_id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_order_payment_delete_t, order_id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	{ .key = "transaction_id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_order_payment_delete_t, transaction_id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	};
+static const hc_codec_t hc_ev_order_payment_delete_codec = {
+	.type = "order_payment.delete",
+	.version = 1,
+	.size = sizeof(hc_ev_order_payment_delete_t),
+	.props = hc_ev_order_payment_delete_codec_props,
+	.n_props = sizeof(hc_ev_order_payment_delete_codec_props) / sizeof(hc_ev_order_payment_delete_codec_props[0]),
+};
+
+bool hc_ev_encode_order_payment_delete(hc_buf *out, const hc_ev_order_payment_delete_t *ev)
+{
+	return hc_ev_encode(&hc_ev_order_payment_delete_codec, out, ev);
+}
+
+bool hc_ev_decode_order_payment_delete(hc_arena *a, const char *json, size_t len, hc_ev_order_payment_delete_t **out)
+{
+	void *p = NULL;
+	if(!hc_ev_decode(&hc_ev_order_payment_delete_codec, a, json, len, &p)) {
+		return false;
+	}
+	*out = p;
+	return true;
+}
+
+/* ---- order_payment.upsert ---- */
+static const hc_prop_t hc_ev_order_payment_upsert_codec_props[] = {
+	{ .key = "order_id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_order_payment_upsert_t, order_id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	{ .key = "transaction_id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_order_payment_upsert_t, transaction_id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	};
+static const hc_codec_t hc_ev_order_payment_upsert_codec = {
+	.type = "order_payment.upsert",
+	.version = 1,
+	.size = sizeof(hc_ev_order_payment_upsert_t),
+	.props = hc_ev_order_payment_upsert_codec_props,
+	.n_props = sizeof(hc_ev_order_payment_upsert_codec_props) / sizeof(hc_ev_order_payment_upsert_codec_props[0]),
+};
+
+bool hc_ev_encode_order_payment_upsert(hc_buf *out, const hc_ev_order_payment_upsert_t *ev)
+{
+	return hc_ev_encode(&hc_ev_order_payment_upsert_codec, out, ev);
+}
+
+bool hc_ev_decode_order_payment_upsert(hc_arena *a, const char *json, size_t len, hc_ev_order_payment_upsert_t **out)
+{
+	void *p = NULL;
+	if(!hc_ev_decode(&hc_ev_order_payment_upsert_codec, a, json, len, &p)) {
+		return false;
+	}
+	*out = p;
+	return true;
+}
+
 /* ---- person.delete ---- */
 static const hc_prop_t hc_ev_person_delete_codec_props[] = {
 	{ .key = "id", .kind = HC_F_STRING,
@@ -3209,6 +3281,8 @@ const hc_codec_t *const hc_ev_codecs[] = {
 	&hc_ev_order_update_codec,
 	&hc_ev_order_line_delete_codec,
 	&hc_ev_order_line_upsert_codec,
+	&hc_ev_order_payment_delete_codec,
+	&hc_ev_order_payment_upsert_codec,
 	&hc_ev_person_delete_codec,
 	&hc_ev_person_upsert_codec,
 	&hc_ev_proposal_create_codec,

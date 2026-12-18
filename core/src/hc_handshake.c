@@ -107,6 +107,9 @@ bool hc_handshake_hello(hc_buf *out, const hc_identity *id,
 {
 	hc_hello h;
 
+	if(code != NULL && strlen(code) != HC_PAIR_CODE_DIGITS) {
+		return false;
+	}
 	memset(&h, 0, sizeof(h));
 	memcpy(h.dev, id->dev, HC_ID_TEXT);
 	memcpy(h.pk, id->pk, HC_IDENTITY_PK);
@@ -127,6 +130,18 @@ bool hc_handshake_read(const char *json, size_t len, hc_arena *a, hc_hello *h)
 
 	if(root == NULL || root->type != HC_J_OBJ) {
 		return false;
+	}
+	for(const hc_jnode *k = root->child; k != NULL; k = k->next) {
+		const bool known = (k->key_len == 1u && k->key[0] == 'v')
+			|| (k->key_len == 3u && memcmp(k->key, "dev", 3u) == 0)
+			|| (k->key_len == 2u && memcmp(k->key, "pk", 2u) == 0)
+			|| (k->key_len == 5u && memcmp(k->key, "nonce", 5u) == 0)
+			|| (k->key_len == 4u && memcmp(k->key, "cert", 4u) == 0)
+			|| (k->key_len == 4u && memcmp(k->key, "pair", 4u) == 0)
+			|| (k->key_len == 5u && memcmp(k->key, "proof", 5u) == 0);
+		if(!known) {
+			return false;
+		}
 	}
 	v = hc_jobj_get(root, "v");
 	dev = hc_jobj_get(root, "dev");

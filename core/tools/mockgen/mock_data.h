@@ -17,6 +17,7 @@
 #include "hc_buf.h"
 #include "hc_hlc.h"
 #include "hc_id.h"
+#include "hc_identity.h"
 
 #define MOCK_DEVS 3            /* two phones and the module, MOCK_MODULE */
 #define MOCK_MODULE 2
@@ -98,6 +99,7 @@ typedef struct {
 	char why[128]; /* what broke the run, when it is known */
 	/* the devices */
 	char dev[MOCK_DEVS][HC_ID_TEXT];
+	hc_identity id[MOCK_DEVS];
 	hc_hlc hlc[MOCK_DEVS];
 	uint64_t seq[MOCK_DEVS];
 	int clock;           /* the device whose clock stamps now */
@@ -149,10 +151,7 @@ void hc_mock_tick(hc_mock_t *m, unsigned minutes);
 void hc_mock_next_day(hc_mock_t *m, unsigned hour);
 /* The week's arena is dropped: what was made in it is gone. */
 void hc_mock_week_end(hc_mock_t *m);
-/* A fixture public key, 44 characters. */
-void hc_mock_key(hc_mock_t *m, char out[MOCK_KEY_CHARS + 1u]);
-
-/* An event goes out: the envelope around the payload, checked, written.
+/* An event goes out: the envelope around the payload, signed, checked, written.
  * While a set-up block is recorded, the event is taken down as part of the
  * item being written instead. */
 void hc_mock_emit(hc_mock_t *m, int dev, const char *grp, const char *type,
@@ -207,6 +206,8 @@ void ev_decide(hc_mock_t *m, int dev, const char *id, const char *decision);
 
 void ev_order(hc_mock_t *m, int dev, const char *grp, const char *id, const char *on,
 	const char *supplier, const char *status, const char *currency);
+void ev_order_payment(hc_mock_t *m, int dev, const char *grp, const char *order,
+	const char *txn);
 void ev_order_line(hc_mock_t *m, int dev, const char *grp, const char *id,
 	const char *order, const char *kind, long long qty, long long price,
 	const char *currency, const char *expense);

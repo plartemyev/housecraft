@@ -54,9 +54,9 @@ int main(int argc, char * argv[])
 	rc = sqlite3_exec(db,
 		"INSERT INTO device(id, kind, public_key)"
 		" VALUES ('d1', 'client', 'k');"
-		"INSERT INTO event(dev, seq, hlc, grp, type, version, payload)"
+		"INSERT INTO event(dev, seq, hlc, grp, type, version, payload, sig)"
 		" VALUES ('d1', 1, '0194d5a2e1b87d109f3c', NULL,"
-		" 'stock.in', 1, '{}');"
+		" 'stock.in', 1, '{}', 'sig');"
 		"SELECT count(*) FROM event;", NULL, NULL, &err);
 	if(rc != SQLITE_OK) {
 		(void)fprintf(stderr, "the event log does not take an event: %s\n",

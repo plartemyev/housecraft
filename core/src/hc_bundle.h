@@ -9,19 +9,19 @@
  * tampered byte or a truncated file refuses the bundle whole, and nothing
  * of it is applied. The file is ours and private:
  *
- *   0  9 bytes  "HCBUNDLE" and the version, 1
+ *   0  9 bytes  "HCBUNDLE" and the version, 2
  *   9  16       the salt of the key
  *   25 24       the stream's header
  *   49 …        the stream, in blocks of 64 KiB of clear text and 17 bytes
  *               of tag each; the last block ends with the final tag
  *
- * The clear text is lines: first the head, {"v":1,"events":N,"vc":{…}} —
+ * The clear text is lines: first the head, {"v":2,"events":N,"vc":{…}} —
  * the count, and the clock of what the writer held (06 §5.2) — then the
- * events, one envelope a line, the JSON of the wire unchanged, in
- * (hlc, dev, seq) order. Imported, they are applied like a message's: each
- * checked whole, kept when its dev:seq is new, folded. A bundle is read
- * twice, the first time only to the final tag: nothing is applied before
- * the whole of it has proved intact.
+ * signed envelopes of 02 §10.1, one a line, the JSON of the wire unchanged,
+ * in (hlc, dev, seq) order. Imported, they are applied like a message's:
+ * each checked whole and verified, kept when its dev:seq is new, folded.
+ * A bundle is read twice, the first time only to the final tag: nothing is
+ * applied before the whole of it has proved intact.
  */
 #ifndef HC_BUNDLE_H
 #define HC_BUNDLE_H

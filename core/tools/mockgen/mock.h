@@ -25,10 +25,10 @@
 #define HC_MOCK_RULES 1u
 
 typedef enum {
-	HC_MOCK_TINY = 0,  /* about 200 events: a household's set-up and a small run */
-	HC_MOCK_WEEK,      /* about 8,000: one run of 1,000 lines, end to end */
-	HC_MOCK_YEAR,      /* about 416,000: 52 runs (10 §3) */
-	HC_MOCK_TEN_YEAR,  /* about 4.2 million: 520 runs */
+	HC_MOCK_TINY = 0,  /* about 230 events: a household's set-up and a small run */
+	HC_MOCK_WEEK,      /* about 7,300: one run of 1,000 lines, end to end */
+	HC_MOCK_YEAR,      /* about 369,000: 52 runs (10 §3) */
+	HC_MOCK_TEN_YEAR,  /* about 3.6 million: 520 runs */
 	HC_MOCK_MERGE,     /* three devices over a month, with the overlaps of 14 §5 */
 	HC_MOCK_PROFILES   /* not a profile: the count */
 } hc_mock_profile;

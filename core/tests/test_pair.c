@@ -65,10 +65,13 @@ static void test_identity(const char *dir)
 	head.payload = pay;
 	head.payload_len = strlen(pay);
 	(void)hc_buf_init(&ev, 1024u);
+	expect(hc_event_sign(&head, &a), "hc_event_sign", "refused");
 	expect(hc_event_build(&ev, &head), "hc_event_build", "refused");
 	(void)hc_arena_init(&arena, 8192u, 1024u * 1024u);
 	expect(hc_event_check(ev.data, ev.len, &arena, &back), "device.upsert",
 		"the device's own record does not pass the check");
+	expect(hc_event_verify(&back, a.pk), "hc_event_verify",
+		"the device's own record does not verify under its key");
 	hc_arena_free(&arena);
 	hc_buf_free(&ev);
 

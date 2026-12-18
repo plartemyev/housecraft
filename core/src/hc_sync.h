@@ -7,9 +7,9 @@
  * optional member "x", absent from the messages of a replica without
  * holes — they read as they did before. Events travel as
  * their envelopes, verbatim, so what two devices hold is byte-identical
- * and the store needs no re-encoding. Groups are never split: a page stops
- * at a group boundary (the caller chooses the events), and a group larger
- * than a page travels as several messages with the same grp.
+ * and the store needs no re-encoding. A page keeps groups together where
+ * they fit and stops at the hard bounds otherwise; a group larger than a
+ * message travels as several messages with the same grp (02 §10.2, D61).
  *
  * On arrival an event is checked whole before it is stored: the envelope's
  * keys, their formats, and the payload against the codec its type and
@@ -26,11 +26,14 @@
 #include "hc_arena.h"
 #include "hc_buf.h"
 #include "hc_hlc.h"
+#include "hc_identity.h"
 #include "hc_vc.h"
 
 #define HC_SYNC_MAX_EVENTS 2048u
 #define HC_SYNC_MAX_BYTES (256u * 1024u) /* one message, pages included */
 #define HC_SYNC_TYPE_MAX 63u
+#define HC_SYNC_SIG_BYTES 64u
+#define HC_SYNC_SIG_TEXT 89u /* 64 bytes base64 and the terminator */
 
 typedef struct {
 	const char *json;
@@ -47,12 +50,21 @@ typedef struct {
 	uint64_t seq;
 	const char *payload; /* the "p" object, as text */
 	size_t payload_len;
+	char sig[HC_SYNC_SIG_TEXT]; /* base64 Ed25519 signature by head->dev */
 	char approved_by[HC_ID_TEXT]; /* empty when the envelope does not carry it */
 	bool known; /* a codec exists for this type and version */
 } hc_event_head;
 
+/* Sign the event with its authoring device's key; fills head->sig. */
+bool hc_event_sign(hc_event_head * head, const hc_identity * id);
+
+/* Verify head->sig over the event's semantic fields and payload under pk. */
+bool hc_event_verify(const hc_event_head * head,
+	const unsigned char pk[HC_IDENTITY_PK]);
+
 /* Write one envelope around a payload, keys in the wire order of 02 §10.1
- * (grp null when head->grp is empty; approved_by only when it is not). */
+ * (grp null when head->grp is empty; sig always; approved_by only when it
+ * is not). */
 bool hc_event_build(hc_buf * out, const hc_event_head * head);
 
 /* Check one envelope; its strings and payload point into the arena. The

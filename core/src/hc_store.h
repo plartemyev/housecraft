@@ -14,9 +14,9 @@
  * projection refuses it is kept in the log and counted, never half-folded.
  *
  * The log is paged in (hlc, dev, seq) order, oldest first, cut where no
- * group is open: a group never spans two messages (06 §5.1) — unless it is
- * larger than a message, which the fold tolerates: nothing in it waits for
- * a group to be complete.
+ * group is open where groups fit: a group larger than the hard bounds is
+ * split across messages, and the fold tolerates it — nothing in it waits
+ * for a group to be complete (02 §10.2, D61).
  */
 #ifndef HC_STORE_H
 #define HC_STORE_H
@@ -49,6 +49,16 @@ bool hc_store_open(hc_store ** out, const char *path, const char *own_dev,
 	char *err, size_t errsz);
 void hc_store_close(hc_store * s);
 
+/* The device's own key pair: every event it emits is signed with it, and
+ * every incoming event must verify under its author's key. Set it once
+ * after open, before any event is emitted. */
+bool hc_store_set_identity(hc_store * s, const hc_identity * id);
+
+/* Cache a device public key (base64, 32 bytes) for signature verification
+ * before its device.upsert record arrives; a device's own self-signed
+ * device.upsert record enrolls it without this. */
+bool hc_store_trust_device(hc_store * s, const char *dev, const char *public_key);
+
 /* Append an event of this device: seq is the next, hlc the clock's next
  * stamp over the wall clock now_ms (the core has no clock), and the event
  * is stored and folded like any other. */
@@ -59,6 +69,13 @@ bool hc_store_emit(hc_store * s, uint64_t now_ms, const char *grp,
  * folded. How many were new; SIZE_MAX when the transaction failed and
  * nothing was applied (hc_store_error says why). */
 size_t hc_store_apply(hc_store *s, const hc_sync_event * ev, size_t n);
+
+/* An outer transaction around several hc_store_apply calls (the bundle's
+ * all-or-nothing import). Inside one, hc_store_apply joins it instead of
+ * opening its own; rollback restores the store to before the begin. */
+bool hc_store_tx_begin(hc_store *s);
+bool hc_store_tx_commit(hc_store *s);
+void hc_store_tx_rollback(hc_store *s);
 
 /* The vector clock of the log (06 §5.2): per device, the contiguous
  * prefix. */
@@ -71,10 +88,11 @@ void hc_store_vc(hc_store *s, hc_vc * vc);
 void hc_store_clock(hc_store *s, hc_vc * vc, hc_hold * hold);
 
 /* The events the holder of peer (its clock) and held (its ranges above
- * holes; NULL for none) lacks, oldest first and in whole groups: at most
- * max_events, about max_bytes (no group starts past it), never more than a
- * message holds (a group larger than that is cut). The envelopes live
- * until the next page. */
+ * holes; NULL for none) lacks, oldest first and in whole groups where they
+ * fit: at most max_events (a group is cut when it reaches that capacity),
+ * about max_bytes for starting another group, never more than a message
+ * holds (a group larger than the bounds is cut). The envelopes live until
+ * the next page. */
 size_t hc_store_page(hc_store *s, const hc_vc * peer, const hc_hold * held,
 	size_t max_events, size_t max_bytes, hc_sync_event * out, bool *more);
 

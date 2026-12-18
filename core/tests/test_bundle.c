@@ -19,9 +19,12 @@
 #include <string.h>
 #include <time.h>
 
+#include <sodium.h>
+
 #include "hc_buf.h"
 #include "hc_bundle.h"
 #include "hc_id.h"
+#include "hc_identity.h"
 #include "hc_seal.h"
 #include "hc_store.h"
 #include "hc_sync.h"
@@ -36,6 +39,26 @@
 static const char LOG[] = "SELECT dev, seq, hlc, type, payload FROM event ORDER BY hlc, dev, seq";
 static unsigned char file[4u * 1024u * 1024u]; /* a bundle, read back */
 static int failures;
+static hc_identity ID_A, ID_B, ID_C;
+
+static void init_ids(void)
+{
+	static const char *const devs[3] = { DEV_A, DEV_B, DEV_C };
+	hc_identity *ids[3] = { &ID_A, &ID_B, &ID_C };
+	for(size_t i = 0; i < 3u; i++) {
+		unsigned char seed[HC_IDENTITY_SEED];
+		memset(seed, (int)(31u + i), sizeof(seed));
+		(void)hc_identity_from_seed(ids[i], devs[i], seed);
+	}
+}
+
+static const hc_identity *id_for(const char *dev)
+{
+	if(strcmp(dev, DEV_A) == 0) return &ID_A;
+	if(strcmp(dev, DEV_B) == 0) return &ID_B;
+	if(strcmp(dev, DEV_C) == 0) return &ID_C;
+	return NULL;
+}
 
 static void fail(const char *what, const char *why)
 {
@@ -60,6 +83,16 @@ static hc_store *open_mem(const char *dev)
 		(void)snprintf(why, sizeof(why), "refused: %s", err);
 		fail("hc_store_open", why);
 		return NULL;
+	}
+	const hc_identity *own = id_for(dev);
+	if(own != NULL) {
+		(void)hc_store_set_identity(s, own);
+	}
+	hc_identity *all[3] = { &ID_A, &ID_B, &ID_C };
+	for(size_t i = 0; i < 3u; i++) {
+		char text[HC_IDENTITY_PK_TEXT];
+		hc_identity_public_text(all[i], text);
+		(void)hc_store_trust_device(s, all[i]->dev, text);
 	}
 	return s;
 }
@@ -324,6 +357,85 @@ static void test_sizes(const char *dir)
 	}
 }
 
+/* A validly encrypted bundle with one good and one malformed event: the
+ * import must refuse the whole thing and leave nothing applied. */
+static void test_malformed_event(const char *dir)
+{
+	char path[600], clear[2048];
+	unsigned char magic[8] = { 'H', 'C', 'B', 'U', 'N', 'D', 'L', 'E' };
+	unsigned char salt[crypto_pwhash_SALTBYTES];
+	unsigned char key[crypto_secretstream_xchacha20poly1305_KEYBYTES];
+	unsigned char header[crypto_secretstream_xchacha20poly1305_HEADERBYTES];
+	unsigned char cipher[sizeof(clear) + crypto_secretstream_xchacha20poly1305_ABYTES];
+	crypto_secretstream_xchacha20poly1305_state st;
+	unsigned long long cipher_len = 0;
+	hc_event_head head;
+	hc_buf env;
+	memset(&head, 0, sizeof(head));
+	(void)snprintf(head.dev, sizeof(head.dev), "%s", DEV_A);
+	head.seq = 1;
+	(void)snprintf(head.hlc, sizeof(head.hlc), "%s", "0194d5a2e1b87d10");
+	(void)snprintf(head.type, sizeof(head.type), "%s", "note.upsert");
+	head.version = 1;
+	head.payload = "{\"id\":\"0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1e01\","
+		"\"text\":\"kept?\",\"entity\":null,\"entity_id\":null}";
+	head.payload_len = strlen(head.payload);
+	(void)hc_buf_init(&env, 1024u);
+	if(!hc_event_sign(&head, &ID_A) || !hc_event_build(&env, &head)
+		|| env.len + 1u > sizeof(clear)) {
+		fail("test_malformed_event", "could not build the signed event");
+		return;
+	}
+	char good[1024];
+	memcpy(good, env.data, env.len);
+	good[env.len] = '\0';
+	hc_buf_free(&env);
+	const char *bad = "{\"dev\":\"not-a-uuid\",\"seq\":2,\"hlc\":\"0194d5a2e1b87d11\","
+		"\"grp\":null,\"t\":\"note.upsert\",\"v\":1,\"p\":{}}";
+	const int n = (int)snprintf(clear, sizeof(clear),
+		"{\"v\":2,\"events\":2,\"vc\":{}}\n%s\n%s\n", good, bad);
+	hc_bundle_info info;
+	char err[256];
+
+	if(n <= 0 || (size_t)n >= sizeof(clear)) {
+		fail("test_malformed_event", "clear text too large");
+		return;
+	}
+	randombytes_buf(salt, sizeof(salt));
+	if(crypto_pwhash(key, sizeof(key), PASS, strlen(PASS), salt,
+			crypto_pwhash_OPSLIMIT_INTERACTIVE, crypto_pwhash_MEMLIMIT_INTERACTIVE,
+			crypto_pwhash_ALG_ARGON2ID13) != 0
+		|| crypto_secretstream_xchacha20poly1305_init_push(&st, header, key) != 0
+		|| crypto_secretstream_xchacha20poly1305_push(&st, cipher, &cipher_len,
+			(const unsigned char *)clear, (unsigned long long)n, NULL, 0,
+			crypto_secretstream_xchacha20poly1305_tag_final()) != 0) {
+		fail("test_malformed_event", "could not build the bundle");
+		return;
+	}
+	(void)snprintf(path, sizeof(path), "%s/malformed.bundle", dir);
+	FILE *f = fopen(path, "wb");
+	bool written = f != NULL
+		&& fwrite(magic, 1, sizeof(magic), f) == sizeof(magic)
+		&& fputc(2, f) != EOF
+		&& fwrite(salt, 1, sizeof(salt), f) == sizeof(salt)
+		&& fwrite(header, 1, sizeof(header), f) == sizeof(header)
+		&& fwrite(cipher, 1, (size_t)cipher_len, f) == (size_t)cipher_len;
+	if(f != NULL && fclose(f) != 0) {
+		written = false;
+	}
+	expect(written, "test_malformed_event", "the bundle was not written");
+	hc_store *t = open_mem(DEV_C);
+	if(t != NULL) {
+		const bool ok = hc_bundle_import(t, path, PASS, strlen(PASS), &info, err, sizeof(err));
+		expect(!ok && events_of(t) == 0 && count(t, "SELECT count(*) FROM note") == 0,
+			"hc_bundle_import", ok ? "accepted a bundle with a bad event"
+				: "the good event remained after the refusal");
+		(void)printf("bundle: malformed event refused whole — %s\n", err);
+		hc_store_close(t);
+	}
+	(void)remove(path);
+}
+
 /* A phone that lost its log must not write under a sequence its peers hold. */
 static void test_floor(void)
 {
@@ -360,6 +472,7 @@ int main(int argc, char *argv[])
 		(void)printf("FAIL hc_seal_init: libsodium did not initialise\n");
 		return 1;
 	}
+	init_ids();
 	(void)snprintf(path, sizeof(path), "%s/b.bundle", argv[1]);
 	(void)snprintf(other, sizeof(other), "%s/other.bundle", argv[1]);
 	(void)remove(path);
@@ -367,6 +480,7 @@ int main(int argc, char *argv[])
 	test_round_trip(path);
 	test_refusals(path, other, argv[1]);
 	test_sizes(argv[1]);
+	test_malformed_event(argv[1]);
 	test_floor();
 	if(failures == 0) {
 		(void)printf("bundle: out, back, opaque, refused — all pass\n");

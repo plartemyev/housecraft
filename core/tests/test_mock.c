@@ -20,6 +20,7 @@
 #include <time.h>
 
 #include "hc_buf.h"
+#include "hc_json.h"
 #include "hc_seal.h"
 #include "hc_store.h"
 #include "hc_sync.h"
@@ -61,6 +62,38 @@ static hc_store *open_mem(void)
 		return NULL;
 	}
 	return s;
+}
+
+/* Teach a replica the device keys the generated stream's own device.upsert
+ * records carry, so shuffled delivery verifies every event. */
+static void trust_stream_keys(hc_store *s, const char *buf, size_t len)
+{
+	size_t at = 0;
+	while(at < len) {
+		size_t end = at;
+		while(end < len && buf[end] != '\n') end++;
+		hc_arena a, pa;
+		hc_event_head head;
+		char err[64];
+		hc_arena_init(&a, 8u * 1024u, 1024u * 1024u);
+		if(hc_event_check(buf + at, end - at, &a, &head)
+			&& strcmp(head.type, "device.upsert") == 0
+			&& hc_arena_init(&pa, 8u * 1024u, 1024u * 1024u)) {
+			const hc_jnode *root = hc_json_parse(&pa, head.payload, head.payload_len,
+				err, sizeof(err));
+			if(root != NULL && root->type == HC_J_OBJ) {
+				const hc_jnode *id = hc_jobj_get(root, "id");
+				const hc_jnode *pk = hc_jobj_get(root, "public_key");
+				if(id != NULL && id->type == HC_J_STR && pk != NULL
+					&& pk->type == HC_J_STR) {
+					(void)hc_store_trust_device(s, id->str, pk->str);
+				}
+			}
+			hc_arena_free(&pa);
+		}
+		hc_arena_free(&a);
+		at = end + 1u;
+	}
 }
 
 /* One query's result as text. */
@@ -260,6 +293,8 @@ static void test_week(void)
 	a = open_mem();
 	b = open_mem();
 	if(a != NULL && b != NULL) {
+		trust_stream_keys(a, buf, len);
+		trust_stream_keys(b, buf, len);
 		t0 = clock();
 		expect(deliver(a, idx, n), "the week profile", "a message was refused");
 		(void)printf("week: %zu events folded in %.0f ms of processor time,"
@@ -363,6 +398,9 @@ static void test_merge(void)
 	b = open_mem();
 	c = open_mem();
 	if(a != NULL && b != NULL && c != NULL) {
+		trust_stream_keys(a, one, len);
+		trust_stream_keys(b, one, len);
+		trust_stream_keys(c, one, len);
 		for(size_t i = 0; i < n; i++) {
 			idx[i] = i;
 		}

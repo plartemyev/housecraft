@@ -4,8 +4,9 @@
  * generated projections make them (last writer wins per field, explicit
  * unsets, tombstones and revivals); stock as 02 §6.2 says, with the worked
  * merge case of 06 §5.4 and the late arrivals of 02 §11; the vector clock
- * with gaps; pages that never cut a group; a message applied twice; a
- * rebuild that equals the incremental fold. And the property 06 §5.1
+ * with gaps; pages that keep groups whole within the byte budget and cut
+ * them at the hard event capacity; a message applied twice; a rebuild that
+ * equals the incremental fold. And the property 06 §5.1
  * asks for: one scenario held by three stores, delivered in order, one by
  * one backwards, and shuffled, partitioned and duplicated — every state
  * table must read the same on all three.
@@ -22,6 +23,7 @@
 #include "hc_fold.h"
 #include "hc_hlc.h"
 #include "hc_id.h"
+#include "hc_identity.h"
 #include "hc_sql.h"
 #include "hc_store.h"
 #include "hc_sync.h"
@@ -89,6 +91,30 @@
 #define MS 1797500000000ull /* a wall clock, in milliseconds */
 
 static int failures;
+static hc_identity ID_A, ID_B, ID_C;
+
+static void fail(const char *what, const char *why);
+static void expect(bool ok, const char *what, const char *why);
+
+static hc_identity *identity_for(const char *dev)
+{
+	if(strcmp(dev, DEV_A) == 0) return &ID_A;
+	if(strcmp(dev, DEV_B) == 0) return &ID_B;
+	if(strcmp(dev, DEV_C) == 0) return &ID_C;
+	return NULL;
+}
+
+static void init_identities(void)
+{
+	static const char *const devs[3] = { DEV_A, DEV_B, DEV_C };
+	hc_identity *ids[3] = { &ID_A, &ID_B, &ID_C };
+	for(size_t i = 0; i < 3u; i++) {
+		unsigned char seed[HC_IDENTITY_SEED];
+		memset(seed, (int)(11u + i), sizeof(seed));
+		expect(hc_identity_from_seed(ids[i], devs[i], seed), "hc_identity_from_seed",
+			"failed");
+	}
+}
 
 static void fail(const char *what, const char *why)
 {
@@ -162,7 +188,8 @@ static bool expect_why(hc_store *s, const char *sql, const char *want, const cha
 	return expect_row(s, sql, want, both);
 }
 
-/* Open, and say why not. */
+/* Open, and say why not. The test stores know all three device keys, as a
+ * paired phone knows the household's directory. */
 static bool open_store(hc_store **s, const char *path, const char *dev)
 {
 	char err[256];
@@ -177,7 +204,48 @@ static bool open_store(hc_store **s, const char *path, const char *dev)
 		}
 		return false;
 	}
+	const hc_identity *own = identity_for(dev);
+	if(own != NULL && !hc_store_set_identity(*s, own)) {
+		fail("hc_store_set_identity", hc_store_error(*s));
+	}
+	hc_identity *all[3] = { &ID_A, &ID_B, &ID_C };
+	for(size_t i = 0; i < 3u; i++) {
+		char text[HC_IDENTITY_PK_TEXT];
+		hc_identity_public_text(all[i], text);
+		if(!hc_store_trust_device(*s, all[i]->dev, text)) {
+			fail("hc_store_trust_device", hc_store_error(*s));
+		}
+	}
 	return true;
+}
+
+/* One signed envelope, in out; false when it does not fit. */
+static bool signed_event(char *out, size_t cap, const hc_identity *id,
+	uint64_t seq, const char *hlc, const char *grp, const char *type, int version,
+	const char *payload)
+{
+	hc_event_head head;
+	hc_buf env;
+	bool ok;
+
+	memset(&head, 0, sizeof(head));
+	(void)snprintf(head.dev, sizeof(head.dev), "%s", id->dev);
+	head.seq = seq;
+	(void)snprintf(head.hlc, sizeof(head.hlc), "%s", hlc);
+	if(grp != NULL) (void)snprintf(head.grp, sizeof(head.grp), "%s", grp);
+	(void)snprintf(head.type, sizeof(head.type), "%s", type);
+	head.version = version;
+	head.payload = payload;
+	head.payload_len = strlen(payload);
+	(void)hc_buf_init(&env, 512u);
+	ok = hc_event_sign(&head, id) && hc_event_build(&env, &head)
+		&& env.len + 1u <= cap;
+	if(ok) {
+		memcpy(out, env.data, env.len);
+		out[env.len] = '\0';
+	}
+	hc_buf_free(&env);
+	return ok;
 }
 
 /* An event of this device, version 1: the payload measured, not counted. */
@@ -237,7 +305,9 @@ static bool scn_put(scn_t *sc, int dev, const char *grp, const char *type,
 	head.version = 1;
 	head.payload = payload;
 	head.payload_len = strlen(payload);
-	ok = hc_buf_init(&env, 1024u) && hc_event_build(&env, &head);
+	const hc_identity *id = identity_for(DEVS[dev]);
+	ok = id != NULL && hc_event_sign(&head, id)
+		&& hc_buf_init(&env, 1024u) && hc_event_build(&env, &head);
 	if(ok) {
 		char *copy = malloc(env.len + 1u); /* a byte buffer, not a string */
 		ok = (copy != NULL);
@@ -267,9 +337,13 @@ static bool scn_put(scn_t *sc, int dev, const char *grp, const char *type,
 static bool scenario(scn_t *sc)
 {
 	bool ok = true;
+	char key_a[HC_IDENTITY_PK_TEXT], key_b[HC_IDENTITY_PK_TEXT], key_c[HC_IDENTITY_PK_TEXT];
 
 	memset(sc, 0, sizeof(*sc));
 	sc->clock = 0x0194d5a2e1b80000ull;
+	hc_identity_public_text(&ID_A, key_a);
+	hc_identity_public_text(&ID_B, key_b);
+	hc_identity_public_text(&ID_C, key_c);
 	EV(sc, 0, NULL, "measure_unit.upsert", "{\"code\":\"g\",\"dimension\":\"mass\",\"factor\":1}");
 	EV(sc, 0, NULL, "measure_unit.upsert", "{\"code\":\"pc\",\"dimension\":\"piece\",\"factor\":1}");
 	EV(sc, 0, NULL, "currency.upsert", "{\"code\":\"RUB\",\"exponent\":2}");
@@ -321,14 +395,14 @@ static bool scenario(scn_t *sc)
 	EV(sc, 0, NULL, "app_user.upsert",
 		"{\"id\":\"" W0 "\",\"role\":\"admin\",\"person_id\":\"" P0 "\",\"locales\":[\"ru\",\"en\"]}");
 	EV(sc, 0, NULL, "device.upsert",
-		"{\"id\":\"" DEV_A "\",\"kind\":\"client\",\"public_key\":\"ed25519:01\",\"user_id\":\"" W0 "\"}");
+		"{\"id\":\"" DEV_A "\",\"kind\":\"client\",\"public_key\":\"%s\",\"user_id\":\"" W0 "\"}", key_a);
 	EV(sc, 1, NULL, "device.upsert",
-		"{\"id\":\"" DEV_B "\",\"kind\":\"client\",\"public_key\":\"ed25519:02\"}");
+		"{\"id\":\"" DEV_B "\",\"kind\":\"client\",\"public_key\":\"%s\"}", key_b);
 	EV(sc, 2, NULL, "device.upsert",
-		"{\"id\":\"" DEV_C "\",\"kind\":\"client\",\"public_key\":\"ed25519:03\"}");
+		"{\"id\":\"" DEV_C "\",\"kind\":\"client\",\"public_key\":\"%s\"}", key_c);
 	EV(sc, 1, NULL, "device.upsert",
-		"{\"id\":\"" DEV_A "\",\"kind\":\"client\",\"public_key\":\"ed25519:01\","
-		"\"user_id\":\"" W0 "\",\"name\":\"Kitchen phone\"}");
+		"{\"id\":\"" DEV_A "\",\"kind\":\"client\",\"public_key\":\"%s\","
+		"\"user_id\":\"" W0 "\",\"name\":\"Kitchen phone\"}", key_a);
 	EV(sc, 0, NULL, "device.delete", "{\"id\":\"" DEV_C "\"}");
 	EV(sc, 0, NULL, "account.upsert",
 		"{\"id\":\"" AC0 "\",\"type\":\"asset\",\"currency\":\"RUB\",\"parent_id\":null,\"closed_on\":null}");
@@ -372,6 +446,8 @@ static bool scenario(scn_t *sc)
 	EV(sc, 0, O0, "txn.post",
 		"{\"id\":\"" X0 "\",\"on\":\"2026-12-01\",\"currency\":\"RUB\",\"payee\":\"" SUP "\","
 		"\"origin\":null}");
+	EV(sc, 0, O0, "order_payment.upsert",
+		"{\"order_id\":\"" O0 "\",\"transaction_id\":\"" X0 "\"}");
 	EV(sc, 0, O0, "split.upsert",
 		"{\"id\":\"" SP0 "\",\"transaction_id\":\"" X0 "\",\"account_id\":\"" AC0 "\","
 		"\"amount_minor\":-485000,\"person_id\":null,\"kind_id\":null,\"location_id\":null}");
@@ -449,6 +525,12 @@ static bool scenario(scn_t *sc)
 		"\"unit_price_minor\":1500,\"currency\":\"USD\",\"expense_account_id\":null,"
 		"\"received_qty\":null}");
 	EV(sc, 0, NULL, "order.cancel", "{\"id\":\"" O1 "\"}");
+	EV(sc, 1, O1, "order_payment.upsert",
+		"{\"order_id\":\"" O1 "\",\"transaction_id\":\"" X1 "\"}");
+	EV(sc, 1, O1, "order_payment.delete",
+		"{\"order_id\":\"" O1 "\",\"transaction_id\":\"" X1 "\"}");
+	EV(sc, 1, O1, "order_payment.upsert",
+		"{\"order_id\":\"" O1 "\",\"transaction_id\":\"" X1 "\"}");
 	EV(sc, 2, NULL, "order.update",
 		"{\"id\":\"" O1 "\",\"on\":\"2026-12-05\",\"status\":\"refunded\",\"currency\":\"USD\","
 		"\"origin\":\"online\"}");
@@ -580,17 +662,37 @@ static void test_own_events(void)
 	n = hc_store_page(s, &none, NULL, 8, 100000u, page, &more);
 	expect(n == 2 && !more, "hc_store_page", "not the whole log in one page");
 	if(n == 2) {
-		(void)snprintf(want, sizeof(want),
-			"{\"dev\":\"" DEV_B "\",\"seq\":1,\"hlc\":\"%s\",\"grp\":null,\"t\":\"note.upsert\","
-			"\"v\":1,\"p\":{\"id\":\"" U(0, 5) "\",\"text\":\"first\",\"entity\":null,\"entity_id\":null}}",
-			h0);
-		expect(page[0].len == strlen(want) && memcmp(page[0].json, want, page[0].len) == 0,
-			"hc_store_page", "the envelope came back changed");
+		hc_arena ea;
+		hc_event_head head;
+		const char *body = "{\"id\":\"" U(0, 5) "\",\"text\":\"first\","
+			"\"entity\":null,\"entity_id\":null}";
+		(void)hc_arena_init(&ea, 8u * 1024u, 1024u * 1024u);
+		expect(hc_event_check(page[0].json, page[0].len, &ea, &head)
+			&& strcmp(head.dev, DEV_B) == 0 && head.seq == 1
+			&& strcmp(head.hlc, h0) == 0 && head.payload_len == strlen(body)
+			&& memcmp(head.payload, body, head.payload_len) == 0
+			&& hc_event_verify(&head, ID_B.pk), "hc_store_page",
+			"the envelope came back changed or its signature did not hold");
+		hc_arena_free(&ea);
 		(void)snprintf(want, sizeof(want), "\"seq\":2,\"hlc\":\"%s\"", h1);
 		expect(strstr(page[1].json, want) != NULL, "hc_store_emit", "the second stamp");
 	}
 
-	(void)third;
+	/* an overlong type is refused without touching uninitialised memory */
+	char long_type[80];
+	memset(long_type, 'a', sizeof(long_type) - 1u);
+	long_type[sizeof(long_type) - 1u] = '\0';
+	expect(!hc_store_emit(s, MS + 10ull, "", long_type, 1, first, strlen(first)),
+		"hc_store_emit", "accepted an overlong event type");
+	/* an outer transaction rolls the log and the clocks back together */
+	expect(hc_store_tx_begin(s), "hc_store_tx_begin", "refused");
+	expect(hc_store_emit(s, MS + 10ull, "", "note.upsert", 1, third, strlen(third)),
+		"hc_store_emit", "the event in the outer transaction was not written");
+	hc_store_tx_rollback(s);
+	hc_store_info(s, &st);
+	expect(st.events == 2 && st.own == 2 && hc_store_own_seq(s) == 2,
+		"hc_store_tx_rollback", "the rolled-back event left state behind");
+	expect_row(s, "SELECT count(*) FROM event", "2\n", "hc_store_tx_rollback");
 	(void)h2;
 	hc_store_close(s);
 }
@@ -678,7 +780,7 @@ static void test_stock(void)
 	hc_store *a = NULL;
 	hc_arena ar;
 	hc_sync_msg msg;
-	char text[1024];
+	char text[4096];
 	char h[HC_HLC_TEXT];
 
 	if(!open_store(&a, NULL, DEV_A)) {
@@ -694,10 +796,16 @@ static void test_stock(void)
 		"the phone's own view before the merge: 1000 - 720 + 2000");
 
 	/* the other phone's count, typed between the two deltas */
-	(void)snprintf(text, sizeof(text),
-		"{\"vc\":{},\"events\":[{\"dev\":\"" DEV_B "\",\"seq\":1,\"hlc\":\"%s\","
-		"\"grp\":null,\"t\":\"stock.count\",\"v\":1,\"p\":{\"kind\":\"" K0 "\",\"loc\":\"" L1 "\","
-		"\"qty\":300,\"counted_on\":\"2026-12-17\"}}],\"more\":false}", stamp(h, MS + 2ull, 0));
+	char envbuf[2048];
+	char payload[512];
+	(void)snprintf(payload, sizeof(payload),
+		"{\"kind\":\"" K0 "\",\"loc\":\"" L1 "\",\"qty\":300,\"counted_on\":\"2026-12-17\"}");
+	if(!signed_event(envbuf, sizeof(envbuf), identity_for(DEV_B), 1, stamp(h, MS + 2ull, 0),
+		NULL, "stock.count", 1, payload)) {
+		fail("signed_event", "count did not fit");
+	}
+	text[0] = '\0';
+	(void)snprintf(text, sizeof(text), "{\"vc\":{},\"events\":[%s],\"more\":false}", envbuf);
 	(void)hc_arena_init(&ar, 64u * 1024u, 1024u * 1024u);
 	expect(hc_sync_decode(text, strlen(text), &ar, &msg), "hc_sync_decode", "refused the count");
 	expect(hc_store_apply(a, msg.events, msg.n) == 1, "hc_store_apply", "the count was not kept");
@@ -712,12 +820,14 @@ static void test_stock(void)
 
 	/* a delta typed before the count, delivered after it: stored, changing nothing */
 	hc_sync_event late[1];
-	(void)snprintf(text, sizeof(text),
-		"{\"dev\":\"" DEV_C "\",\"seq\":1,\"hlc\":\"%s\",\"grp\":null,\"t\":\"stock.out\",\"v\":1,"
-		"\"p\":{\"kind\":\"" K0 "\",\"loc\":\"" L1 "\",\"qty\":999,\"reason\":\"consumed\"}}",
-		stamp(h, MS + 1ull, 1));
-	late[0].json = text;
-	late[0].len = strlen(text);
+	(void)snprintf(payload, sizeof(payload),
+		"{\"kind\":\"" K0 "\",\"loc\":\"" L1 "\",\"qty\":999,\"reason\":\"consumed\"}");
+	if(!signed_event(envbuf, sizeof(envbuf), identity_for(DEV_C), 1, stamp(h, MS + 1ull, 1),
+		NULL, "stock.out", 1, payload)) {
+		fail("signed_event", "late delta did not fit");
+	}
+	late[0].json = envbuf;
+	late[0].len = strlen(envbuf);
 	expect(hc_store_apply(a, late, 1) == 1, "hc_store_apply", "a late delta was not kept");
 	expect_why(a, "SELECT qty FROM stock_level", "2250\n", "02 §11",
 		"a late delta behind the newest count changed the level");
@@ -743,12 +853,15 @@ static void test_clock_and_pages(void)
 	/* device A holds 1, 2, 4, 5 — a hole at 3; device B holds 2, 3 — nothing of 1 */
 	static const char *const devs[] = { DEV_A, DEV_A, DEV_A, DEV_A, DEV_B, DEV_B };
 	static const unsigned long long seqs[] = { 1, 2, 4, 5, 2, 3 };
-	static char json[6][512];
+	static char json[6][1024];
 	for(size_t i = 0; i < 6u; i++) {
-		(void)snprintf(json[i], sizeof(json[i]),
-			"{\"dev\":\"%s\",\"seq\":%llu,\"hlc\":\"000000000000000%llx\","
-			"\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 0) "\",\"text\":\"x\"}}",
-			devs[i], seqs[i], (unsigned long long)(i + 1u));
+		char hlc[HC_HLC_TEXT];
+		(void)snprintf(hlc, sizeof(hlc), "%016llx", (unsigned long long)(i + 1u));
+		if(!signed_event(json[i], sizeof(json[i]), identity_for(devs[i]), seqs[i], hlc,
+			NULL, "note.upsert", 1,
+			"{\"id\":\"" U(0, 0) "\",\"text\":\"x\"}")) {
+			fail("signed_event", "count/pages event did not fit");
+		}
 		ev[i].json = json[i];
 		ev[i].len = strlen(json[i]);
 	}
@@ -817,17 +930,12 @@ static void test_clock_and_pages(void)
  * device's events above a hole, and another's from where it met them. */
 static void test_clock_ranges(void)
 {
-	static const char *const json[] = {
-		"{\"dev\":\"" DEV_A "\",\"seq\":1,\"hlc\":\"0000000000000001\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 1) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":2,\"hlc\":\"0000000000000002\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 2) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":3,\"hlc\":\"0000000000000003\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 3) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":10,\"hlc\":\"0000000000000004\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 4) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":11,\"hlc\":\"0000000000000005\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 5) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":12,\"hlc\":\"0000000000000006\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 6) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_A "\",\"seq\":20,\"hlc\":\"0000000000000007\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 7) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_B "\",\"seq\":5,\"hlc\":\"0000000000000008\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 8) "\",\"text\":\"x\"}}",
-		"{\"dev\":\"" DEV_B "\",\"seq\":6,\"hlc\":\"0000000000000009\",\"t\":\"note.upsert\",\"v\":1,\"p\":{\"id\":\"" U(0, 9) "\",\"text\":\"x\"}}",
-	};
+	static const char *const devs[] = { DEV_A, DEV_A, DEV_A, DEV_A, DEV_A, DEV_A, DEV_A,
+		DEV_B, DEV_B };
+	static const unsigned long long seqs[] = { 1, 2, 3, 10, 11, 12, 20, 5, 6 };
+	static const char *const ids[] = { U(0, 1), U(0, 2), U(0, 3), U(0, 4), U(0, 5), U(0, 6),
+		U(0, 7), U(0, 8), U(0, 9) };
+	static char json[9][1024];
 	hc_store *s = NULL;
 	hc_sync_event ev[9], page[16];
 	hc_vc vc, peer;
@@ -838,6 +946,14 @@ static void test_clock_ranges(void)
 		return;
 	}
 	for(size_t i = 0; i < 9u; i++) {
+		char hlc[HC_HLC_TEXT], payload[256];
+		(void)snprintf(hlc, sizeof(hlc), "%016llx", (unsigned long long)(i + 1u));
+		(void)snprintf(payload, sizeof(payload),
+			"{\"id\":\"%s\",\"text\":\"x\"}", ids[i]);
+		if(!signed_event(json[i], sizeof(json[i]), identity_for(devs[i]), seqs[i], hlc,
+			NULL, "note.upsert", 1, payload)) {
+			fail("signed_event", "clock ranges event did not fit");
+		}
 		ev[i].json = json[i];
 		ev[i].len = strlen(json[i]);
 	}
@@ -876,8 +992,8 @@ static void test_clock_ranges(void)
 	hc_store_close(s);
 }
 
-/* Groups: a page never cuts one, even when another phone's event falls
- * between two of its events. */
+/* Groups: a page keeps one whole when it fits, even when another phone's
+ * event falls between two of its events; the event capacity is a hard cap. */
 static void test_groups(void)
 {
 	hc_store *s = NULL;
@@ -899,32 +1015,34 @@ static void test_groups(void)
 	(void)hc_store_emit(s, 1001ull, grp, "note.upsert", 1, two, strlen(two));
 	(void)hc_store_emit(s, 1002ull, "", "note.upsert", 1, three, strlen(three));
 	/* another phone's event, stamped between the two of the group */
-	(void)snprintf(json, sizeof(json),
-		"{\"dev\":\"" DEV_B "\",\"seq\":1,\"hlc\":\"%s\",\"grp\":null,\"t\":\"note.upsert\","
-		"\"v\":1,\"p\":{\"id\":\"" U(1, 4) "\",\"text\":\"other\"}}", stamp(h, 1000ull, 1));
+	if(!signed_event(json, sizeof(json), identity_for(DEV_B), 1, stamp(h, 1000ull, 1),
+		NULL, "note.upsert", 1, "{\"id\":\"" U(1, 4) "\",\"text\":\"other\"}")) {
+		fail("signed_event", "other event did not fit");
+	}
 	hc_sync_event other[1] = { { json, strlen(json) } };
 	expect(hc_store_apply(s, other, 1) == 1, "hc_store_apply", "the other phone's event was not kept");
 	expect_row(s, "SELECT seq, hlc FROM event ORDER BY hlc, dev, seq",
 		"1\t0000000003e80000\n1\t0000000003e80001\n2\t0000000003e90000\n3\t0000000003ea0000\n",
 		"the total order");
+	/* max_events is a hard capacity bound: a group larger than the page is
+	 * cut, and out[max_events] is never written. */
+	hc_sync_event small[1];
+	hc_vc_init(&peer);
+	n = hc_store_page(s, &peer, NULL, 1, 1000000u, small, &more);
+	expect(n == 1 && more && strstr(small[0].json, U(1, 1)) != NULL,
+		"hc_store_page", "a page past its capacity wrote out of bounds");
+	/* a page of two takes the group's first event and the other phone's,
+	 * then cuts the group at the capacity */
 	hc_vc_init(&peer);
 	n = hc_store_page(s, &peer, NULL, 2, 1000000u, page, &more);
-	if(n != 3 || !more) {
-		char why[900];
-		(void)snprintf(why, sizeof(why), "the page holds %zu events, more %d: %.250s | %.250s",
-			n, more ? 1 : 0, (n > 0) ? page[0].json : "(empty)", (n > 1) ? page[1].json : "");
-		fail("hc_store_page", why);
-	}
-	expect(n == 3 && more, "hc_store_page", "a page cut a group, or stopped early");
-	if(n == 3) {
-		/* in the total order: the group's first event, the other phone's, the
-		 * group's last — which is why the page could not stop at two */
+	expect(n == 2 && more, "hc_store_page", "a page past max_events was not cut");
+	if(n == 2) {
 		expect(strstr(page[0].json, U(1, 1)) != NULL
-			&& strstr(page[1].json, "\"seq\":1,\"hlc\":\"0000000003e80001\"") != NULL
-			&& strstr(page[2].json, U(1, 2)) != NULL, "hc_store_page",
-			"the group did not travel whole, in order");
+			&& strstr(page[1].json, "\"seq\":1,\"hlc\":\"0000000003e80001\"") != NULL,
+			"hc_store_page", "the hard bound did not keep the total order");
 	}
-	/* by bytes: a byte of room still carries the whole first group */
+	/* by bytes: a byte of room still carries the whole first group when the
+	 * event capacity has room for it */
 	hc_vc_init(&peer);
 	n = hc_store_page(s, &peer, NULL, 16, 1u, page, &more);
 	expect(n == 3 && more, "hc_store_page", "the byte budget cut the group");
@@ -934,6 +1052,79 @@ static void test_groups(void)
 	(void)hc_vc_raise(&peer, DEV_A, 2);
 	n = hc_store_page(s, &peer, NULL, 16, 1000000u, page, &more);
 	expect(n == 1 && !more, "hc_store_page", "the last event did not come alone");
+	hc_store_close(s);
+}
+
+/* Every event is signed; an unknown device's event is refused until its
+ * own signed device.upsert record enrolls its key. */
+static void test_auth(void)
+{
+	hc_store *s = NULL;
+	char err[256];
+	hc_event_head head;
+	hc_buf env;
+	hc_sync_event ev;
+	hc_store_stats st;
+	char key_b[HC_IDENTITY_PK_TEXT];
+	char envbuf[2048], payload[256], notepayload[256];
+
+	if(!hc_store_open(&s, NULL, DEV_A, err, sizeof(err))) {
+		fail("hc_store_open", err);
+		return;
+	}
+	(void)snprintf(notepayload, sizeof(notepayload),
+		"{\"id\":\"" U(0, 0) "\",\"text\":\"x\"}");
+	/* an event from an unknown device is refused, not kept */
+	if(!signed_event(envbuf, sizeof(envbuf), &ID_B, 1, "0000000000000010", NULL,
+		"note.upsert", 1, notepayload)) {
+		fail("signed_event", "auth event did not fit");
+	}
+	ev.json = envbuf;
+	ev.len = strlen(envbuf);
+	expect(hc_store_apply(s, &ev, 1) == 0, "hc_store_apply", "accepted an unknown device");
+	hc_store_info(s, &st);
+	expect(st.events == 0 && st.refused == 1, "hc_store_apply",
+		"an unknown device's event was not refused");
+	/* its own signed device.upsert record enrolls it */
+	hc_identity_public_text(&ID_B, key_b);
+	(void)snprintf(payload, sizeof(payload),
+		"{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\"}", DEV_B, key_b);
+	memset(&head, 0, sizeof(head));
+	(void)snprintf(head.dev, sizeof(head.dev), "%s", DEV_B);
+	head.seq = 1;
+	(void)snprintf(head.hlc, sizeof(head.hlc), "%s", "0000000000000001");
+	(void)snprintf(head.type, sizeof(head.type), "%s", "device.upsert");
+	head.version = 1;
+	head.payload = payload;
+	head.payload_len = strlen(payload);
+	(void)hc_buf_init(&env, 512u);
+	expect(hc_event_sign(&head, &ID_B) && hc_event_build(&env, &head), "device.upsert",
+		"could not sign the self record");
+	ev.json = env.data;
+	ev.len = env.len;
+	expect(hc_store_apply(s, &ev, 1) == 1, "device.upsert",
+		"a self-signed device record was refused");
+	hc_buf_free(&env);
+	/* now its next event verifies under the enrolled key */
+	expect(signed_event(envbuf, sizeof(envbuf), &ID_B, 2, "0000000000000002", NULL,
+		"note.upsert", 1, notepayload), "signed_event", "second event did not fit");
+	ev.json = envbuf;
+	ev.len = strlen(envbuf);
+	expect(hc_store_apply(s, &ev, 1) == 1, "hc_store_apply",
+		"an event after self-enrollment was refused");
+	hc_store_info(s, &st);
+	expect(st.events == 2 && st.refused == 1, "hc_store_apply", "enrollment did not stick");
+	/* a signed event whose payload was changed after signing is refused */
+	expect(signed_event(envbuf, sizeof(envbuf), &ID_B, 3, "0000000000000003", NULL,
+		"note.upsert", 1, notepayload), "signed_event", "tamper event did not fit");
+	char *tamper = strstr(envbuf, "\"text\":\"x\"");
+	expect(tamper != NULL, "signed_event", "the text field was not in the envelope");
+	if(tamper != NULL) tamper[8] = 'y';
+	ev.json = envbuf;
+	ev.len = strlen(envbuf);
+	expect(hc_store_apply(s, &ev, 1) == 0, "hc_store_apply", "accepted a tampered signature");
+	hc_store_info(s, &st);
+	expect(st.events == 2 && st.refused == 2, "hc_store_apply", "the tampered event was kept");
 	hc_store_close(s);
 }
 
@@ -1043,6 +1234,8 @@ static void test_convergence(void)
 		want, "a tombstone and a revival");
 	expect_row(y, "SELECT id, status FROM purchase_order ORDER BY id",
 		O0 "\tplaced\n" O1 "\trefunded\n", "the orders' statuses");
+	expect_row(y, "SELECT order_id, transaction_id FROM order_payment ORDER BY 1, 2",
+		O0 "\t" X0 "\n" O1 "\t" X1 "\n", "the order payments");
 	expect_row(y, "SELECT id, serial, status, acquired_on, current_location_id, holder_person_id"
 		" FROM unit", ITEM "\tSN-1\tlent\t2026-12-03\t" L1 "\t\\N\n", "the unit");
 	expect_row(y, "SELECT id, kind_id, qty_initial, expires_on, opened_on, batch_code FROM lot"
@@ -1176,6 +1369,7 @@ static int test_file(const char *path)
 
 int main(int argc, char *argv[])
 {
+	init_identities();
 	if(argc == 2) {
 		return test_file(argv[1]);
 	}
@@ -1186,6 +1380,7 @@ int main(int argc, char *argv[])
 	test_clock_and_pages();
 	test_clock_ranges();
 	test_groups();
+	test_auth();
 	test_convergence();
 	test_plans();
 	if(failures == 0) {
