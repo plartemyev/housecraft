@@ -36,5 +36,6 @@
     "on",
     "currency"
   ],
-  "hcColumns": "transaction"
+  "hcColumns": "transaction",
+  "hcFields": true
 }

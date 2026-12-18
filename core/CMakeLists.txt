@@ -29,6 +29,21 @@ set_target_properties(hc_sodium PROPERTIES
 	INTERFACE_INCLUDE_DIRECTORIES "${HC_SODIUM_DIR}/include"
 )
 
+# SQLite (public domain, third_party/PIN): the amalgamation, built as it is
+# for the host and both ABIs — one storage engine on every device. The
+# options: no double-quoted strings, no memory statistics, nothing
+# deprecated, and no extension loading.
+add_library(hc_sqlite STATIC "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/sqlite/sqlite3.c")
+target_include_directories(hc_sqlite PUBLIC
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/sqlite")
+target_compile_definitions(hc_sqlite PRIVATE
+	SQLITE_DQS=0
+	SQLITE_DEFAULT_MEMSTATUS=0
+	SQLITE_OMIT_DEPRECATED
+	SQLITE_OMIT_LOAD_EXTENSION
+	SQLITE_THREADSAFE=1
+)
+
 # The JSON substrate (buffer, arena, DOM parser) — used by the core, the
 # generated codecs and the generator alike.
 add_library(hc_json STATIC
@@ -43,28 +58,38 @@ target_link_libraries(hc_json PRIVATE hc_core_flags)
 # files are committed (06 §4); core/check.sh regenerates them and fails on
 # a difference. The identity and synchronisation pieces of spike 2
 # (12 §13.2) are here: ids, sealing, the announcement, the clocks, the
-# message.
+# message; with spike 3 (12 §13.3) the store: hc_db (the one file that
+# calls SQLite), hc_fold and hc_store, over the generated SQL (hc_sql.c);
+# and with pairing the device identity and the signed handshake.
 add_library(hc_core STATIC
 	src/hc_valid.c
 	src/hc_codec.c
 	gen/hc_events.c
+	gen/hc_sql.c
 	src/hc_id.c
 	src/hc_seal.c
 	src/hc_announce.c
 	src/hc_vc.c
 	src/hc_hlc.c
 	src/hc_sync.c
+	src/hc_db.c
+	src/hc_fold.c
+	src/hc_store.c
+	src/hc_bundle.c
+	src/hc_identity.c
+	src/hc_handshake.c
 )
 target_include_directories(hc_core PUBLIC src gen)
-target_link_libraries(hc_core PUBLIC hc_json hc_sodium)
+target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite)
 target_link_libraries(hc_core PRIVATE hc_core_flags)
 
 if(HC_CORE_LIBRARY_ONLY)
 	return()
 endif()
 
-# The generator (D49, 13 §5): host tool, no dependencies beyond the JSON
-# substrate.
+# The generator (D49, 13 §5): host tool. Beyond the JSON substrate it links
+# the bundled engine, to prepare every projection on the schema at
+# generation time (tools/defgen/proj.c).
 add_executable(defgen
 	tools/defgen/main.c
 	tools/defgen/util.c
@@ -72,9 +97,26 @@ add_executable(defgen
 	tools/defgen/events.c
 	tools/defgen/emit_puml.c
 	tools/defgen/emit_c.c
+	tools/defgen/emit_sql.c
+	tools/defgen/proj.c
 )
 target_include_directories(defgen PRIVATE tools/defgen)
-target_link_libraries(defgen PRIVATE hc_json hc_core_flags)
+target_link_libraries(defgen PRIVATE hc_json hc_sqlite hc_core_flags)
+
+# The mock data generator (14): a library over the codecs — a payload
+# schema that changes without it fails the build — and the host tool. Its
+# `merge` profile feeds test_mock (below).
+add_library(hc_mock STATIC
+	tools/mockgen/mock.c
+	tools/mockgen/mock_events.c
+	tools/mockgen/mock_life.c
+)
+target_include_directories(hc_mock PUBLIC tools/mockgen)
+target_link_libraries(hc_mock PUBLIC hc_core)
+target_link_libraries(hc_mock PRIVATE hc_core_flags)
+
+add_executable(mockgen tools/mockgen/mockgen.c)
+target_link_libraries(mockgen PRIVATE hc_mock)
 
 enable_testing()
 
@@ -88,14 +130,40 @@ add_executable(test_net tests/test_net.c)
 target_link_libraries(test_net PRIVATE hc_core hc_core_flags)
 add_test(NAME net COMMAND test_net)
 
+# The mock data generator (14): the same seed gives the same bytes; the
+# merge profile folds whole on three replicas that receive it in the order
+# made, a device's stream at a time, and shuffled, partitioned and
+# duplicated — the same tables — and its overlaps land as the merge rules
+# say; the week profile folds in order.
+add_executable(test_mock tests/test_mock.c)
+target_link_libraries(test_mock PRIVATE hc_mock hc_core hc_core_flags)
+add_test(NAME mock COMMAND test_mock)
+
 # The schema must be executable SQL; this smoke test runs it on an
-# in-memory database (skipped when the system SQLite is not found).
-find_package(SQLite3 QUIET)
-if(SQLite3_FOUND)
-	add_executable(test_schema tests/test_schema.c)
-	target_link_libraries(test_schema PRIVATE SQLite3::SQLite3 hc_core_flags)
-	add_test(NAME schema COMMAND test_schema
-		"${CMAKE_CURRENT_SOURCE_DIR}/schema.sql")
-else()
-	message(STATUS "SQLite3 not found: the schema smoke test is skipped")
-endif()
+# in-memory database of the bundled engine.
+add_executable(test_schema tests/test_schema.c)
+target_link_libraries(test_schema PRIVATE hc_sqlite hc_core_flags)
+add_test(NAME schema COMMAND test_schema
+	"${CMAKE_CURRENT_SOURCE_DIR}/schema.sql")
+
+# Spike 3 (12 §13.3): the store and the fold — the schema in the bundled
+# engine, the worked merge case of 06 §5.4, pages, convergence under
+# shuffled, partitioned and duplicated delivery; and the same store in a
+# file, opened three times.
+add_executable(test_store tests/test_store.c)
+target_link_libraries(test_store PRIVATE hc_core hc_core_flags)
+add_test(NAME store COMMAND test_store)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tmp")
+add_test(NAME store_file COMMAND test_store "${CMAKE_BINARY_DIR}/tmp/store-file.db")
+
+# Spike 3 (12 §13.3): the bundle — the log in a file under a passphrase,
+# taken back whole, refused when the passphrase, a byte or the end is wrong.
+add_executable(test_bundle tests/test_bundle.c)
+target_link_libraries(test_bundle PRIVATE hc_core hc_core_flags)
+add_test(NAME bundle COMMAND test_bundle "${CMAKE_BINARY_DIR}/tmp")
+
+# Pairing (12 §7.6): the device key pair and the signed handshake, the
+# pairing code and the safety number.
+add_executable(test_pair tests/test_pair.c)
+target_link_libraries(test_pair PRIVATE hc_core hc_core_flags)
+add_test(NAME pair COMMAND test_pair "${CMAKE_BINARY_DIR}/tmp")

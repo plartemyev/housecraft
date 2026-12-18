@@ -432,7 +432,6 @@ static bool emit_nested_impl(d_emit_t * e, const d_prop_t * p,
 	bool is_item)
 {
 	assert(e != NULL);
-	assert(ev != NULL);
 	assert(p != NULL);
 
 	char line[D_TEXTSZ * 2];

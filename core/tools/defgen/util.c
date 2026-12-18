@@ -105,6 +105,17 @@ char *d_read_file(const char *path, size_t * len_out, char *err, size_t errsz)
 		return NULL;
 	}
 	(void)fclose(f);
+	/* NUL-terminated behind the text: SQL is handed to the engine as text */
+	if(len == cap) {
+		char *grown = realloc(buf, cap + 1u);
+		if(grown == NULL) {
+			free(buf);
+			snprintf(err, errsz, "out of memory reading %s", path);
+			return NULL;
+		}
+		buf = grown;
+	}
+	buf[len] = '\0';
 	*len_out = len;
 	return buf;
 }

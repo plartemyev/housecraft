@@ -3,10 +3,10 @@
 The shared core in C23 (13 §2): the single definitions and the one library the
 phones and the hub are built around. No interface and no platform call in it.
 This directory holds the first implementation pieces — the definitions and the
-generator that derives everything else from them (D49, 13 §5), and since
-spike 2 (12 §13.2) the pieces two phones need to find each other and
-exchange events; the log, the fold and the store arrive with spike 3
-(12 §13.3).
+generator that derives everything else from them (D49, 13 §5); since spike 2
+(12 §13.2) the pieces two phones need to find each other and exchange events;
+and since spike 3 (12 §13.3) the store — the log and its fold in SQLite, and
+the bundle — and the mock data generator (14).
 
 ## Layout
 
@@ -17,62 +17,257 @@ exchange events; the log, the fold and the store arrive with spike 3
   hand-written ones (db README).
 - `events/` — the JSON Schema payload files, one per event type, and
   `defs.json` with the shared constraints (`id`, `date`, `hlc`, `lang`,
-  `qty`). Wire keys follow the envelope of 02 §10.1; a property carries
-  `hcColumn` when its wire name differs from the schema column, and a file
-  carries `hcColumns: "<table>"` when every property binds to that table's
-  columns (the generator fails the build on a wrong binding).
+  `qty`). Wire keys follow the envelope of 02 §10.1. A property carries
+  `hcColumn` when its wire name differs from the schema column; a file carries
+  `hcColumns: "<table>"` when every property binds to that table's columns,
+  and `hcFields: true` when the event carries columns of that table and
+  nothing else, so that the generator projects it like an upsert (a
+  `delivery.record`, a `location.move`). The generator fails the build on a
+  wrong binding, on a property that may be null where the column is NOT NULL,
+  and on a NOT NULL column that no event requires.
 - `tools/defgen/` — the generator (13 §5): parses `schema.sql` and the
-  payload schemas, cross-checks them, and writes the physical diagrams and
-  the C structures, codecs and dispatch.
-- `gen/` — generated, committed (`hc_events.h`, `hc_events.c`). Never edited
-  by hand; `check.sh` regenerates and fails on a difference, which stands in
-  for continuous integration until there is CI (06 §4).
+  payload schemas, cross-checks them, and writes the physical diagrams, the
+  C structures, codecs and dispatch — and the SQL of the store, below. It
+  links the bundled engine and prepares every projection on the schema, so a
+  statement the engine refuses fails the generation, not a phone.
+- `projections.sql` — what the event types that are not plain records do to
+  the state tables, in SQL, executed as it is: the stock events, lots and
+  units, orders, proposals; the types this build stores and does not fold
+  yet. Its head documents the dialect.
+- `tools/mockgen/` — the mock data generator (14, below): `mock.c` the
+  engine, `mock_life.c` the rules of the story, `mock_events.c` one small
+  function an event type, and `mockgen.c` the host tool.
+- `gen/` — generated, committed (`hc_events.h`, `hc_events.c`,
+  `hc_records.sql`, `hc_sql.h`, `hc_sql.c`). Never edited by hand; `check.sh`
+  regenerates and fails on a difference, which stands in for continuous
+  integration until there is CI (06 §4).
 - `src/` — the hand-written runtime: `hc_buf` (growable buffer), `hc_arena`
   (bump allocator), `hc_json` (strict JSON DOM parser, explicit stack),
   `hc_valid` (the fixed string formats), `hc_codec` (the generic encode and
-  decode engine the generated tables drive). Spike 2 (12 §13.2) added the
-  identity and synchronisation pieces: `hc_id` (UUID version 7),
-  `hc_seal` (sealed datagrams under the household key, through libsodium),
+  decode engine the generated tables drive). The identity and
+  synchronisation pieces of spike 2: `hc_id` (UUID version 7), `hc_seal`
+  (sealed datagrams under the household key, through libsodium),
   `hc_announce` (the private announcement, the knock and its answer),
   `hc_vc` (the vector clock), `hc_hlc` (the hybrid logical clock stamp),
-  `hc_sync` (the event envelope's check and the message of 06 §5.3).
+  `hc_sync` (the event envelope's check and the message of 06 §5.3). The
+  store of spike 3: `hc_db` (the database handle — the one file that calls
+  SQLite), `hc_fold` (the projections' sections and their statements, per
+  event type), `hc_store` (the log, the vector clock, paging, the merge and
+  the fold), `hc_bundle` (the log in a file under a passphrase, and back),
+  and the pairing of the third spike: `hc_identity` (the device's key
+  pair), `hc_handshake` (the signed handshake of a session, the pairing
+  code, the safety number).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
-  (executes `schema.sql` on an in-memory SQLite with foreign keys on), and
+  (executes `schema.sql` on an in-memory database with foreign keys on),
   `test_net` (sealing, the announcement, ids, the clocks, the envelope and
-  the message, each rejected where it must be).
-- libsodium (ISC, `../third_party/PIN`) is the core's one dependency:
-  `../third_party/libsodium.sh` builds it out of tree for the host and the
-  two Android ABIs.
+  the message, each rejected where it must be), `test_store` (the fold and
+  the store, below), `test_bundle` (the bundle, below), `test_mock` (the
+  generator's profiles on the store, below) and `test_pair` (the device
+  identity and the handshake, below); `state_text.h` is what two replicas
+  must hold the same.
+- Third party (`../third_party/PIN`): SQLite (public domain), the
+  amalgamation built with the core for the host and both ABIs with one
+  engine everywhere; libsodium (ISC), built out of tree by
+  `../third_party/libsodium.sh`.
+
+## The store (spike 3, 12 §13.3)
+
+The log is the record and the state tables are what the fold makes of it
+(01 §3). `event` holds every event as it arrived, verbatim in its payload;
+everything else in `schema.sql` but `event`, `blob` and `projection_cache` is
+derived, and `hc_store_rebuild` empties the state tables and folds the whole
+log again — the proof the incremental fold is the fold.
+
+**The fold recomputes what an event touches, from the log.** A record's
+statement reads every event of that record and writes the row the latest of
+them describe; a stock key's statement reads every count and change of that
+key and writes the level of 02 §6.2. Nothing is carried from one event to the
+next, so the state never depends on the order events arrive in: a log
+delivered shuffled, partitioned and duplicated folds to the same tables as
+one delivered in order (`test_store` holds three stores to it), and 02 §11
+falls out — a late delta behind the newest count is stored and changes
+nothing, a late count supersedes. The worked case of 06 §5.4 is a test.
+
+**Two kinds of projections.** A record table — written only by `*.upsert`,
+`*.delete` and `hcFields` events — is projected by statements the generator
+derives from the column bindings (`gen/hc_records.sql`, readable SQL): every
+column from the latest event carrying its property (an absent key leaves it,
+an explicit null unsets it), `deleted_at` from the latest of the upserts and
+deletes (a tombstone by hlc; a later upsert revives). A table without
+`deleted_at` — the link and key-value tables — keeps a row only while its
+latest event carries fields. Each event type may name the key on the wire its
+own way (`location.upsert` says `id`, `location.move` says `location`), and
+the statements seek through expression indexes the generator emits for each
+way. Everything with a value of its own — an `order.cancel` that means
+`cancelled`, a `proposal.decide`, a `unit.move` — is hand-written in
+`projections.sql`. The generator refuses an event type that is projected
+nowhere and not listed under `-- hc: deferred`: today `kind.merge` (its
+redirects need a table the schema has not) and `conflict.resolve`.
+
+**What is not enforced, and why.** Foreign keys are declared, for the
+diagrams and for a check, and the store does not enforce them: an empty key
+column means "none" (`stock_level.lot_id` of a kind tracked in bulk), and
+events arrive in any order, a reference before what it refers to. An event
+whose projection refuses it — a unit before the delivery line that makes it
+— is kept in the log, counted, and leaves nothing behind (its statements run
+in a savepoint); the later event of what it touches recomputes it.
+
+**Messages and pages.** A message's events go into the log in one
+transaction, each checked whole and kept when its `dev:seq` is new, and the
+new ones are then folded in (hlc, dev, seq) order; a failure rolls the whole
+message back. A page is a prefix of the log in that order, cut where no
+group is open, about 192 KiB, never more than one message holds — a group
+larger than a message is cut, which the fold tolerates: nothing in it waits
+for a group to be complete (02 §10.2 is kept on the wire, not in the fold).
+
+**The clock says what is held above a hole.** The vector clock is a
+contiguous prefix per device (06 §5.2): `vc[dev] = n` means 1..n are held.
+A hole is usually brief, but it is permanent on a phone restored from an
+older bundle: its events below the hole are gone for good. The prefix cannot
+say that the phone holds 601..902, and the baseline phone and its guest
+looped two thousand rounds in one session, each sending the other the
+events above the hole (`x`, below, arrived from that). So a message's clock
+goes with the ranges a device holds above its holes (`hc_vc.h`: at most
+eight a device — a ninth is not recorded, and its events may be sent again,
+which costs bytes, never correctness), `hc_store_clock` reads both from the
+log, and a page leaves out what the peer said it holds.
+
+**The device's own sequence has a floor.** `hc_store_own_floor` never lets
+the next own sequence fall below a number: a phone that lost its log must
+not write an event under a `dev:seq` its peers hold with other content
+(13 §4). The client keeps the floor beside the store (`device.seq`), where a
+wipe cannot reach it.
+
+## The bundle (spike 3, 12 §13.3)
+
+The log in one file, encrypted and authenticated under a passphrase — the
+transport of last resort, the restore path and the readable backup (06 §5.5,
+06 §7). The file is ours (`hc_bundle.h`): Argon2id over the passphrase and a
+random salt gives the key; the content is a stream (XChaCha20 with
+Poly1305) in blocks of 64 KiB whose last block carries a final tag. The
+clear text is lines: a head with the version, the count and the clock of
+what the writer held, then the events, one envelope a line, the JSON of the
+wire unchanged, in fold order. A bundle is read twice on import: once to
+the final tag and the count, and only then into the store — a wrong
+passphrase, a changed byte, a truncated file or something after the end
+refuses it whole with nothing applied. Measured: 1,200 events written in
+0.25 s and read in 0.36 s of processor time on the host, 301 events in
+1.2 s and 1.3 s on the baseline device — most of it, by subtraction, the
+key's derivation (Argon2id at its "interactive" limits, with 64 MiB of
+memory), the stream itself negligible.
+
+## The device identity and the handshake (12 §7.6)
+
+A device is an Ed25519 key pair from libsodium (`hc_identity.h`), made at
+its first start and never leaving it: 56 bytes in a file of its own
+directory, the id then the seed, readable by the device alone. Its public
+key is the device's in the directory — the `device` table of the fold, each
+device's row its own `device.upsert` — as base64 of the 32 bytes; the event
+says only that the field is a string, and this is the format. Every session
+between devices opens with the signed handshake over the client's TLS
+channel (`hc_handshake.h`): two hellos — id, public key, nonce, the hash of
+the TLS certificate — both signed by each side; the client end checks the
+hash it was told against the certificate it saw and signs only then, and
+the server end proceeds only on the client's signature. A peer is trusted
+by the directory's key for its id and by nothing else. The first pairing
+goes without a directory: the offering device's six-digit code, proved by
+the request; the safety number of the two public keys, twelve groups of
+five digits, compared by the people on both screens and confirmed on both;
+then the signatures, the two records exchanged, and the household key
+handed over on the channel. `test_pair` holds the identity, both
+signatures and what they refuse, the code and the safety number;
+`client/tests/test_session.c` runs the whole of it between two stores.
+
+## The mock data generator (14)
+
+One engine for the profiles of 14 §6 — events only, in the wire envelope,
+never a folded database (D57) — built on the generated codecs' structs, so
+a payload schema that changes without it fails the build; and every event is
+checked as an arriving one is before it is written. The same (generator
+version, rules version, seed) gives the same bytes: the source is splitmix64
+inside the tool, the ids and the stamps come from the story's clock, and the
+`week` file is byte-identical from the host and from the baseline device.
+
+```
+./tmp/build-host/mockgen --profile tiny|week|year|ten-year|merge --seed 1 --out FILE
+```
+
+| Profile | Events (seed 1) | For |
+| --- | --- | --- |
+| `tiny` | 230 | a household's set-up and a small run: the interface's lists, once they read from the store |
+| `week` | 7,313 | one run of a thousand lines, end to end |
+| `merge` | 569 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
+| `year` | 368,758 | 52 runs: the feedstock of the measurements of 10 §7 |
+| `ten-year` | 3,647,335 | 520 runs: 53 s and 23 MB on the host, a 1.3 GB file |
+
+A profile is one row of rule parameters (`hc_mock_rules` in
+`tools/mockgen/mock_data.h`). The story: two people, their users and three
+devices — two phones and a module. The set-up is three proposals of the
+module's (units, currencies, accounts and suppliers; the places; a seed
+catalog of 36 kinds named in Russian and in English); the scripted user
+approves each and its phone appends every item on the module's behalf with
+`approved_by` (08 §3.2). Then a run a week — the order, its payment with a
+ledger split a line, the delivery into the inbox with its `stock.in` — at
+the rules and bounds of 10 §2–3: lots on 70 % of the lines, a new kind with
+its two names on 5 % (a fifth less every two years), put-away moves on 80 %,
+lots opened, 1.3 consumptions and 0.2 counts a line, a wish or a note now
+and then. A line makes 7.1 events, not eight: "lot created" has no event of
+its own — the delivery line makes the lot.
+
+`test_mock` folds the `merge` profile on three replicas — in the order made;
+a device's stream at a time, so that one phone's late consumption lands
+after the other's count; shuffled, partitioned and duplicated — holds them
+to the same tables, and then to the overlaps as the merge rules settle them:
+the pack both phones set is the later edit's while the other's
+specifications stand, ten lots both phones emptied are below zero, eight
+counts over another phone's older consumption stand at the counted level.
+The week folds in 1.7 s on the host and 6.1 s on the baseline device, 0.84
+ms an event. Its first run found three defects that a hundred-event scenario
+could not (12 §13.3): the store refused an event over 8 KiB, and two
+statements of the fold scanned the log for every event — the week took 62 s.
 
 ## Build
 
 ```
-./build.sh        # defgen, the core library, the tests (host, Ninja)
+./build.sh        # defgen, mockgen, the core library, the tests (host, Ninja)
 ctest --test-dir tmp/build-host
 ./check.sh        # regenerate + diff (the CI stand-in) + tests
 ```
 
 The same tests run on the baseline device (found necessary by spike 2: a
-misaligned load that an x86 host tolerates is a bus error on its 32-bit ARM):
+misaligned load that an x86 host tolerates is a bus error on its 32-bit ARM;
+spike 3 ran all eight there, the store test in a file too):
 
 ```
 cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
-cmake --build core/tmp/build-android-armeabi-v7a --target test_net test_roundtrip
-for t in test_net test_roundtrip; do
+cmake --build core/tmp/build-android-armeabi-v7a \
+    --target test_net test_roundtrip test_store test_bundle test_mock test_pair
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done
 ```
 
+Under the sanitizers, with the assertions on (a debug build refuses the
+asserts a release build compiles out):
+
+```
+cmake -S core -B core/tmp/build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+    -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+cmake --build core/tmp/build-asan
+```
+
 After changing `schema.sql` or a payload schema, re-run the generator and
-commit the regenerated files together with the change:
+commit the regenerated files together with the change (`check.sh` fails
+until you do):
 
 ```
 ./tmp/build-host/defgen --schema core/schema.sql --events core/events \
-	--gen core/gen --puml docs/design/db
+    --projections core/projections.sql --gen core/gen --puml docs/design/db
 plantuml -tsvg docs/design/db/*.puml
 ```
 
@@ -90,10 +285,13 @@ plantuml -tsvg docs/design/db/*.puml
   out-of-range integer, a missing required key — the payload is rejected
   whole. `null` beside a type means an explicit unset (02 §10.3) and is
   allowed only on string and integer fields; the version of an event type is
-  the extension mechanism (06 §5.5).
+  the extension mechanism (06 §5.5). A field a NOT NULL column needs is
+  required in the event that writes it (the generator checks).
 - The affinity of a JSON column in SQLite assumes object payloads; a bare
   numeric scalar would be stored as a number, which parses to the same JSON
-  value (see the header of `schema.sql`).
+  value (see the header of `schema.sql`). On the bundled engine the `->`
+  operator gives the text `null` for an explicit null, so the generated
+  statements take SQL NULL for one themselves.
 - Every arena block is aligned for any object, whatever came before it:
   a node after a 37-byte string used to land on an odd address, which the
   host never noticed and the baseline device answered with SIGBUS.
@@ -102,6 +300,28 @@ plantuml -tsvg docs/design/db/*.puml
   once: in one shared arena 510 events did not fit on a 64-bit device.
 - The announcement's clock is a damping window against replays (24 hours
   either way), not an authentication; the key is the authentication.
-- Parked out of this increment: `projections.sql` (written with spike 3),
-  the hub-only tables (`access_token`, `job`), the import and receipt
+- The store is owned by one thread, which pays no lock. A statement that
+  fails is reset before it is used again (the fold's statements run inside a
+  savepoint), and nothing per event walks the log: listing the events to
+  fold is no join with it, and a page asks once where a group ends.
+- Every statement the store prepares is freed on close: one left open held
+  its database connection from being released (the leak checker found it in
+  the file mode — a megabyte and a half a store).
+- `hc_store_apply` answers SIZE_MAX when its transaction failed; 0 is an
+  answer too, a message of events all held already. The session treats
+  them apart.
+- An index's expression column is sought by its whole key only where
+  nothing applies an affinity to it: the carriers of the hand-written
+  statements take none (a BLOB column is one without), for a TEXT column
+  beside the expression made the engine seek by the type alone — every
+  event of the type, for every field, the week of the mock generator at
+  9 ms a delivery line. And a constraint on a view of a union is not
+  carried into its arms when it names an outer row: the stock level writes
+  the key's constraints in every arm. `test_plans` pins both.
+- `hc_event_check` copies the whole event into one chunk of the arena it is
+  given, so the chunk must hold the event — the store sizes it by the event,
+  and refused everything over 8 KiB before.
+- Parked out of this increment: `projections.sql` for `kind.merge` and
+  `conflict.resolve` (deferred, above), the snapshot and the pruning of
+  D52, the hub-only tables (`access_token`, `job`), the import and receipt
   records (D42, D44), and the food and utilities areas (phases 3 and 5).

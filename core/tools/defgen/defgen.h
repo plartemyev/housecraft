@@ -150,6 +150,7 @@ typedef struct {
 	int version;
 	char file[D_TEXTSZ];
 	char table[D_NAMESZ]; /* hcColumns binding, or empty */
+	bool fields; /* hcFields: carries columns of that table, projected like an upsert */
 	d_schema_t *root;     /* an object schema */
 } d_event_t;
 
@@ -188,6 +189,64 @@ bool dpuml_emit(d_ctx_t * ctx, const char *dir);
 bool dc_emit(const d_evctx_t * events, const char *dir, char *err,
 	size_t errsz);
 
+/* ─────────────────────────── emit_sql.c ─────────────────────────── */
+
+/* The record projections (gen/hc_records.sql): one statement per *.upsert
+ * and *.delete, derived from the column bindings; the expression indexes
+ * they seek with; the rebuild that empties the state tables. */
+bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
+	hc_buf * out, char *err, size_t errsz);
+
+/* Write gen/hc_sql.h and gen/hc_sql.c: the schema, the generated record
+ * projections and the hand-written projections as C text. */
+bool dsql_emit_embed(const char *dir, const char *schema_sql, size_t schema_len,
+	const char *records_sql, size_t records_len, const char *projections_sql,
+	size_t projections_len, char *err, size_t errsz);
+
+/* ─────────────────────────── proj.c ─────────────────────────── */
+
+/* One '-- hc: …' section of a projections text: the names on its line and
+ * the statements that follow, as a span of the file. */
+#define D_PRJ_MAX_SECTIONS 96
+#define D_PRJ_MAX_TYPES 16
+
+typedef struct {
+	char types[D_PRJ_MAX_TYPES][D_NAMESZ];
+	int n_types;
+	size_t start;
+	size_t len;
+	int line;
+	bool deferred;
+} d_prj_section;
+
+typedef struct {
+	char *text;
+	size_t len;
+	d_prj_section sec[D_PRJ_MAX_SECTIONS];
+	int n_sec;
+} d_prj;
+
+/* Cut a projections text into its sections; the text stays the caller's. */
+bool dprj_parse(d_prj * p, char *text, size_t len, const char *file, char *err,
+	size_t errsz);
+
+/* The sections name known event types and only the reserved names their
+ * file may carry; a hand-written file projects a type at most once. */
+bool dprj_check(const d_prj * p, const d_evctx_t * events, bool hand, char *err,
+	size_t errsz);
+
+/* Every event type is projected by one file or the other, or deferred. */
+bool dprj_coverage(const d_prj * hand, const d_prj * generated,
+	const d_evctx_t * events, char *err, size_t errsz);
+
+/* On a database holding the schema and the objects, every statement
+ * prepares and takes no more parameters than the fold binds. */
+bool dprj_validate_sql(const d_prj * hand, const d_prj * generated,
+	const char *schema_sql, char *err, size_t errsz);
+
+const d_prj_section *dprj_find(const d_prj * p, const char *type);
+bool dprj_is_deferred(const d_prj * p, const char *type);
+
 /* ─────────────────────────── shared helpers ─────────────────────────── */
 
 /* True when `s` is a lowercase snake_case identifier. */
@@ -198,7 +257,8 @@ bool d_is_ident(const char *s);
 void d_c_name(const char *type, char *out, size_t size);
 
 /* Read a whole file, at most D_FILE_MAX bytes, into malloc'd memory that
- * the caller frees; NULL on failure (message into err). */
+ * the caller frees; NUL-terminated behind the text. NULL on failure
+ * (message into err). */
 #define D_FILE_MAX (4u * 1024u * 1024u)
 char *d_read_file(const char *path, size_t * len_out, char *err, size_t errsz);
 

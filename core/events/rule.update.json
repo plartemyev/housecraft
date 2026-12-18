@@ -10,25 +10,15 @@
       "type": "object"
     },
     "frequency": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": "string",
       "minLength": 1
     },
     "next_on": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": "string",
       "ref": "date"
     },
     "indexation_ppm": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "min": 0
+      "type": "integer"
     },
     "end_on": {
       "type": [
@@ -41,5 +31,6 @@
   "required": [
     "id"
   ],
-  "hcColumns": "recurring_rule"
+  "hcColumns": "recurring_rule",
+  "hcFields": true
 }

@@ -45,7 +45,11 @@
     }
   },
   "required": [
-    "id"
+    "id",
+    "kind_id",
+    "qty",
+    "status"
   ],
-  "hcColumns": "wish_item"
+  "hcColumns": "wish_item",
+  "hcFields": true
 }

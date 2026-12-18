@@ -1,14 +1,16 @@
 /* main.c — defgen: the D49 generator's entry point (13 §5).
  *
- * Reads core/schema.sql and the events directory, cross-checks them against
- * each other, and writes the physical diagrams (docs/design/db/) and the
- * C structures and codecs (core/gen/). Deterministic: the same inputs give
- * byte-identical outputs, which is what check.sh asserts.
+ * Reads core/schema.sql, the events directory and core/projections.sql,
+ * cross-checks them against each other, and writes the physical diagrams
+ * (docs/design/db/), the C structures and codecs and the SQL the store
+ * executes (core/gen/). Deterministic: the same inputs give byte-identical
+ * outputs, which is what check.sh asserts.
  */
 
 #include "defgen.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *arg_value(int argc, char * argv[], int * i,
@@ -25,13 +27,68 @@ static void usage(void)
 {
 	(void)fprintf(stderr,
 		"usage: defgen --schema core/schema.sql --events core/events"
-		" --gen core/gen --puml docs/design/db\n");
+		" --projections core/projections.sql --gen core/gen"
+		" --puml docs/design/db\n");
+}
+
+/* The SQL the store executes: the record projections derived here, the
+ * hand-written ones checked against them, both embedded with the schema. */
+static int emit_sql(const char *schema_path, const char *projections_path,
+	const char *gen_dir, const d_ctx_t * sctx, const d_evctx_t * ectx)
+{
+	char err[D_MAX_ERR];
+	char *schema_sql = NULL, *hand_text = NULL;
+	size_t schema_len = 0, hand_len = 0;
+	hc_buf records;
+	d_prj hand, generated;
+	bool ok = hc_buf_init(&records, 64u * 1024u);
+
+	err[0] = '\0';
+	if(ok) {
+		schema_sql = d_read_file(schema_path, &schema_len, err, sizeof(err));
+		hand_text = (err[0] == '\0')
+			? d_read_file(projections_path, &hand_len, err, sizeof(err)) : NULL;
+		ok = (schema_sql != NULL) && (hand_text != NULL);
+	}
+	if(ok) {
+		ok = dprj_parse(&hand, hand_text, hand_len, "core/projections.sql", err,
+			sizeof(err))
+			&& dprj_check(&hand, ectx, true, err, sizeof(err))
+			&& dsql_emit_records(sctx, ectx, &records, err, sizeof(err));
+	}
+	/* written before the check, so that a statement the engine refuses can
+	 * be read where it was generated */
+	if(ok) {
+		char path[1024];
+		(void)snprintf(path, sizeof(path), "%s/hc_records.sql", gen_dir);
+		ok = d_write_file(path, records.data, records.len, err, sizeof(err));
+	}
+	if(ok) {
+		ok = dprj_parse(&generated, records.data, records.len, "hc_records.sql", err,
+				sizeof(err))
+			&& dprj_check(&generated, ectx, false, err, sizeof(err))
+			&& dprj_coverage(&hand, &generated, ectx, err, sizeof(err))
+			&& dprj_validate_sql(&hand, &generated, schema_sql, err, sizeof(err));
+	}
+	if(ok) {
+		ok = dsql_emit_embed(gen_dir, schema_sql, schema_len, records.data, records.len,
+			hand_text, hand_len, err, sizeof(err));
+	}
+	if(!ok) {
+		(void)fprintf(stderr, "defgen: %s\n",
+			(err[0] != '\0') ? err : "out of memory or a file that cannot be read");
+	}
+	hc_buf_free(&records);
+	free(schema_sql);
+	free(hand_text);
+	return ok ? 0 : 1;
 }
 
 int main(int argc, char * argv[])
 {
 	const char *schema_path = NULL;
 	const char *events_dir = NULL;
+	const char *projections_path = NULL;
 	const char *gen_dir = NULL;
 	const char *puml_dir = NULL;
 
@@ -41,6 +98,8 @@ int main(int argc, char * argv[])
 			schema_path = v;
 		} else if((v = arg_value(argc, argv, &i, "--events")) != NULL) {
 			events_dir = v;
+		} else if((v = arg_value(argc, argv, &i, "--projections")) != NULL) {
+			projections_path = v;
 		} else if((v = arg_value(argc, argv, &i, "--gen")) != NULL) {
 			gen_dir = v;
 		} else if((v = arg_value(argc, argv, &i, "--puml")) != NULL) {
@@ -51,7 +110,7 @@ int main(int argc, char * argv[])
 		}
 	}
 	if(schema_path == NULL || puml_dir == NULL || events_dir == NULL
-		|| gen_dir == NULL) {
+		|| gen_dir == NULL || projections_path == NULL) {
 		usage();
 		return 2;
 	}
@@ -94,6 +153,9 @@ int main(int argc, char * argv[])
 	char err[D_MAX_ERR];
 	if(!dc_emit(&ectx, gen_dir, err, sizeof(err))) {
 		(void)fprintf(stderr, "defgen: %s\n", err);
+		return 1;
+	}
+	if(emit_sql(schema_path, projections_path, gen_dir, &sctx, &ectx) != 0) {
 		return 1;
 	}
 

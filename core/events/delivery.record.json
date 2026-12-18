@@ -23,5 +23,6 @@
     "on",
     "inbox"
   ],
-  "hcColumns": "delivery"
+  "hcColumns": "delivery",
+  "hcFields": true
 }

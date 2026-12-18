@@ -16,10 +16,13 @@ mkdir -p "$scratch/gen" "$scratch/puml"
 "$here/tmp/build-host/defgen" \
 	--schema "$repo/core/schema.sql" \
 	--events "$repo/core/events" \
+	--projections "$repo/core/projections.sql" \
 	--gen "$scratch/gen" \
 	--puml "$scratch/puml"
 
-for f in hc_events.h hc_events.c; do
+# hc_events: the codecs; hc_records: the record projections derived from the
+# column bindings; hc_sql: the schema and both projections as C text
+for f in hc_events.h hc_events.c hc_records.sql hc_sql.h hc_sql.c; do
 	if ! cmp -s "$scratch/gen/$f" "$repo/core/gen/$f"; then
 		echo "check: core/gen/$f differs from the regenerated one;" \
 			"run defgen and commit the result" >&2

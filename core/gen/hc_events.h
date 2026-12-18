@@ -421,7 +421,6 @@ typedef struct {
 	bool has_environment;
 	bool null_environment;
 	bool is_inbox;
-	bool has_is_inbox;
 	long long position;
 	bool has_position;
 } hc_ev_location_upsert_t;
@@ -633,14 +632,9 @@ typedef struct {
 	const char *id;
 	const char *template;
 	const char *frequency;
-	bool has_frequency;
-	bool null_frequency;
 	const char *next_on;
-	bool has_next_on;
-	bool null_next_on;
 	long long indexation_ppm;
 	bool has_indexation_ppm;
-	bool null_indexation_ppm;
 	const char *end_on;
 	bool has_end_on;
 	bool null_end_on;
@@ -874,7 +868,6 @@ typedef struct {
 	const char *id;
 	const char *kind_id;
 	long long qty;
-	bool has_qty;
 	const char *status;
 	const char *needed_by;
 	bool has_needed_by;

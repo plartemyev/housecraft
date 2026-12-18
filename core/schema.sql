@@ -26,9 +26,18 @@
 --
 -- Nullability: PK and event-envelope columns are NOT NULL (02 §10.1), and so
 -- are the fields the domain model states as intrinsic (02 §8.3, 02 §5.1);
--- everything else stays nullable as the first-cut diagrams had it. FKs are
--- declared for the fold's integrity; SQLite enforces them when the store
--- turns PRAGMA foreign_keys on (spike 3).
+-- everything else stays nullable as the first-cut diagrams had it.
+--
+-- Soft delete (02 §1, 02 §11): a record table ends in deleted_at, the stamp
+-- of its *.delete event; a later upsert clears it, and the row is never
+-- removed. The link and key-value tables (setting, kind_part, kind_tag,
+-- translation) have no such column: a row of theirs exists while its latest
+-- event is an upsert.
+--
+-- FKs are declared as the diagram's edges and as a check; the store does not
+-- enforce them (core/README.md): an empty key column means "none", which is
+-- no parent row, and events arrive in any order, a reference before what it
+-- refers to.
 
 -- hc: area core 01-core
 -- hc: areatitle Core: settings, people, devices, event log, shared services
@@ -60,7 +69,8 @@ CREATE TABLE person (
   diet_tags JSON,
   allergens JSON,
   intolerances JSON,
-  dislikes JSON
+  dislikes JSON,
+  deleted_at TEXT
 );
 
 CREATE TABLE app_user (
@@ -69,7 +79,8 @@ CREATE TABLE app_user (
   role TEXT NOT NULL,
   locales JSON,
   preferred_currency TEXT,
-  time_zone TEXT
+  time_zone TEXT,
+  deleted_at TEXT
 );
 
 CREATE TABLE device (
@@ -80,7 +91,8 @@ CREATE TABLE device (
   kind TEXT NOT NULL,
   public_key TEXT NOT NULL,
   last_seq INTEGER,
-  revoked_at TEXT
+  revoked_at TEXT,
+  deleted_at TEXT
 );
 
 CREATE TABLE event (
@@ -119,7 +131,8 @@ CREATE TABLE note (
   id TEXT PRIMARY KEY,
   entity TEXT,
   entity_id TEXT,
-  text TEXT NOT NULL
+  text TEXT NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_note_entity ON note (entity, entity_id);
@@ -128,7 +141,8 @@ CREATE TABLE extension_record (
   id TEXT PRIMARY KEY,
   module TEXT,
   type TEXT,
-  payload JSON
+  payload JSON,
+  deleted_at TEXT
 );
 
 CREATE TABLE proposal (
@@ -160,7 +174,8 @@ CREATE TABLE category (
   id TEXT PRIMARY KEY,
   parent_id TEXT REFERENCES category(id),
   spec_schema JSON,
-  position INTEGER
+  position INTEGER,
+  deleted_at TEXT
 );
 
 -- hc: tnote measure_unit Only exact integer factors are allowed (02 §2).
@@ -168,7 +183,8 @@ CREATE TABLE category (
 CREATE TABLE measure_unit (
   code TEXT PRIMARY KEY,
   dimension TEXT NOT NULL,
-  factor INTEGER NOT NULL
+  factor INTEGER NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE TABLE kind (
@@ -182,7 +198,8 @@ CREATE TABLE kind (
   shelf_life_unopened_days INTEGER,
   shelf_life_opened_days INTEGER,
   storage_class TEXT,
-  reorder JSON
+  reorder JSON,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_kind_category ON kind (category_id);
@@ -191,7 +208,8 @@ CREATE TABLE kind_alias (
   id TEXT PRIMARY KEY,
   kind_id TEXT NOT NULL REFERENCES kind(id),
   scheme TEXT NOT NULL,
-  value TEXT NOT NULL
+  value TEXT NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_kind_alias_value ON kind_alias (scheme, value);
@@ -221,7 +239,8 @@ CREATE TABLE location (
   type TEXT NOT NULL,
   environment TEXT,
   is_inbox BOOLEAN NOT NULL,
-  position INTEGER
+  position INTEGER,
+  deleted_at TEXT
 );
 
 -- The code is unique and never reused (02 §5.1, I5).
@@ -293,7 +312,8 @@ CREATE INDEX idx_stock_level_location ON stock_level (location_id);
 -- hc: note gain their REFERENCES clauses.
 
 CREATE TABLE supplier (
-  id TEXT PRIMARY KEY
+  id TEXT PRIMARY KEY,
+  deleted_at TEXT
 );
 
 CREATE TABLE wish_item (
@@ -324,8 +344,10 @@ CREATE TABLE order_line (
   unit_price_minor INTEGER NOT NULL,
   currency TEXT NOT NULL,
   expense_account_id TEXT REFERENCES account(id),
-  received_qty INTEGER NOT NULL,
-  import_row_id TEXT
+  -- Nothing received yet is no value: order_line.upsert may say null.
+  received_qty INTEGER,
+  import_row_id TEXT,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_order_line_order ON order_line (order_id);
@@ -352,7 +374,8 @@ CREATE TABLE delivery_line (
   kind_id TEXT NOT NULL REFERENCES kind(id),
   qty INTEGER NOT NULL,
   lot_id TEXT REFERENCES lot(id),
-  unit_id TEXT REFERENCES unit(id)
+  unit_id TEXT REFERENCES unit(id),
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_delivery_line_delivery ON delivery_line (delivery_id);
@@ -377,7 +400,8 @@ CREATE INDEX idx_delivery_line_delivery ON delivery_line (delivery_id);
 
 CREATE TABLE currency (
   code TEXT PRIMARY KEY,
-  exponent INTEGER NOT NULL
+  exponent INTEGER NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE TABLE account (
@@ -385,7 +409,8 @@ CREATE TABLE account (
   parent_id TEXT REFERENCES account(id),
   type TEXT NOT NULL,
   currency TEXT NOT NULL REFERENCES currency(code),
-  closed_on DATE
+  closed_on DATE,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_account_parent ON account (parent_id);
@@ -397,7 +422,8 @@ CREATE TABLE fx_rate (
   quote_currency TEXT NOT NULL REFERENCES currency(code),
   rate_micro INTEGER NOT NULL,
   source TEXT NOT NULL,
-  note TEXT
+  note TEXT,
+  deleted_at TEXT
 );
 
 CREATE TABLE "transaction" (
@@ -432,7 +458,8 @@ CREATE TABLE split (
   amount_minor INTEGER NOT NULL,
   person_id TEXT REFERENCES person(id),
   kind_id TEXT REFERENCES kind(id),
-  location_id TEXT REFERENCES location(id)
+  location_id TEXT REFERENCES location(id),
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_split_transaction ON split (transaction_id);
@@ -444,7 +471,8 @@ CREATE TABLE recurring_rule (
   frequency TEXT NOT NULL,
   next_on DATE NOT NULL,
   indexation_ppm INTEGER NOT NULL,
-  end_on DATE
+  end_on DATE,
+  deleted_at TEXT
 );
 
 CREATE TABLE assumption (
@@ -456,12 +484,14 @@ CREATE TABLE assumption (
   valid_from DATE,
   valid_to DATE,
   source TEXT NOT NULL,
-  confidence TEXT NOT NULL
+  confidence TEXT NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE TABLE scenario (
   id TEXT PRIMARY KEY,
-  overrides JSON NOT NULL
+  overrides JSON NOT NULL,
+  deleted_at TEXT
 );
 
 CREATE TABLE projection_cache (

@@ -7,6 +7,8 @@ skinparam shadowing false
 
 entity "supplier" as supplier {
   * id : TEXT <<PK>>
+  --
+   deleted_at : TEXT
 }
 
 entity "wish_item" as wish_item {
@@ -40,8 +42,9 @@ entity "order_line" as order_line {
   * unit_price_minor : INTEGER
   * currency : TEXT
    expense_account_id : TEXT <<FK>>
-  * received_qty : INTEGER
+   received_qty : INTEGER
    import_row_id : TEXT
+   deleted_at : TEXT
 }
 
 entity "order_payment" as order_payment {
@@ -66,6 +69,7 @@ entity "delivery_line" as delivery_line {
   * qty : INTEGER
    lot_id : TEXT <<FK>>
    unit_id : TEXT <<FK>>
+   deleted_at : TEXT
 }
 
 kind ||--o{ wish_item

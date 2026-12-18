@@ -11,6 +11,7 @@ entity "category" as category {
    parent_id : TEXT <<FK>>
    spec_schema : JSON
    position : INTEGER
+   deleted_at : TEXT
 }
 
 entity "measure_unit" as measure_unit {
@@ -18,6 +19,7 @@ entity "measure_unit" as measure_unit {
   --
   * dimension : TEXT
   * factor : INTEGER
+   deleted_at : TEXT
 }
 
 entity "kind" as kind {
@@ -33,6 +35,7 @@ entity "kind" as kind {
    shelf_life_opened_days : INTEGER
    storage_class : TEXT
    reorder : JSON
+   deleted_at : TEXT
 }
 
 entity "kind_alias" as kind_alias {
@@ -41,6 +44,7 @@ entity "kind_alias" as kind_alias {
   * kind_id : TEXT <<FK>>
   * scheme : TEXT
   * value : TEXT
+   deleted_at : TEXT
 }
 
 entity "kind_tag" as kind_tag {
@@ -65,6 +69,7 @@ entity "location" as location {
    environment : TEXT
   * is_inbox : BOOLEAN
    position : INTEGER
+   deleted_at : TEXT
 }
 
 entity "lot" as lot {

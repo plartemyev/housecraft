@@ -303,7 +303,7 @@ static void test_message(void)
 	(void)hc_vc_raise(&vc, U, 2);
 	(void)hc_vc_raise(&vc, U2, 9);
 	const hc_sync_event ev[2] = { { NOTE, strlen(NOTE) }, { STOCK, strlen(STOCK) } };
-	expect(hc_sync_encode(&out, &vc, ev, 2, true), "hc_sync_encode", "failed");
+	expect(hc_sync_encode(&out, &vc, NULL, ev, 2, true), "hc_sync_encode", "failed");
 	expect(decode_message(out.data, out.len, &a, &msg), "hc_sync_decode", "refused its own message");
 	expect(msg.n == 2 && msg.more && msg.vc.n == 2 && hc_vc_get(&msg.vc, U) != NULL
 		&& hc_vc_get(&msg.vc, U)->seq == 2 && hc_vc_get(&msg.vc, U2)->seq == 9,
@@ -314,7 +314,7 @@ static void test_message(void)
 	hc_arena_free(&a);
 
 	out.len = 0;
-	expect(hc_sync_encode(&out, &vc, NULL, 0, false), "hc_sync_encode", "failed with no events");
+	expect(hc_sync_encode(&out, &vc, NULL, NULL, 0, false), "hc_sync_encode", "failed with no events");
 	expect(decode_message(out.data, out.len, &a, &msg) && msg.n == 0 && !msg.more, "hc_sync_decode",
 		"an empty message did not round-trip");
 	hc_arena_free(&a);
@@ -339,6 +339,70 @@ static void test_message(void)
 		}
 		hc_arena_free(&a);
 	}
+	/* what the sender holds above its holes travels with its clock */
+	hc_hold hold;
+	hc_hold_init(&hold);
+	(void)hc_hold_add(&hold, U, 10, 12);
+	(void)hc_hold_add(&hold, U, 20, 20);
+	(void)hc_hold_add(&hold, U2, 5, 6);
+	(void)hc_buf_init(&out, 1024); /* a buffer of this part's own: the other was freed */
+	expect(hc_sync_encode(&out, &vc, &hold, NULL, 0, false), "hc_sync_encode", "failed with ranges");
+	expect(decode_message(out.data, out.len, &a, &msg), "hc_sync_decode", "refused a message with ranges");
+	if(msg.hold.n == 2) {
+		const hc_hold_dev *d = hc_hold_get(&msg.hold, U), *e = hc_hold_get(&msg.hold, U2);
+		expect(d != NULL && d->n == 2 && d->r[0].from == 10 && d->r[0].to == 12
+			&& d->r[1].from == 20 && d->r[1].to == 20
+			&& e != NULL && e->n == 1 && e->r[0].from == 5 && e->r[0].to == 6,
+			"hc_sync_decode", "the ranges came back changed");
+	}
+	else {
+		fail("hc_sync_decode", "the ranges did not come back");
+	}
+	expect(hc_hold_covers(&msg.hold, U, 11) && !hc_hold_covers(&msg.hold, U, 13)
+		&& !hc_hold_covers(&msg.hold, U2, 7), "hc_hold_covers", "a range covers what it should not");
+	hc_arena_free(&a);
+	/* a message without ranges reads as before, and says none */
+	out.len = 0;
+	(void)hc_sync_encode(&out, &vc, &hold, NULL, 0, false);
+	out.len = 0;
+	hc_arena_init(&a, HC_SYNC_MAX_BYTES, 64u * HC_SYNC_MAX_BYTES);
+	(void)hc_sync_encode(&out, &vc, NULL, NULL, 0, false);
+	(void)hc_sync_decode(out.data, out.len, &a, &msg);
+	bool speaks = false; /* the buffer is no string: look with its length */
+	for(size_t i = 0; i + 3u <= out.len; i++) {
+		speaks = speaks || (memcmp(out.data + i, "\"x\"", 3u) == 0);
+	}
+	expect(msg.hold.n == 0 && !speaks, "hc_sync_encode",
+		"a message without holes speaks of ranges");
+	hc_arena_free(&a);
+
+	/* the range list, in a form no quoting can get wrong */
+#define XH(body) "{\"vc\":{},\"x\":" body ",\"events\":[],\"more\":false}"
+	static const char *const bad_hold[] = {
+		XH("[]"),
+		XH("{\"" U "\":[[5,3]]}"),
+		XH("{\"" U "\":[[0,2]]}"),
+		XH("{\"" U "\":[[1,2,3]]}"),
+		XH("{\"no\":[[1,2]]}"),
+		XH("{\"" U "\":7}"),
+		"{\"vc\":{},\"x\":{},\"y\":{},\"events\":[],\"more\":false}",
+	};
+	for(size_t i = 0; i < sizeof(bad_hold) / sizeof(bad_hold[0]); i++) {
+		hc_arena_init(&a, 8u * 1024u, 1024u * 1024u);
+		if(hc_sync_decode(bad_hold[i], strlen(bad_hold[i]), &a, &msg)) {
+			fail("hc_sync_decode", "accepted ranges it must reject");
+		}
+		hc_arena_free(&a);
+	}
+	/* a table holds at most its ranges: the rest is not recorded, never wrong */
+	hc_hold_init(&hold);
+	for(uint64_t i = 1; i <= HC_HOLD_RANGES + 2u; i++) {
+		const bool ok = hc_hold_add(&hold, U, 2u * i, 2u * i);
+		expect(ok == (i <= HC_HOLD_RANGES), "hc_hold_add", "took more ranges than it holds");
+	}
+	expect(!hc_hold_add(&hold, U, 5, 3), "hc_hold_add", "took a range that ends before it starts");
+	hc_buf_free(&out);
+
 	/* a good event inside a message passes whole */
 	const char *good = "{\"vc\":{},\"events\":[{\"dev\":\"" U "\",\"seq\":1,"
 		"\"hlc\":\"0193a2b4c5d60001\",\"grp\":null,\"t\":\"note.upsert\",\"v\":1,"

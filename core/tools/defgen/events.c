@@ -599,6 +599,8 @@ static bool load_one_event(d_evctx_t * ctx, const char *path)
 			&& memcmp(e->key, "required", 8u) == 0);
 		known = known || (e->key_len == 9
 			&& memcmp(e->key, "hcColumns", 9u) == 0);
+		known = known || (e->key_len == 8
+			&& memcmp(e->key, "hcFields", 8u) == 0);
 		if(!known) {
 			snprintf(ctx->err, sizeof(ctx->err),
 				"%.200s: unexpected key \"%.*s\"", path,
@@ -620,6 +622,21 @@ static bool load_one_event(d_evctx_t * ctx, const char *path)
 			goto done;
 		}
 		snprintf(ev->table, sizeof(ev->table), "%s", cols->str);
+	}
+
+	/* hcFields: the event carries columns of the table it is bound to,
+	 * nothing else, so the generator projects it like an upsert (a
+	 * delivery.record, a location.move). An event with a value of its own —
+	 * an order.cancel, a proposal.decide — does not carry it and is
+	 * projected by hand. */
+	const hc_jnode *fld = hc_jobj_get(root, "hcFields");
+	if(fld != NULL) {
+		if(fld->type != HC_J_TRUE || ev->table[0] == '\0') {
+			snprintf(ctx->err, sizeof(ctx->err),
+				"%.200s: hcFields is true, and only beside hcColumns", path);
+			goto done;
+		}
+		ev->fields = true;
 	}
 
 	c.err[0] = '\0';

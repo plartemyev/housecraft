@@ -53,7 +53,8 @@
   "required": [
     "id",
     "code",
-    "type"
+    "type",
+    "is_inbox"
   ],
   "hcColumns": "location"
 }

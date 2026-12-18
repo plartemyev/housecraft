@@ -23,6 +23,7 @@ entity "person" as person {
    allergens : JSON
    intolerances : JSON
    dislikes : JSON
+   deleted_at : TEXT
 }
 
 entity "app_user" as app_user {
@@ -33,6 +34,7 @@ entity "app_user" as app_user {
    locales : JSON
    preferred_currency : TEXT
    time_zone : TEXT
+   deleted_at : TEXT
 }
 
 entity "device" as device {
@@ -44,6 +46,7 @@ entity "device" as device {
   * public_key : TEXT
    last_seq : INTEGER
    revoked_at : TEXT
+   deleted_at : TEXT
 }
 
 entity "event" as event {
@@ -81,6 +84,7 @@ entity "note" as note {
    entity : TEXT
    entity_id : TEXT
   * text : TEXT
+   deleted_at : TEXT
 }
 
 entity "extension_record" as extension_record {
@@ -89,6 +93,7 @@ entity "extension_record" as extension_record {
    module : TEXT
    type : TEXT
    payload : JSON
+   deleted_at : TEXT
 }
 
 entity "proposal" as proposal {

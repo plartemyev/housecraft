@@ -16,5 +16,6 @@
     "location",
     "to"
   ],
-  "hcColumns": "location"
+  "hcColumns": "location",
+  "hcFields": true
 }

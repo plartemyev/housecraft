@@ -31,5 +31,6 @@
     "next_on",
     "indexation_ppm"
   ],
-  "hcColumns": "recurring_rule"
+  "hcColumns": "recurring_rule",
+  "hcFields": true
 }

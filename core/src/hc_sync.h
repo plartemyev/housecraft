@@ -2,15 +2,18 @@
  * it carries (02 §10.1).
  *
  * A message is the sender's vector clock, the events the receiver lacks by
- * that clock, and whether more remain after this page. Events travel as
+ * that clock, and whether more remain after this page. With the clock go
+ * the ranges it holds above its holes (hc_vc.h), when it has any: an
+ * optional member "x", absent from the messages of a replica without
+ * holes — they read as they did before. Events travel as
  * their envelopes, verbatim, so what two devices hold is byte-identical
  * and the store needs no re-encoding. Groups are never split: a page stops
  * at a group boundary (the caller chooses the events), and a group larger
  * than a page travels as several messages with the same grp.
  *
  * On arrival an event is checked whole before it is stored: the envelope's
- * seven keys, their formats, and the payload against the codec its type
- * and version name — a type this build does not know is stored and skipped
+ * keys, their formats, and the payload against the codec its type and
+ * version name — a type this build does not know is stored and skipped
  * (02 §10.3), which is what the version is for.
  */
 #ifndef HC_SYNC_H
@@ -44,23 +47,27 @@ typedef struct {
 	uint64_t seq;
 	const char *payload; /* the "p" object, as text */
 	size_t payload_len;
+	char approved_by[HC_ID_TEXT]; /* empty when the envelope does not carry it */
 	bool known; /* a codec exists for this type and version */
 } hc_event_head;
 
 /* Write one envelope around a payload, keys in the wire order of 02 §10.1
- * (grp null when head->grp is empty). */
+ * (grp null when head->grp is empty; approved_by only when it is not). */
 bool hc_event_build(hc_buf * out, const hc_event_head * head);
 
-/* Check one envelope; its strings and payload point into the arena. */
+/* Check one envelope; its strings and payload point into the arena. The
+ * payload is copied whole, so the arena's chunk must hold the event. */
 bool hc_event_check(const char * json, size_t len, hc_arena * a,
 	hc_event_head * head);
 
-/* The message {"vc":{…},"events":[…],"more":…}; false past the bounds. */
-bool hc_sync_encode(hc_buf * out, const hc_vc * vc, const hc_sync_event * ev,
-	size_t n, bool more);
+/* The message {"vc":{…},"x":{…},"events":[…],"more":…} — "x" only when
+ * hold says something; false past the bounds. */
+bool hc_sync_encode(hc_buf * out, const hc_vc * vc, const hc_hold * hold,
+	const hc_sync_event * ev, size_t n, bool more);
 
 typedef struct {
 	hc_vc vc;
+	hc_hold hold;         /* what the sender holds above its holes */
 	hc_sync_event *events; /* n of them, copied into the arena */
 	size_t n;
 	bool more;

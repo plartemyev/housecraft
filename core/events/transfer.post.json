@@ -41,5 +41,6 @@
     "to_account",
     "to_amount_minor"
   ],
-  "hcColumns": "transfer"
+  "hcColumns": "transfer",
+  "hcFields": true
 }

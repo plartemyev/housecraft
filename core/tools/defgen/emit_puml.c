@@ -79,7 +79,6 @@ static bool emit_entity(hc_buf * out, const d_tab_t * t)
 static bool emit_relations(hc_buf * out, const d_tab_t * t)
 {
 	assert(out != NULL);
-	assert(ctx != NULL);
 	assert(t != NULL);
 
 	for(int i = 0; i < t->n_cols; i++) {
