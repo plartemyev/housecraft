@@ -9,3 +9,36 @@
 # name   upstream                              tag              upstream commit
 SDL     https://github.com/libsdl-org/SDL      release-3.4.20   f00dc919ca35b9756316e86c4777392de442f9b2
 lvgl    https://github.com/lvgl/lvgl           v9.6.1           a57f5f6880774798fed780267f0c7f7ed28e4973
+mbedtls https://github.com/Mbed-TLS/mbedtls          mbedtls-4.1.1    0a8fda272a5a0abef3b47c91bed37185d5a726b1
+#
+# mbedtls was vendored on 2026-12-18 from the official release file
+# mbedtls-4.1.1.tar.bz2 — the 4.1 line, long-term support until at least
+# March 2029 — not from a clone: the tree carries TF-PSA-Crypto, which in
+# git is a submodule the archive would not hold:
+#   SHA-256  3359a349e23db3d5536fcee032ae7b2ecbfc08972fab643089b5cbf2a375c98c
+#            (equal to the digest the release page lists)
+#   tag      mbedtls-4.1.1 (an annotated tag, 783058d1…) at the commit above
+# The tree as it came in the file, less its dot-files (.github, .gitignore,
+# .gitattributes, .gitmodules and the like: another project's CI and
+# settings, as none of them entered with libsodium). Licence: Apache-2.0
+# OR GPL-2.0-or-later, and the project takes the GPL option (D39).
+#
+# Not everything in the tree is dual-licensed: the drivers everest (Hacl*),
+# p256-m and pqcp are Apache-2.0 only, and the library's own build file
+# compiles them. They are therefore not built through it:
+# client/cmake/mbedtls.cmake builds exactly the sources our configuration
+# needs (client/app/tls/mbedtls_config.h, psa_crypto_config.h) — every one
+# of them Apache-2.0 OR GPL-2.0-or-later — and ecp_curves_new.c, which the
+# library's own build leaves out too.
+#
+# Built, the library reads the random device (/dev/urandom: the baseline
+# telephone's kernel has no getrandom) and the clock; with this
+# configuration it opens no file, loads no driver and keeps no store of
+# keys. TLS 1.2, one cipher suite (ECDHE over P-256, ECDSA, AES-128-GCM),
+# a certificate of the device's own that nothing verifies: the signed
+# handshake of the core authenticates a session (core/src/hc_handshake.h).
+#
+# update.sh does not serve this entry. For the next release: take its
+# official file, check the digest against the release page, extract it over
+# the tree, and compare the source list of client/cmake/mbedtls.cmake with
+# what the library's own build compiles under the same configuration.

@@ -5,6 +5,7 @@
 #
 # name      upstream                        tag            upstream commit
 libsodium  https://github.com/jedisct1/libsodium  1.0.22-RELEASE  77e1ce5d6dee871c49ef211222ba18ef0c486bda
+sqlite     https://www.sqlite.org/download.html  3.55.0         c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985
 #
 # libsodium was vendored from the signed release tarball
 # libsodium-1.0.22.tar.gz (2026-12-17), not from a clone:
@@ -14,3 +15,17 @@ libsodium  https://github.com/jedisct1/libsodium  1.0.22-RELEASE  77e1ce5d6dee87
 #            (Frank Denis), the key Arch Linux's libsodium PKGBUILD lists
 # After update.sh on this tree, verify the tag's tarball the same way and
 # compare it with the vendored files before committing.
+#
+# sqlite was vendored on 2026-12-18 from the amalgamation of the release
+# (sqlite-amalgamation-3550000.zip, 2026-12-07): sqlite3.c and sqlite3.h
+# only, public domain (the blessing at the head of each file). sqlite.org
+# serves no git repository, so update.sh does not serve this entry: take
+# the next amalgamation from the download page and check both digests
+# the way this one was checked —
+#   SHA3-256  d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+#             (the archive; the digest the download page lists)
+#   SHA3-256  0ec0baba5c3f7d2a1b50193495f90d4336bf218d7d10ee29af0c7dedf16d3156
+#             (sqlite3.c; the digest the release log lists)
+#   source id 2026-12-07 14:18:39, the check-in named above
+# `openssl dgst -sha3-256` computes them. Built with extension loading
+# compiled out; it opens the database file and nothing else.
