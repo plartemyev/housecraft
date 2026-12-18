@@ -25,12 +25,14 @@ public class NetBridge extends ContextWrapper {
     /** Start the net thread once; the listener service and the activity both
      * call it. The passphrase is the lab provision of the spike (a key made
      * alike on every device); it is NULL when the key exists, which is the
-     * service's case. Pairing replaces it (spike 3). */
-    public static void start(Context context, String passphrase) {
+     * service's case. Pairing replaces it (spike 3). Wipe empties the store
+     * before it is opened — the lab's "a phone cleared" (12 §13.3); it does
+     * nothing once the thread runs. */
+    public static void start(Context context, String passphrase, boolean wipe) {
         if (instance == null) {
             instance = new NetBridge(context);
         }
-        nativeStart(instance, passphrase);
+        nativeStart(instance, passphrase, wipe);
     }
 
     static NetBridge get() {
@@ -80,11 +82,17 @@ public class NetBridge extends ContextWrapper {
         return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
-    public static native void nativeStart(NetBridge bridge, String passphrase);
+    public static native void nativeStart(NetBridge bridge, String passphrase, boolean wipe);
     public static native void knock();
     public static native void search();
     public static native void foreground(boolean on);
+    /** The user's answer to a safety number on the pairing screen (12 §7.6). */
+    public static void pairAnswer(boolean match) {
+        answer(match);
+    }
+
     public static native boolean running();
+    public static native void answer(boolean match);
 
     static {
         System.loadLibrary("SDL3");

@@ -1,9 +1,10 @@
 # housecraft client
 
 The native Android client in C23: LVGL on SDL3 (D36). This directory holds
-the spikes of `docs/design/12-native-client.md` §13 — the interface (§13.1)
-and two phones finding each other and synchronising with no hub (§13.2) —
-and grows into the app afterwards.
+the spikes of `docs/design/12-native-client.md` §13 — the interface (§13.1),
+two phones finding each other and synchronising with no hub (§13.2), and the
+store of the third (§13.3: the events in SQLite, the core's) — and grows
+into the app afterwards.
 
 ## Layout
 
@@ -16,11 +17,19 @@ and grows into the app afterwards.
   the flush uploads into, input, filesystem, fonts), `screens.c` (the
   spike screens, the fourth being the Sync tab); and the net code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
-  searches; `net.h` carries the ports and the group address), `session.c`
-  (one synchronisation session over TCP, 06 §5.3), `store.c` (the stand-in
-  for the core's log until spike 3: events in a JSON-lines file, peers in a
-  text file), `platform.c` (the clock, the directory, the log, the two
-  Android locks), `jni.c` (the door the Java shims come through).
+  searches, and since spike 3 the owner of the store; `net.h` carries the
+  ports and the group address), `session.c` (one synchronisation session
+  over TLS, 06 §5.3: the signed handshake of the core first, then the
+  events, on the store it is given; the pairing offer and request run
+  through it), `tls.c` (TLS between devices, 12 §7.6: mbed TLS over a
+  connected socket, the device's self-signed certificate made at its first
+  start; the configuration is `app/tls/mbedtls_config.h` and
+  `app/tls/psa_crypto_config.h` beside it), `peers.c` (the addresses
+  remembered from the last contact, 12 §7.3 — until spike 3 this file was
+  the stand-in for the log as well, events in a JSON-lines file; the log and
+  its fold are now the core's, `../core/src/hc_store.h`, in `housecraft.db`
+  of the state directory), `platform.c` (the clock, the directory, the log,
+  the two Android locks), `jni.c` (the door the Java shims come through).
 - `java/org/housecraft/client/` — four small classes (D40): the
   `SDLActivity` subclass, `NetBridge` (the locks and the files directory the
   net thread calls), `ListenerService` (the foreground service of type
@@ -31,15 +40,29 @@ and grows into the app afterwards.
   with its licence).
 - `lv_conf.h` — the LVGL configuration; `cmake/lvgl.cmake` builds the
   vendored LVGL sources directly (its own CMake wants Python and
-  FetchContent at configure time).
-- `third_party/` — what only the client links (SDL, LVGL), with `PIN`.
-  The core (`../core`, with its libsodium from `../third_party`) is added
-  as a subproject: the client links `hc_core`.
+  FetchContent at configure time); `cmake/mbedtls.cmake` builds mbed TLS
+  from exactly the sources the configuration names (the library's own
+  build also compiles three drivers that are Apache-2.0 only, which D39
+  forbids: `third_party/PIN`).
+- `third_party/` — what only the client links (SDL, LVGL, mbed TLS), with
+  `PIN`.
+  The core (`../core`, with its libsodium and SQLite from `../third_party`)
+  is added as a subproject: the client links `hc_core`.
+- `tests/test_tls.c` — on the host, TLS between the two ends of the
+  client's own over a loopback connection, the identity made once and read
+  back. `tests/test_session.c` — one synchronisation session between two
+  stores over a loopback connection over TLS with the signed handshake: the
+  net thread's session (`net.c` runs it unchanged on a knock) on the real
+  store, both sides; a device in no directory refused, the pairing by the
+  code and the safety number, the household key handed over, a revoked
+  device refused; and the sync cases. Both take a directory for the TLS
+  identity.
 
 ## Build
 
 ```
-./build.sh host              # a window on Linux
+./build.sh host              # a window on Linux, and the tests
+ctest --test-dir tmp/build-host/app
 ./build.sh android           # APKs for armeabi-v7a and arm64-v8a
 ./build.sh android armeabi-v7a
 ```
@@ -57,16 +80,46 @@ Android in the launch intent's `args` extra
 (`am start -n org.housecraft.client/.HousecraftActivity --es args "…"`):
 
 - `--hc-key <passphrase>` — the lab provision: one key for every device
-  given the same phrase (a plain hash; replaced by pairing in spike 3).
-  Without it a key is made at random.
+  given the same phrase (a plain hash). Without it a key is made at random
+  or taken from the state directory; a device that paired holds the key
+  the offering device handed over.
 - `--hc-skip a.b.c.d[,…]` — addresses no search ever asks (a fragile device
   on the network).
 - `--hc-quiet` — nothing announced in front; knocks and searches only.
 - `--hc-trace` — the session step logs what each side holds.
+- `--hc-add <n>` — a group of n notes written when the net thread starts,
+  at most a thousand at a time (the spike's traffic, for a run a script
+  drives).
+- `--hc-headless` — no window and no interface: the net thread and the store
+  alone, for a run a script drives on the host (SDL needs no display then).
+- `--hc-wipe` — the store is emptied before it opens: the lab's "a phone
+  cleared" (12 §13.3). The key, the device id and the device's sequence
+  (`device.seq`) stay. On Android the activity hands it to
+  `NetBridge.start` before the store can open; once the net thread runs it
+  does nothing.
+- `--hc-export <file>`, `--hc-import <file>`, `--hc-bundle-pass <passphrase>`
+  — a bundle of the whole log written to the state directory under `<file>`
+  (a path is taken as it is), or read back from there, under the passphrase
+  (../core/src/hc_bundle.h). The passphrase travels with the request: on
+  Android the listener service starts the net thread before the activity has
+  handed it anything, so the one given with `--hc-key` is not to be relied
+  on for it. The result is in the log ("bundle: written …", "bundle: read
+  …").
+- `--hc-pair-offer` — a pairing is offered when the device starts (12
+  §7.6): a six-digit code in the log, good for five minutes and for one
+  device. `--hc-pair-auto` answers "the numbers match" on this device
+  without a screen, for a drill nobody sits at. `--hc-pair-request
+  <a.b.c.d>` with `--hc-pair-code <code>` asks the device at that address
+  to pair. A real answer from a screen that has no buttons yet:
+  `am start -n org.housecraft.client/.HousecraftActivity --ez pair-answer
+  true|false` to the running activity (the lab's path; it makes another
+  instance of the activity, which answers and goes away).
 
 `HC_NET_DIR` (host) is the directory of the state: the key, the device id,
-`events.jsonl`, `peers.txt`, `contacts.log`; on Android the application's
-files directory.
+the device's sequence floor `device.seq`, the store `housecraft.db`,
+`peers.txt`, `contacts.log`, the bundles, the device's key pair `identity` and
+its TLS certificate `tls-identity`; on Android the application's files
+directory.
 
 `HC_AUTOSCROLL=1` scrolls the list under load for three seconds, for a
 reproducible frame-time measurement; frame intervals are logged once a
@@ -83,6 +136,7 @@ on-device A/B.
 | SDL | https://github.com/libsdl-org/SDL | release-3.4.20 | `f00dc919ca35b9756316e86c4777392de442f9b2` | zlib |
 | lvgl | https://github.com/lvgl/lvgl | v9.6.1 | `a57f5f6880774798fed780267f0c7f7ed28e4973` | MIT |
 | DejaVuSans.ttf | /usr/share/fonts (ttf-dejavu) | — | — | Bitstream Vera + public domain, see `android/assets/DEJAVU-LICENSE.txt` |
+| mbedtls (+ its TF-PSA-Crypto) | https://github.com/Mbed-TLS/mbedtls, from the official release file | mbedtls-4.1.1 | `0a8fda272a5a0abef3b47c91bed37185d5a726b1` | Apache-2.0 OR GPL-2.0-or-later, under the GPL option |
 
 This repository is SHA-256 and git (2.56) cannot fetch from GitHub's SHA-1
 repositories — `git submodule` and `git subtree` are both refused
@@ -96,6 +150,12 @@ licences mix with GPL-2.0-only (D36, D39): SDL zlib, LVGL MIT — the SDL
 driver question does not arise, because LVGL's SDL driver is SDL2-only in
 9.6.0 and stays unused; lodepng (zlib) and stb_truetype (inside the MIT
 tree) decode our assets.
+
+mbed TLS came from its release file, digest against the release page, not
+from a clone (its git tree carries TF-PSA-Crypto as a submodule): `PIN`
+says how the next release is taken. It is built from exactly the sources
+our configuration names, for a licence reason and a size reason
+(`cmake/mbedtls.cmake`).
 
 One patch rides on the vendored SDL tree: `android-project/app/src/main/java/org/libsdl/app/SDLActivity.java`
 defers `InputMethodManager.showSoftInput` by one main-loop pass past
@@ -259,9 +319,11 @@ Re-apply it after `third_party/update.sh SDL …`.
   unplugged (the LAN is shared), mobile data on (the phone's SIM brings up
   no data connection in either switch position), and the battery of a
   current telephone.
-- Lab scaffolding, to go with spike 3: the passphrase key, the skip list,
-  the quiet switch, the JSON-lines store, plain TCP between the devices
-  (TLS and the signed handshake come with pairing).
+- Lab scaffolding still to go: the passphrase key (pairing replaces it as
+  the way a device gets the household key; it still starts a lab device),
+  the skip list, the quiet switch, `peers.txt`. Gone with spike 3: the
+  JSON-lines store, and plain TCP between the devices — TLS and the signed
+  handshake came with pairing.
 - **The long run** (3 h 21 min, screen off, in light doze — the phone never
   suspended: Google Play services held a wake lock for 2 h 54 min): 18
   meetings, every session well, gaps 1 m 33 s to 23 m 21 s, sessions 8–20
@@ -273,3 +335,109 @@ Re-apply it after `third_party/update.sh SDL …`.
   219 ms in all (the system's battery statistics). Whether a knock wakes a
   *suspended* phone stays open — the run needs an unplugged phone without
   adb.
+
+## Findings so far (12 §13.3)
+
+- The events live in the core's store (../core/README.md), SQLite bundled
+  (3.55.0, public domain), one engine on the host and on both ABIs. The
+  core's four tests run on the baseline device, the store test in a file too.
+- **The session's closing handshake had a race.** Both sides used to send a
+  last empty message before closing, and the other's last send could arrive
+  at a socket already closed: over the loopback every session failed after
+  all its events had moved, and on the devices it was a matter of timing.
+  Now an empty message is answered only by a side that has not spoken yet
+  (the caller's hello needs the responder's clock); afterwards, having
+  nothing to send means closing, and the peer reads the end of the stream.
+  `test_session` covers an empty session, one side holding, both holding, a
+  second session moving nothing, and several pages.
+- **A page can outgrow a message.** Cut at a group boundary after its byte
+  budget, a page of two 700-event groups came to 266 KB, past the 256 KB a
+  message holds, and the encoder refused it without a word. The page now
+  also stops at the hard bound, and a group larger than a message travels
+  in several (the fold does not wait for a group to be complete).
+- **Two paths were quadratic**, and the host did not show them until a
+  session moved 3,500 events in 3.3 s: listing the events to fold was a join
+  with the log ordered by the log's order, which let the engine scan the
+  whole log for every event written (the cost of a write grew from 0.6 to
+  3.1 ms between 500 and 5,000 events); and a page asked where each event's
+  group ends through the log's index on `grp` alone, walking the whole group
+  each time (12.7 s to page 3,500 events of one group; 39 ms after).
+- Storage on the baseline device (Android 7, armeabi-v7a), from
+  `tmp/bench` of the working copy, not committed: an own event in a
+  transaction of its own **1.0 ms** in memory and **4.5 ms** in a file (each
+  commit appends a leaf of every one of the log's 19 indexes to the
+  write-ahead log); an event received **0.48 ms**; the fold alone (a full
+  rebuild) **0.28 ms** an event; the file **1.29 KB** an event, indexes
+  included — the growth model assumed 0.7 (10 §2), and partial indexes, one
+  per event type, are the way back to it.
+- The APK with the engine and the store: **2.54 MB** armeabi-v7a, 2.79 MB
+  arm64-v8a (1.72 and 1.90 before).
+- **The two devices, 2026-12-18.** The baseline phone and the Android 16
+  guest, both on the store: each wrote a group at start (500 and 300 notes)
+  and found the other; the first session took **717 ms** on the phone (in
+  300, out 500) and 610 ms on the guest, the empty sessions after it 21–52
+  ms. Then the guest took three groups of a thousand more, and the phone
+  received each in **819–876 ms**, folded and with no event refused. At the
+  end both held **3,800 events, 53 sessions, none failed**.
+- **The bundle** (../core/README.md): on the baseline phone 301 events are
+  written in **1,220 ms** and read back in **1,317 ms**; the file carries no
+  clear text of the household, and a wrong passphrase, a changed byte, a
+  truncated file or something after the end refuse it with nothing applied.
+- **The drill: exported, cleared, restored — and the sequence that must not
+  come back.** A phone restored from an older bundle has lost the events it
+  wrote since: its next event must not take a `dev:seq` its peers hold with
+  other content (13 §4). The first drill on the host showed exactly that
+  hole — after the wipe the device went on at 301, the numbers 301–320 being
+  ones a peer could hold — and a second one showed the floor's bookkeeping
+  put in a function the headless run never calls. Now the device's highest
+  own sequence is kept in `device.seq` by the net thread and given to the
+  store as a floor: on the phone, 301 events exported at sequence 901, fifty
+  more written (951), the store wiped and read back — and the next event is
+  **952**.
+- **The hole a restore leaves, and the loop it caused.** The vector clock is
+  a contiguous prefix per device (06 §5.2), so it cannot say that a phone
+  holds 601..902 when 501..600 are lost for good. When the two devices next
+  met, each kept sending the other the events above the hole: two thousand
+  rounds in one session, 170 ms a round, and no end (the first seven seconds
+  had moved everything there was to move). A message now carries the ranges
+  its sender holds above its holes (core/README.md), and a session ends
+  after two rounds that bring no event new to either side. On the devices
+  with the fix: twelve sessions in fifty seconds, all done, and not one
+  round carrying only what the other holds. `test_session` holds a restored
+  phone against its peer: the 900 it lacks come, the 100 above the hole are
+  never sent, and the next session moves nothing.
+- **TLS and the signed handshake are on every session** (12 §7.6). mbed TLS
+  4.1.1, vendored under the GPL option (`third_party/PIN`), TLS 1.2 with
+  one cipher suite; each device a self-signed certificate of its own,
+  nothing verified against a chain. The handshake of the core
+  (`../core/src/hc_handshake.h`) runs first inside the channel: both hellos
+  signed with the devices' Ed25519 keys, the client end checking the
+  certificate hash it was told against the one it saw before it signs. A
+  peer is trusted by the `device` table of the fold and by nothing else;
+  the net thread writes the device's own record, with its public key, at
+  its first start (`device.upsert`, once). Before the pairing every
+  session between the baseline phone and the Android 16 guest was refused
+  ("the device is in no directory"); after it every one is "known from the
+  directory".
+- **The first pairing.** The phone offered, the guest asked with the code,
+  both logs showed the same safety number, a confirmation on each ended the
+  session in 2.8 s on the phone and 17.8 s on the guest, the household key
+  handed over; 500 events then arrived on the phone in **599 ms** over TLS.
+  An empty session costs **139–266 ms** (21–52 ms on plain TCP; 413–441 ms
+  before the library's fast arithmetic was switched on). The APK: 2.71 MB
+  armeabi-v7a, 2.97 MB arm64-v8a, 170 KB more.
+- **What the devices found.** The offering phone's own outgoing sessions
+  wiped the offer: the code sat in the one authentication block both roles
+  share, and the caller cleared it. And a confirmation by intent did not
+  reach the running activity — the standard launch mode makes another
+  instance, which now answers in its own `onResume` and finishes.
+- **The handshake's buffer.** `recv_frame` appends to the buffer it is
+  given, as the session's loop relies on; the handshake read the second
+  signature into the buffer that still held the first, and no signature
+  held. Each read starts from an empty buffer now. `send` on the TLS socket
+  carries `MSG_NOSIGNAL`: a refused session closed the channel under the
+  peer's next write, and the signal killed the test.
+- **Not done: the pairing screens** (the code, the safety number, the two
+  buttons, the request's fields). The flow ran through the switches and
+  the intent above, the number read from each device's log; while the
+  people compare, the net thread waits and nothing else is answered.

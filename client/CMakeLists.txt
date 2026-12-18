@@ -56,6 +56,10 @@ include(cmake/lvgl.cmake)
 set(HC_CORE_LIBRARY_ONLY ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core" core.build)
 
+# mbed TLS (client/third_party/PIN): the channel between devices (12 §7.6);
+# its authenticity is the core's signed handshake over it.
+include(cmake/mbedtls.cmake)
+
 # --- the application -------------------------------------------------------
 
 add_subdirectory(app)

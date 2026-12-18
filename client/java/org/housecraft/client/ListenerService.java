@@ -48,7 +48,7 @@ public class ListenerService extends Service {
     public void onCreate() {
         super.onCreate();
         notice();
-        NetBridge.start(this, null);
+        NetBridge.start(this, null, false);
         watchNetworks();
     }
 

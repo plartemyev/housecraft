@@ -10,6 +10,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdlib.h>
+#include <arpa/inet.h>
 #include <SDL3/SDL_main.h>
 
 #include "bridge.h"
@@ -19,6 +20,7 @@
 #include "lvgl.h"
 
 static bool bars_mode;
+static bool headless; /* --hc-headless: the net thread and the store, and no window */
 
 static const char *arg_value(int argc, char *argv[], const char *name)
 {
@@ -57,28 +59,31 @@ static void skips_load(const char *list)
 SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
 {
     (void)appstate;
-    (void)argc;
-    (void)argv;
 
     SDL_SetAppMetadata("housecraft", "0.1.0", "org.housecraft.client");
 
-    if(!SDL_Init(SDL_INIT_VIDEO)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return SDL_APP_FAILURE;
-    }
+    /* --hc-headless: no window, no interface — the net thread and the store
+     * alone, for a run a script drives (SDL needs no display then) */
+    headless = arg_flag(argc, argv, "--hc-headless");
+    if(!headless) {
+        if(!SDL_Init(SDL_INIT_VIDEO)) {
+            SDL_Log("SDL_Init failed: %s", SDL_GetError());
+            return SDL_APP_FAILURE;
+        }
 
-    lv_init();
-    lv_tick_set_cb(tick_cb);
+        lv_init();
+        lv_tick_set_cb(tick_cb);
 
-    if(!bridge_open()) {
-        SDL_Log("bridge_open failed");
-        return SDL_APP_FAILURE;
-    }
+        if(!bridge_open()) {
+            SDL_Log("bridge_open failed");
+            return SDL_APP_FAILURE;
+        }
 
-    bars_mode = SDL_getenv("HC_BARS") != NULL;
-    if(!bars_mode) {
-        screens_build();
-        bridge_keyboard_down();
+        bars_mode = SDL_getenv("HC_BARS") != NULL;
+        if(!bars_mode) {
+            screens_build();
+            bridge_keyboard_down();
+        }
     }
 
     /* Spike 2 (12 §13.2): on the host the net thread starts here; on
@@ -89,7 +94,10 @@ SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
     /* --hc-trace: the session step logs what each side holds */
     if(arg_flag(argc, argv, "--hc-trace")) (void)setenv("HC_NET_TRACE", "1", 0);
     if(arg_flag(argc, argv, "--hc-quiet")) net_quiet();
+    /* --hc-wipe: the store is emptied before it opens (on Android the
+     * activity hands it to NetBridge.start, before this runs) */
 #ifndef __ANDROID__
+    if(arg_flag(argc, argv, "--hc-wipe")) net_wipe();
     if(!bars_mode) {
         const char *dir = SDL_getenv("HC_NET_DIR");
         if(!net_start((dir != NULL && dir[0] != '\0') ? dir : "tmp/net",
@@ -99,12 +107,47 @@ SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
         net_foreground(true);
     }
 #endif
+    /* Pairing (12 §7.6), on every platform — on Android the activity hands the
+     * switches in its "args" extra: --hc-pair-offer offers one at start, the
+     * code in the log; --hc-pair-auto answers "the numbers match" on this
+     * device, for a drill with nobody at a screen; --hc-pair-request
+     * <a.b.c.d> with --hc-pair-code <code> asks the offering device. Before
+     * the net thread runs they wait for it, after it they are posted. */
+    if(arg_flag(argc, argv, "--hc-pair-auto")) net_pair_auto();
+    const char *request = arg_value(argc, argv, "--hc-pair-request");
+    if(request != NULL) {
+        struct in_addr a;
+        const char *code = arg_value(argc, argv, "--hc-pair-code");
+        if(inet_pton(AF_INET, request, &a) == 1 && code != NULL) {
+            net_pair_request(ntohl(a.s_addr), code);
+        }
+    }
+    if(arg_flag(argc, argv, "--hc-pair-offer")) {
+        char code[HC_PAIR_CODE_DIGITS + 1u];
+        if(net_pair_offer(code)) SDL_Log("pair: the code on this screen is %s", code);
+    }
+    /* --hc-add <n>: a group of n notes at start (the spike's traffic) */
+    const char *add = arg_value(argc, argv, "--hc-add");
+    if(add != NULL) net_add_events((uint32_t)SDL_atoi(add));
+    /* --hc-export <file>, --hc-import <file>: a bundle out of the store and
+     * back into it (12 §13.3), under --hc-bundle-pass <passphrase>; the
+     * thread takes them when it runs */
+    const char *bundle_pass = arg_value(argc, argv, "--hc-bundle-pass");
+    const char *bundle_out = arg_value(argc, argv, "--hc-export");
+    if(bundle_out != NULL) net_bundle_export(bundle_out, bundle_pass);
+    const char *bundle_in = arg_value(argc, argv, "--hc-import");
+    if(bundle_in != NULL) net_bundle_import(bundle_in, bundle_pass);
     return SDL_APP_CONTINUE;
 }
 
 SDL_AppResult SDL_AppIterate(void * appstate)
 {
     (void)appstate;
+
+    if(headless) { /* the net thread does the work; this loop only waits */
+        SDL_Delay(50);
+        return SDL_APP_CONTINUE;
+    }
 
     uint32_t t0 = (uint32_t)SDL_GetTicks();
     uint32_t slept = lv_timer_handler();
@@ -121,7 +164,7 @@ SDL_AppResult SDL_AppEvent(void * appstate, SDL_Event * event)
     if(event->type == SDL_EVENT_QUIT) {
         return SDL_APP_SUCCESS;
     }
-    bridge_handle_event(event);
+    if(!headless) bridge_handle_event(event);
     return SDL_APP_CONTINUE;
 }
 
@@ -129,5 +172,5 @@ void SDL_AppQuit(void * appstate, SDL_AppResult result)
 {
     (void)appstate;
     (void)result;
-    bridge_close();
+    if(!headless) bridge_close();
 }

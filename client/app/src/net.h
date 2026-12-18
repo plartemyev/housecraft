@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "hc_handshake.h"
+
 /* The ports of the private announcement and the listener (12 §7.2): chosen
  * in the second spike; unassigned at the time and out of the ephemeral
  * range. The group address is of organisation-local scope (RFC 2365). */
@@ -71,8 +73,39 @@ void net_search_slow(void);
 void net_search_aggressive(void);
 void net_skip(const char *ip);
 
-/* Own events: a group of count notes. */
+/* Own events: a group of count notes. Asked for before the thread runs,
+ * they are written when it starts. */
 void net_add_events(uint32_t count);
+
+/* Empty the store before it opens — the lab's "a phone cleared" (12
+ * §13.3): the key, the device id and the device's sequence stay. Asked for
+ * after the net thread runs, it does nothing. */
+void net_wipe(void);
+
+/* A bundle (../core/src/hc_bundle.h): the whole log written to the state
+ * directory under <file> (a path is taken as it is), or read back from
+ * there. Asked for before the net thread runs, they wait for it; the
+ * result is in the log. The passphrase travels with the request: on Android
+ * the listener service may start the thread before the activity has handed
+ * it anything. */
+void net_bundle_export(const char *file, const char *passphrase);
+void net_bundle_import(const char *file, const char *passphrase);
+
+/* Pairing (12 §7.6). An offer stands for five minutes, and for one device:
+ * net_pair_offer writes the code the screen shows. While a request is
+ * being answered, net_pair_safety holds the safety number for the screen;
+ * the user's answer goes back through net_pair_answer. A request is one
+ * session to the offering device at addr (network order), with the code its
+ * screen shows; asked for before the thread runs, it waits for it. The
+ * result is in the log. */
+bool net_pair_offer(char code[HC_PAIR_CODE_DIGITS + 1u]);
+void net_pair_cancel(void);
+bool net_pair_safety(char out[HC_SAFETY_TEXT + 1u]);
+void net_pair_answer(bool match);
+void net_pair_request(uint32_t addr, const char *code);
+/* The lab's answer — "the numbers match" given with no one to compare on
+ * a screen; for a drill from the command line. */
+void net_pair_auto(void);
 
 void net_status(hc_net_status *st);
 

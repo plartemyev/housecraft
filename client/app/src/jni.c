@@ -11,7 +11,7 @@
 
 JNIEXPORT void JNICALL
 Java_org_housecraft_client_NetBridge_nativeStart(JNIEnv *env, jclass type, jobject bridge,
-    jstring passphrase)
+    jstring passphrase, jboolean wipe)
 {
     (void)type;
     JavaVM *vm = NULL;
@@ -29,6 +29,7 @@ Java_org_housecraft_client_NetBridge_nativeStart(JNIEnv *env, jclass type, jobje
     if(passphrase != NULL) {
         pass = (*env)->GetStringUTFChars(env, passphrase, NULL);
     }
+    if(wipe == JNI_TRUE) net_wipe(); /* before the store opens: a phone cleared */
     bool ok = net_start(dir, pass);
     if(pass != NULL) {
         (*env)->ReleaseStringUTFChars(env, passphrase, pass);
@@ -68,4 +69,12 @@ Java_org_housecraft_client_NetBridge_running(JNIEnv *env, jclass type)
     hc_net_status st;
     net_status(&st);
     return st.running ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_housecraft_client_NetBridge_answer(JNIEnv *env, jclass type, jboolean match)
+{
+    (void)env;
+    (void)type;
+    net_pair_answer(match == JNI_TRUE);
 }

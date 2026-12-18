@@ -5,18 +5,32 @@
  * and no events. From there both sides run the same step: apply what
  * arrived, pick the page the peer's clock says it lacks, and answer —
  *
- *   - the peer said "more": answer, if only to let it send its next page;
- *   - an empty message is answered once with our clock alone (the caller's
- *     hello needs it before it can send anything); answered already, the
- *     session ends (we close, the peer reads the end of the stream);
- *   - the peer is done and we have nothing: say so with an empty message
- *     and end;
- *   - we sent a page: wait for the peer's answer, and go round again.
+ *   - we have a page: send it, and wait for the peer's answer;
+ *   - we have nothing and the peer says "more": answer with our clock
+ *     alone, if only to let it send its next page;
+ *   - we have nothing, the peer is done, and we have not spoken yet (the
+ *     caller's hello): answer once with our clock alone, which the caller
+ *     needs before it can send anything;
+ *   - we have nothing and the peer is done and we have spoken: the session
+ *     is over. We say nothing and close; the peer reads the end of the
+ *     stream and ends too. (Each side used to send a last empty message
+ *     before closing, and the other's could arrive at a socket already
+ *     closed: a session that failed after all its events had moved.)
+ *
+ * A message carries what its sender holds: its clock and, when it has
+ * holes, the ranges it holds above them (hc_vc.h) — without the ranges, a
+ * phone restored from an older bundle and its peer each kept sending the
+ * other the events above the hole, round after round, and the session
+ * never ended. The belt over that: two rounds in a row that bring no event
+ * the peer has no more of end the session.
  *
  * Every round moves events one way or ends the session, so the loop is
  * bounded by what the two hold; SYNC_ROUNDS_MAX is the belt over that.
- * The connection is plain TCP: TLS and the signed handshake come with
- * pairing in spike 3 (12 §13.3).
+ * The connection is TLS (tls.h), and before any event moves each side
+ * signs the handshake with its device key (hc_handshake.h): a peer is
+ * trusted by the key the device directory holds for it, and by nothing
+ * else — or, at the first pairing, by the safety number the two people
+ * compare (12 §7.6).
  */
 
 #include "session.h"
@@ -33,91 +47,96 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <sodium.h>
+
+#include "hc_handshake.h"
 #include "hc_hlc.h"
+#include "hc_identity.h"
 #include "hc_id.h"
-#include "hc_sync.h"
+#include "hc_store.h"
 #include "platform.h"
-#include "store.h"
+#include "tls.h"
 
 #define SYNC_ROUNDS_MAX 8192u
+#define SYNC_PAGE_BYTES (192u * 1024u) /* of events in one message */
 #define SYNC_IO_TIMEOUT_MS 15000
 #define SYNC_CONNECT_MS 3000
 
-static bool send_all(int fd, const char *p, size_t n)
+/* TLS (tls.h) over the socket: every frame goes through it. */
+typedef struct {
+    int fd;
+    hc_tls *tls;
+} hc_wire;
+
+static bool send_all(hc_wire *w, const char *p, size_t n)
 {
     while(n > 0) {
-        ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
-        if(w < 0) {
-            if(errno == EINTR) continue;
-            return false;
-        }
-        p += w;
-        n -= (size_t)w;
+        long sent = tls_write(w->tls, p, n);
+        if(sent <= 0) return false;
+        p += sent;
+        n -= (size_t)sent;
     }
     return true;
 }
 
 /* Returns what was read before the end of the stream. */
-static size_t recv_all(int fd, char *p, size_t n)
+static size_t recv_all(hc_wire *w, char *p, size_t n)
 {
     size_t got = 0;
     while(got < n) {
-        ssize_t r = recv(fd, p + got, n - got, 0);
-        if(r < 0) {
-            if(errno == EINTR) continue;
-            break;
-        }
-        if(r == 0) break;
+        long r = tls_read(w->tls, p + got, n - got);
+        if(r <= 0) break;
         got += (size_t)r;
     }
     return got;
 }
 
-static bool send_frame(int fd, const char *data, size_t len)
+static bool send_frame(hc_wire *w, const char *data, size_t len)
 {
     if(len > HC_SYNC_MAX_BYTES) return false;
     uint8_t head[4] = {
         (uint8_t)(len >> 24), (uint8_t)(len >> 16), (uint8_t)(len >> 8), (uint8_t)len
     };
-    return send_all(fd, (const char *)head, sizeof(head)) && send_all(fd, data, len);
+    return send_all(w, (const char *)head, sizeof(head)) && send_all(w, data, len);
 }
 
 /* 0: a frame into out. 1: the stream ended between frames. -1: an error
  * or a frame beyond the bound. */
-static int recv_frame(int fd, hc_buf *out)
+static int recv_frame(hc_wire *w, hc_buf *out)
 {
     uint8_t head[4];
-    size_t got = recv_all(fd, (char *)head, sizeof(head));
+    size_t got = recv_all(w, (char *)head, sizeof(head));
     if(got == 0) return 1;
     if(got < sizeof(head)) return -1;
     size_t len = ((size_t)head[0] << 24) | ((size_t)head[1] << 16)
         | ((size_t)head[2] << 8) | (size_t)head[3];
     if(len == 0 || len > HC_SYNC_MAX_BYTES || !hc_buf_reserve(out, len + 1u)) return -1;
-    if(recv_all(fd, out->data + out->len, len) != len) return -1;
+    if(recv_all(w, out->data + out->len, len) != len) return -1;
     out->data[out->len + len] = '\0';
     out->len += len;
     return 0;
 }
 
-static bool send_message(int fd, const hc_vc *vc, const hc_sync_event *ev,
-    size_t n, bool more)
+/* A message: what we hold — the clock and the ranges above our holes — the
+ * events, and whether more remain. */
+static bool send_message(hc_wire *w, const hc_vc *vc, const hc_hold *hold,
+    const hc_sync_event *ev, size_t n, bool more)
 {
     hc_buf out;
     (void)hc_buf_init(&out, 1024);
-    bool ok = hc_sync_encode(&out, vc, ev, n, more) && send_frame(fd, out.data, out.len);
+    bool ok = hc_sync_encode(&out, vc, hold, ev, n, more) && send_frame(w, out.data, out.len);
     hc_buf_free(&out);
     return ok;
 }
 
 /* One step of the session: returns false on an error, sets *done when the
- * session is over. An empty message is answered once with our clock — the
- * caller's hello needs it before it can send — and ignored when it comes
- * again: then neither side has anything and the session ends. */
-static bool step(int fd, hc_buf *frame, hc_sync_event *page, hc_sync_result *res,
-    bool *done, bool *answered_empty)
+ * session is over. spoke says whether we have sent a message in this
+ * session. */
+static bool step(hc_store *store, hc_wire *w, hc_buf *frame, hc_sync_event *page,
+    hc_sync_result *res, bool *done, bool *spoke, uint32_t *stagnant)
 {
     frame->len = 0;
-    int rc = recv_frame(fd, frame);
+    int rc = recv_frame(w, frame);
     if(rc == 1) {
         *done = true;
         return true;
@@ -134,11 +153,37 @@ static bool step(int fd, hc_buf *frame, hc_sync_event *page, hc_sync_result *res
         hc_arena_free(&a);
         return false;
     }
-    res->events_in += store_apply(msg.events, msg.n);
+    hc_store_stats before, after;
+    hc_store_info(store, &before);
+    size_t kept = hc_store_apply(store, msg.events, msg.n);
+    hc_store_info(store, &after);
+    if(kept == SIZE_MAX) { /* the transaction failed: nothing was applied */
+        plat_log("store: the message was not applied: %s", hc_store_error(store));
+        kept = 0;
+    }
+    res->events_in += kept;
+    if(after.refused != before.refused || after.failed != before.failed
+        || (msg.n > 0 && after.events == before.events)) {
+        plat_log("store: of %zu event(s), %zu kept, %zu not passing the check, %zu not folded: %s",
+            msg.n, kept, after.refused - before.refused, after.failed - before.failed,
+            hc_store_error(store));
+    }
+    if(msg.n > 0 && kept == 0 && !msg.more) {
+        (*stagnant)++; /* a page of the peer's last, all of it held already */
+    }
+    else {
+        *stagnant = 0;
+    }
+    if(*stagnant >= 2) {
+        *done = true; /* nothing new either way for two rounds: over */
+        return true;
+    }
     hc_vc vc;
-    store_vc(&vc);
+    hc_hold hold;
+    hc_store_clock(store, &vc, &hold);
     bool more = false;
-    size_t n = store_page(&msg.vc, HC_SYNC_MAX_EVENTS, page, &more);
+    size_t n = hc_store_page(store, &msg.vc, &msg.hold, HC_SYNC_MAX_EVENTS,
+        SYNC_PAGE_BYTES, page, &more);
     hc_arena_free(&a);
     if(getenv("HC_NET_TRACE") != NULL) {
         char line[512];
@@ -150,20 +195,20 @@ static bool step(int fd, hc_buf *frame, hc_sync_event *page, hc_sync_result *res
         plat_log("%s; page %zu, more %d, mine %zu", line, n, more ? 1 : 0, vc.n);
     }
     if(!msg.more && n == 0) {
-        if(msg.n > 0 || *answered_empty) {
-            *done = true; /* the peer is done and we have nothing more to say */
+        if(*spoke) {
+            *done = true; /* nothing left either way: we close, the peer reads it */
+            return true;
         }
-        else {
-            *answered_empty = true;
-        }
-        return send_message(fd, &vc, NULL, 0, false);
+        *spoke = true;
+        return send_message(w, &vc, &hold, NULL, 0, false); /* the caller's hello */
     }
-    if(!send_message(fd, &vc, page, n, more)) return false;
+    *spoke = true;
+    if(!send_message(w, &vc, &hold, page, n, more)) return false;
     res->events_out += n;
     return true;
 }
 
-static bool exchange(int fd, bool initiator, hc_sync_result *res)
+static bool exchange(hc_store *store, hc_wire *w, bool initiator, hc_sync_result *res)
 {
     hc_buf frame;
     (void)hc_buf_init(&frame, HC_SYNC_MAX_BYTES + 1024u);
@@ -173,15 +218,18 @@ static bool exchange(int fd, bool initiator, hc_sync_result *res)
         return false;
     }
     bool ok = true;
-    bool answered_empty = false;
+    bool spoke = false;
+    uint32_t stagnant = 0;
     if(initiator) {
         hc_vc vc;
-        store_vc(&vc);
-        ok = send_message(fd, &vc, NULL, 0, false);
+        hc_hold hold;
+        hc_store_clock(store, &vc, &hold);
+        ok = send_message(w, &vc, &hold, NULL, 0, false);
+        spoke = true;
     }
     for(uint32_t round = 0; ok && round < SYNC_ROUNDS_MAX; round++) {
         bool done = false;
-        if(!step(fd, &frame, page, res, &done, &answered_empty)) {
+        if(!step(store, w, &frame, page, res, &done, &spoke, &stagnant)) {
             ok = false;
             break;
         }
@@ -203,12 +251,245 @@ static void set_timeouts(int fd)
     (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 }
 
-bool session_responder(int fd, hc_sync_result *res)
+/* ─────────────────────────── the handshake ─────────────────────────── */
+
+#define PAIR_WAIT_MS (5u * 60u * 1000u) /* the people comparing the numbers */
+#define HELLO_MAX 1024u
+
+/* What the device directory says of a device (02 §8.3). */
+typedef enum { DIR_UNKNOWN = 0, DIR_KNOWN, DIR_REVOKED } dir_word;
+
+static dir_word directory(hc_store *store, const char *dev,
+    unsigned char pk[HC_IDENTITY_PK])
 {
+    char sql[256], text[256];
+    hc_buf out;
+    dir_word word = DIR_UNKNOWN;
+
+    (void)snprintf(sql, sizeof(sql),
+        "SELECT public_key, COALESCE(revoked_at, '') FROM device WHERE id = '%s'", dev);
+    (void)hc_buf_init(&out, 512u);
+    if(hc_store_dump(store, sql, &out) && out.len < sizeof(text)) {
+        memcpy(text, out.data, out.len);
+        text[out.len] = '\0';
+        const size_t key = strcspn(text, "\t\n");
+        const char *revoked = text + key + 1u;
+        const char *end = (key < out.len) ? strchr(revoked, '\n') : NULL;
+        text[key] = '\0';
+        if(key > 0u && end != NULL) {
+            word = (end > revoked) ? DIR_REVOKED
+                : (hc_identity_public_bytes(text, pk) ? DIR_KNOWN : DIR_UNKNOWN);
+        }
+    }
+    hc_buf_free(&out);
+    return word;
+}
+
+/* The refusal, said once: in the log and in the result. */
+static bool refuse(char *why, size_t cap, const char *what)
+{
+    (void)snprintf(why, cap, "%s", what);
+    plat_log("pair: refused: %s", what);
+    return false;
+}
+
+/* A device paired now is given the household key, with which the
+ * announcement is sealed (hc_seal.h): the offering side sends it on the
+ * channel the two have just signed. */
+static bool household(hc_wire *w, bool initiator, hc_session_auth *auth,
+    char *why, size_t cap)
+{
+    hc_buf msg;
+    char text[64];
+    bool ok;
+
+    (void)hc_buf_init(&msg, 128u);
+    if(initiator) {
+        static const char key[] = "\"household\":\"";
+        ok = recv_frame(w, &msg) == 0;
+        const char *at = ok ? strstr(msg.data, key) : NULL;
+        ok = ok && at != NULL && strlen(at) >= sizeof(key) - 1u + 44u
+            && sodium_base642bin(auth->household->bytes, HC_SEAL_KEY_BYTES,
+                at + sizeof(key) - 1u, 44u, NULL, NULL, NULL,
+                sodium_base64_VARIANT_ORIGINAL) == 0;
+        if(!ok) (void)refuse(why, cap, "the household key did not arrive whole");
+    }
+    else {
+        (void)sodium_bin2base64(text, sizeof(text), auth->household->bytes,
+            HC_SEAL_KEY_BYTES, sodium_base64_VARIANT_ORIGINAL);
+        msg.len = 0;
+        ok = hc_buf_puts(&msg, "{\"v\":1,\"household\":")
+            && hc_buf_put_json_str(&msg, text, strlen(text)) && hc_buf_putc(&msg, '}')
+            && send_frame(w, msg.data, msg.len);
+        if(!ok) (void)refuse(why, cap, "the household key could not be sent");
+    }
+    hc_buf_free(&msg);
+    return ok;
+}
+
+/* The handshake's working set. */
+typedef struct {
+    hc_buf mine, theirs, sig;
+    hc_arena arena;
+} hs_t;
+
+/* The signed handshake, as the initiator or the responder. Who is trusted:
+ * the key the directory holds for the peer's id; a device the directory
+ * does not know only through a pairing — the offering side answers a
+ * request that proves its code, then the two people compare the safety
+ * number on both screens and give their answer — and a revoked one never.
+ * The client end binds the channel to what was signed: the certificate
+ * the responder names is the one it presented, and only then does it sign;
+ * the server end, which sees no certificate of the client's, proceeds only
+ * on the client's signature after that. */
+static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
+    hc_session_auth *auth, hc_sync_result *res, char *why, size_t cap, hs_t *h)
+{
+    hc_hello a, b; /* the initiator's, the responder's */
+    unsigned char own[HC_HANDSHAKE_HASH], seen[HC_HANDSHAKE_HASH];
+    unsigned char trusted[HC_IDENTITY_PK];
+    const hc_hello *peer;
+    dir_word word;
+    bool paired = false;
+    bool ok;
+
+    tls_own_hash(own);
+    tls_peer_hash(w->tls, seen);
+    ok = hc_handshake_hello(&h->mine, auth->id, own,
+        (initiator && auth->request_code[0] != '\0') ? auth->request_code : NULL);
+    if(ok) {
+        ok = initiator ? send_frame(w, h->mine.data, h->mine.len) && recv_frame(w, &h->theirs) == 0
+            : recv_frame(w, &h->theirs) == 0 && send_frame(w, h->mine.data, h->mine.len);
+    }
+    if(ok) {
+        ok = hc_handshake_read(h->mine.data, h->mine.len, &h->arena, initiator ? &a : &b)
+            && hc_handshake_read(h->theirs.data, h->theirs.len, &h->arena, initiator ? &b : &a);
+    }
+    if(!ok) {
+        return refuse(why, cap, "cannot say what this device is, or the peer's hello is not one of ours");
+    }
+    peer = initiator ? &b : &a;
+    word = directory(store, peer->dev, trusted);
+    if(word == DIR_REVOKED) {
+        return refuse(why, cap, "the directory holds this device as revoked");
+    }
+    if(word == DIR_UNKNOWN) {
+        /* this side asked to pair, or the peer did and proves the code */
+        const bool pairing = initiator ? (auth->request_code[0] != '\0')
+            : hc_pair_proof_ok(auth->offer_code, peer);
+        if(!pairing) {
+            return refuse(why, cap, initiator ? "the device is in no directory, and this device asked not to pair"
+                : (peer->pair ? "no pairing is offered for this code"
+                   : "the device is in no directory, and asks not to pair"));
+        }
+        hc_safety_number(auth->id->pk, peer->pk, auth->safety);
+        plat_log("pair: the safety number of %.6s and %.6s: %s", auth->id->dev + 30,
+            peer->dev + 30, auth->safety);
+        const uint64_t until = plat_unix_ms() + PAIR_WAIT_MS;
+        while(*auth->answer == 0 && plat_unix_ms() < until) {
+            (void)usleep(50000);
+        }
+        if(*auth->answer != 1) {
+            return refuse(why, cap, "the safety number was not confirmed on this device");
+        }
+        memcpy(trusted, peer->pk, HC_IDENTITY_PK);
+        paired = true;
+    }
+    if(initiator && memcmp(b.cert, seen, HC_HANDSHAKE_HASH) != 0) {
+        return refuse(why, cap, "the certificate signed is not the one the channel presented");
+    }
+    /* recv_frame appends: each buffer starts empty */
+    h->sig.len = 0;
+    if(initiator) {
+        ok = recv_frame(w, &h->sig) == 0
+            && hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b)
+            && hc_handshake_sign(&h->sig, auth->id, &a, &b)
+            && send_frame(w, h->sig.data, h->sig.len);
+    }
+    else {
+        ok = hc_handshake_sign(&h->sig, auth->id, &a, &b)
+            && send_frame(w, h->sig.data, h->sig.len) && (h->sig.len = 0, recv_frame(w, &h->sig)) == 0
+            && hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b);
+    }
+    if(!ok) {
+        return refuse(why, cap, "the peer's signature does not hold under its key");
+    }
+    memcpy(res->peer_pk, trusted, HC_IDENTITY_PK);
+    (void)snprintf(res->peer, sizeof(res->peer), "%s", peer->dev);
+    res->paired = paired;
+    plat_log("pair: %s %.6s: %s", initiator ? "a session with" : "a session for", peer->dev + 30,
+        paired ? "paired by the safety number" : "known from the directory");
+    return !paired || household(w, initiator, auth, why, cap);
+}
+
+static bool handshake(hc_store *store, hc_wire *w, bool initiator,
+    hc_session_auth *auth, hc_sync_result *res, char *why, size_t cap)
+{
+    hs_t h;
+    bool ok;
+
+    (void)hc_buf_init(&h.mine, HELLO_MAX);
+    (void)hc_buf_init(&h.theirs, HELLO_MAX);
+    (void)hc_buf_init(&h.sig, 256u);
+    (void)hc_arena_init(&h.arena, 16u * 1024u, 1024u * 1024u);
+    ok = hs_run(store, w, initiator, auth, res, why, cap, &h);
+    hc_buf_free(&h.mine);
+    hc_buf_free(&h.theirs);
+    hc_buf_free(&h.sig);
+    hc_arena_free(&h.arena);
+    return ok;
+}
+
+/* A device paired now must have come into the directory with the key the
+ * safety number stood for: its own record, arrived with the events. */
+static bool paired_record(hc_store *store, const hc_sync_result *res, char *why, size_t cap)
+{
+    unsigned char got[HC_IDENTITY_PK];
+
+    if(!res->paired) {
+        return true;
+    }
+    if(directory(store, res->peer, got) != DIR_KNOWN
+        || memcmp(got, res->peer_pk, HC_IDENTITY_PK) != 0) {
+        return refuse(why, cap, "paired, but the directory does not hold the device"
+            " with the key the safety number stood for");
+    }
+    return true;
+}
+
+/* TLS, the handshake, then the events; the socket is closed here. */
+static bool run(hc_store *store, int fd, bool initiator, hc_session_auth *auth,
+    hc_sync_result *res)
+{
+    char err[160];
+    hc_wire w;
+    bool ok;
+
+    memset(&w, 0, sizeof(w));
     set_timeouts(fd);
-    bool ok = exchange(fd, false, res);
+    w.tls = tls_open(fd, !initiator, err, sizeof(err));
+    ok = (w.tls != NULL);
+    if(!ok) {
+        plat_log("tls: %s", err);
+        (void)snprintf(res->why, sizeof(res->why), "TLS: %.120s", err);
+    }
+    else if(!handshake(store, &w, initiator, auth, res, res->why, sizeof(res->why))) {
+        plat_log("pair: as the %s", initiator ? "initiator" : "responder");
+        res->refused = true;
+        ok = false;
+    }
+    else {
+        ok = exchange(store, &w, initiator, res)
+            && paired_record(store, res, res->why, sizeof(res->why));
+    }
+    tls_close(w.tls);
     (void)close(fd);
     return ok;
+}
+
+bool session_responder(hc_store *store, int fd, hc_session_auth *auth, hc_sync_result *res)
+{
+    return run(store, fd, false, auth, res);
 }
 
 /* Connect with a bound on the wait: the phone at the other end may have
@@ -247,8 +528,8 @@ static int connect_one(uint32_t addr_host, uint16_t port)
     return fd;
 }
 
-bool session_initiator(uint16_t port, const hc_announce_addr *addr, size_t n,
-    hc_sync_result *res)
+bool session_initiator(hc_store *store, uint16_t port, const hc_announce_addr *addr,
+    size_t n, hc_session_auth *auth, hc_sync_result *res)
 {
     for(size_t i = 0; i < n; i++) {
         if(addr[i].family != 4u) continue;
@@ -257,9 +538,7 @@ bool session_initiator(uint16_t port, const hc_announce_addr *addr, size_t n,
             | (uint32_t)addr[i].bytes[3];
         int fd = connect_one(host, port);
         if(fd < 0) continue;
-        bool ok = exchange(fd, true, res);
-        (void)close(fd);
-        return ok;
+        return run(store, fd, true, auth, res);
     }
     return false;
 }

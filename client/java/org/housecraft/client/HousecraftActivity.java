@@ -31,9 +31,43 @@ public class HousecraftActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        NetBridge.start(this, argValue(getArguments(), "--hc-key"));
+        NetBridge.start(this, argValue(getArguments(), "--hc-key"),
+            argFlag(getArguments(), "--hc-wipe"));
         ListenerService.start(this);
         NetBridge.foreground(true);
+        answerIfAsked(getIntent());
+        if(getIntent().hasExtra("pair-answer") && !isTaskRoot()) {
+            finish(); /* that instance was made for the answer alone */
+        }
+    }
+
+    /**
+     * The lab's way to answer a safety number with no screen for it yet
+     * (12 §7.6): `am start … --ez pair-answer true|false`. With the standard
+     * launch mode it makes another instance of this activity, which answers
+     * in onResume and goes away again; to a single instance it arrives in
+     * onNewIntent.
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        answerIfAsked(intent);
+    }
+
+    private static void answerIfAsked(Intent intent) {
+        if(intent.hasExtra("pair-answer")) {
+            NetBridge.pairAnswer(intent.getBooleanExtra("pair-answer", false));
+        }
+    }
+
+    private static boolean argFlag(String[] args, String name) {
+        for (String arg : args) {
+            if (name.equals(arg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String argValue(String[] args, String name) {
