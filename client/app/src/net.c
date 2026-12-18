@@ -17,6 +17,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sodium.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,7 @@
 #define HC_BUNDLE_NAME_MAX 200u
 #define HC_LAB_PASS_MAX 64u
 #define PAIR_OFFER_MS (5u * 60u * 1000u) /* an offer stands this long, and for one device */
+#define SESSION_QUEUE_MAX 8u
 
 typedef struct {
     uint32_t addr, mask, bcast; /* host byte order */
@@ -63,28 +65,34 @@ static local_t local[HC_NET_MAX_ADDR];
 static size_t n_local;
 static int udp_rx = -1, tcp_listen = -1, wake_pipe[2] = { -1, -1 };
 static pthread_t thread;
+static pthread_t worker_thread;
 static pthread_mutex_t start_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool started, start_failed;
 static volatile bool running = true;
 
 static hc_seal_key key;
-static hc_store *store; /* the log and its fold: this thread's alone */
+static pthread_mutex_t key_mu = PTHREAD_MUTEX_INITIALIZER;
+static hc_store *store; /* the log and its fold: the workers share it under lock */
 static uint32_t pending_add; /* notes asked for before the thread existed */
 static char state_dir[480];
 static bool wipe_wanted; /* the store is emptied before it opens */
+static uint32_t pending_skip[SKIP_MAX];
+static size_t pending_skip_n;
 static bool bundle_wanted[2]; /* an export, an import: asked for before the thread existed */
 static char bundle_name[2][HC_BUNDLE_NAME_MAX];
 static char bundle_pass[2][HC_LAB_PASS_MAX];
 static uint64_t floor_kept; /* the device's own sequence as last kept on disk */
+static size_t cached_events, cached_own;
+static uint64_t cached_own_seq;
 static char dev_id[HC_ID_TEXT];
 static char key_fp[17];
 static hc_identity identity;     /* the device's key pair (hc_identity.h) */
-static hc_session_auth auth;     /* what a session authenticates with */
-static volatile int pair_answer; /* the user's answer to a safety number */
-static hc_seal_key pair_key;     /* the household key a pairing received */
+static atomic_int pair_answer;   /* the user's answer to a safety number */
+static atomic_bool pair_auto;    /* the lab's answer, given with no screen to compare on */
 static bool offering;            /* a pairing is offered */
 static uint64_t offer_until;     /* 0: none */
-static bool pair_auto;           /* the lab's answer, given with no screen to compare on */
+static char offer_code[HC_PAIR_CODE_DIGITS + 1u];
+static char pair_safety[HC_SAFETY_TEXT + 1u];
 static bool pair_wanted;         /* a pairing asked for before the thread runs */
 static uint32_t pair_addr;       /* the offering device, host order */
 static char pair_code[HC_PAIR_CODE_DIGITS + 1u];
@@ -97,17 +105,27 @@ static uint64_t announce_at; /* 0: none */
 static uint64_t await_until; /* 0: not waiting for answers */
 static bool search_on;
 static uint64_t search_at;
-static uint32_t search_pace, search_limit, search_asked, search_index;
-static uint32_t search_net, search_mask, search_center;
+static uint64_t auto_search_last_ms;
+static uint32_t search_pace, search_limit, search_asked;
+typedef struct {
+    uint32_t net, mask, center;
+    uint64_t index;
+} search_net_t;
+static search_net_t search_nets[HC_NET_MAX_ADDR];
+static size_t search_n_nets, search_net_i;
 static uint32_t skip[SKIP_MAX];
 static size_t n_skip;
 
+#define MISSING_AFTER_MS (24ull * 60ull * 60ull * 1000ull)
+#define AUTO_SEARCH_EVERY_MS (12ull * 60ull * 60ull * 1000ull)
+
 static hc_net_status st; /* the snapshot; st_mu guards it between the threads */
 static bool foreground_wanted; /* set by the interface before the thread may exist */
-static bool quiet; /* the lab switch of net_quiet(): nothing announced in front */
+static atomic_bool quiet; /* the lab switch of net_quiet(): nothing announced in front */
 static uint32_t exempt_ticks; /* the exemption is asked of the platform every tenth refresh */
 static bool exempt;
 static pthread_mutex_t st_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t pre_mu = PTHREAD_MUTEX_INITIALIZER;
 static FILE *contact_log;
 
 /* ---------------- local addresses ---------------- */
@@ -238,8 +256,13 @@ static bool file_write(const char *path, const void *data, size_t len)
     FILE *f = fopen(tmp, "wb");
     if(f == NULL) return false;
     bool ok = fwrite(data, 1, len, f) == len;
-    (void)fclose(f);
-    return ok && rename(tmp, path) == 0;
+    if(ok && fflush(f) != 0) ok = false;
+    if(ok && fchmod(fileno(f), 0600) != 0) ok = false;
+    if(ok && fsync(fileno(f)) != 0) ok = false;
+    if(fclose(f) != 0) ok = false;
+    if(ok && rename(tmp, path) != 0) ok = false;
+    if(!ok) (void)remove(tmp);
+    return ok;
 }
 
 static bool file_slurp(const char *path, char *out, size_t cap, size_t *len)
@@ -247,7 +270,8 @@ static bool file_slurp(const char *path, char *out, size_t cap, size_t *len)
     FILE *f = fopen(path, "rb");
     if(f == NULL) return false;
     size_t n = fread(out, 1, cap, f);
-    bool ok = !ferror(f);
+    int extra = fgetc(f);
+    bool ok = !ferror(f) && extra == EOF;
     (void)fclose(f);
     *len = n;
     return ok;
@@ -259,8 +283,16 @@ static bool key_load(const char *dir, const char *passphrase)
     (void)snprintf(path, sizeof(path), "%s/net.key", dir);
     uint8_t bytes[HC_SEAL_KEY_BYTES];
     size_t len = 0;
-    bool have = file_slurp(path, (char *)bytes, sizeof(bytes), &len) && len == HC_SEAL_KEY_BYTES;
-    if(!have) {
+    FILE *check = fopen(path, "rb");
+    if(check != NULL) {
+        (void)fclose(check);
+        if(!file_slurp(path, (char *)bytes, sizeof(bytes), &len)
+            || len != HC_SEAL_KEY_BYTES) {
+            plat_log("net: the key file %s is not whole; refusing to replace it", path);
+            return false;
+        }
+    }
+    else {
         if(passphrase != NULL && passphrase[0] != '\0') {
             hc_seal_key_from_passphrase(&key, passphrase, strlen(passphrase));
             plat_log("net: the key comes from the passphrase given");
@@ -287,13 +319,20 @@ static bool device_load(const char *dir)
     char text[64];
     size_t len = 0;
     uint8_t id[HC_ID_BYTES];
-    bool have = file_slurp(path, text, sizeof(text) - 1u, &len);
-    text[len] = '\0';
-    if(have) {
-        text[strcspn(text, "\r\n")] = '\0';
-        have = hc_id_parse(text, id);
-    }
-    if(have) { /* hc_id_parse wrote id; the text itself is the id */
+    FILE *check = fopen(path, "rb");
+    const bool exists = (check != NULL);
+    if(check != NULL) (void)fclose(check);
+    if(exists) {
+        bool have = file_slurp(path, text, sizeof(text) - 1u, &len);
+        text[len] = '\0';
+        if(have) {
+            text[strcspn(text, "\r\n")] = '\0';
+            have = hc_id_parse(text, id);
+        }
+        if(!have) {
+            plat_log("net: the device id file %s is not whole; refusing to replace it", path);
+            return false;
+        }
         size_t n = strlen(text);
         if(n >= sizeof(dev_id)) return false;
         memcpy(dev_id, text, n + 1u);
@@ -308,12 +347,24 @@ static bool device_load(const char *dir)
     /* the device's key pair, kept beside the id; and its TLS certificate */
     (void)snprintf(path, sizeof(path), "%s/identity", dir);
     if(!hc_identity_load(&identity, path)) {
+        FILE *probe = fopen(path, "rb");
+        if(probe != NULL) {
+            (void)fclose(probe);
+            plat_log("net: the identity file %s is not whole; refusing to replace it", path);
+            return false;
+        }
         unsigned char seed[HC_IDENTITY_SEED];
         randombytes_buf(seed, sizeof(seed));
-        if(hc_identity_from_seed(&identity, dev_id, seed)
-            && !hc_identity_save(&identity, path)) {
+        bool made = hc_identity_from_seed(&identity, dev_id, seed);
+        sodium_memzero(seed, sizeof(seed));
+        if(!made || !hc_identity_save(&identity, path)) {
             plat_log("net: cannot keep the device's key pair in %s", path);
+            return false;
         }
+    }
+    if(strcmp(identity.dev, dev_id) != 0) {
+        plat_log("net: the identity belongs to another device than %s", dev_id);
+        return false;
     }
     {
         char err[160];
@@ -322,9 +373,6 @@ static bool device_load(const char *dir)
             return false;
         }
     }
-    auth.id = &identity;
-    auth.answer = &pair_answer;
-    auth.household = &key;
     randombytes_buf(label, sizeof(label));
     plat_log("net: device %s, key %s", dev_id, key_fp);
     return true;
@@ -336,13 +384,24 @@ static bool device_load(const char *dir)
 static bool floor_load(const char *dir, uint64_t *seq)
 {
     char path[600], text[32];
-    size_t len = 0;
 
     *seq = 0;
     (void)snprintf(path, sizeof(path), "%s/device.seq", dir);
-    if(!file_slurp(path, text, sizeof(text) - 1u, &len)) return true; /* none yet */
+    FILE *f = fopen(path, "rb");
+    if(f == NULL) return errno == ENOENT; /* none yet */
+    size_t len = fread(text, 1, sizeof(text) - 1u, f);
+    int extra = fgetc(f);
+    bool bad = ferror(f) || extra != EOF || len == 0;
+    (void)fclose(f);
+    if(bad || text[0] < '0' || text[0] > '9') return false;
     text[len] = '\0';
-    *seq = strtoull(text, NULL, 10);
+    char *end = NULL;
+    errno = 0;
+    unsigned long long v = strtoull(text, &end, 10);
+    if(errno != 0 || end == text) return false;
+    while(*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+    if(*end != '\0') return false;
+    *seq = (uint64_t)v;
     return true;
 }
 
@@ -358,21 +417,45 @@ static bool floor_save(const char *dir, uint64_t seq)
  * its own event, once — every device that pairs holds it from then on. */
 static void own_record(void)
 {
-    char text[HC_IDENTITY_PK_TEXT], payload[256], sql[128];
+    char text[HC_IDENTITY_PK_TEXT], payload[256], sql[256];
     hc_buf out;
-    bool known = false;
+    bool known = false, ok = true;
 
     (void)hc_buf_init(&out, 64u);
-    (void)snprintf(sql, sizeof(sql), "SELECT count(*) FROM device WHERE id = '%s'", dev_id);
+    (void)snprintf(sql, sizeof(sql),
+        "SELECT count(*) FROM device WHERE id = '%s' AND deleted_at IS NULL", dev_id);
     if(hc_store_dump(store, sql, &out) && out.len > 0u) known = (out.data[0] != '0');
     hc_buf_free(&out);
     if(known) return;
     hc_identity_public_text(&identity, text);
     (void)snprintf(payload, sizeof(payload),
         "{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\"}", dev_id, text);
-    if(!hc_store_emit(store, plat_unix_ms(), "", "device.upsert", 1, payload, strlen(payload))) {
-        plat_log("net: cannot write the device's own record: %s", hc_store_error(store));
+    session_store_lock();
+    ok = hc_store_emit(store, plat_unix_ms(), "", "device.upsert", 1, payload, strlen(payload));
+    if(!ok) {
+        char why[256];
+        (void)snprintf(why, sizeof(why), "%s", hc_store_error(store));
+        session_store_unlock();
+        plat_log("net: cannot write the device's own record: %s", why);
+        return;
     }
+    session_store_unlock();
+}
+
+static void store_cache_refresh(void)
+{
+    hc_store_stats counts;
+    uint64_t seq;
+
+    session_store_lock();
+    hc_store_info(store, &counts);
+    seq = hc_store_own_seq(store);
+    session_store_unlock();
+    pthread_mutex_lock(&st_mu);
+    cached_events = counts.events;
+    cached_own = counts.own;
+    cached_own_seq = seq;
+    pthread_mutex_unlock(&st_mu);
 }
 
 /* The store of dir: the core's, in SQLite (12 §13.3). */
@@ -382,7 +465,11 @@ static bool store_open(const char *dir)
     uint64_t floor = 0;
 
     (void)snprintf(path, sizeof(path), "%s/housecraft.db", dir);
-    if(wipe_wanted) {
+    pthread_mutex_lock(&pre_mu);
+    bool wipe = wipe_wanted;
+    wipe_wanted = false;
+    pthread_mutex_unlock(&pre_mu);
+    if(wipe) {
         char side[608];
         (void)snprintf(side, sizeof(side), "%s-wal", path);
         (void)remove(side);
@@ -391,23 +478,31 @@ static bool store_open(const char *dir)
         (void)remove(path);
         plat_log("net: the store was wiped, as asked");
     }
-    wipe_wanted = false;
     if(!hc_store_open(&store, path, dev_id, err, sizeof(err))) {
         plat_log("net: cannot open the store %s: %s", path, err);
         store = NULL;
         return false;
     }
+    if(!hc_store_set_identity(store, &identity)) {
+        plat_log("net: cannot set the store identity: %s", hc_store_error(store));
+        hc_store_close(store);
+        store = NULL;
+        return false;
+    }
+    (void)chmod(path, 0600);
     if(!floor_load(dir, &floor)) {
         plat_log("net: the device's sequence on disk cannot be read");
+        hc_store_close(store);
+        store = NULL;
+        return false;
     }
     hc_store_own_floor(store, floor);
     floor_kept = floor;
-    hc_store_stats st;
-    hc_store_info(store, &st);
     own_record();
     peers_load(dir);
+    store_cache_refresh();
     plat_log("net: the store is %s, engine %s: %zu events, own sequence %llu, floor %llu",
-        path, hc_db_version(), st.events, (unsigned long long)hc_store_own_seq(store),
+        path, hc_db_version(), cached_events, (unsigned long long)cached_own_seq,
         (unsigned long long)floor);
     return true;
 }
@@ -444,19 +539,27 @@ static void do_bundle(uint32_t which)
     }
     plat_wake_lock(SESSION_LEASE_MS);
     const uint64_t t0 = plat_mono_ms();
+    memset(&st, 0, sizeof(st));
+    err[0] = '\0';
+    session_store_lock();
     if(which == 0) {
         ok = hc_bundle_export(store, path, pass, strlen(pass), &info, err, sizeof(err));
     }
     else {
         ok = hc_bundle_import(store, path, pass, strlen(pass), &info, err, sizeof(err));
     }
+    uint64_t own_seq = hc_store_own_seq(store);
+    if(ok) {
+        hc_store_info(store, &st);
+    }
+    session_store_unlock();
     const uint32_t ms = (uint32_t)(plat_mono_ms() - t0);
     plat_wake_release();
-    hc_store_info(store, &st);
+    store_cache_refresh();
     if(ok) {
         plat_log("bundle: %s %s, %zu events, %u ms; the store holds %zu, own sequence %llu",
             (which == 0) ? "written to" : "read from", path, info.events, ms, st.events,
-            (unsigned long long)hc_store_own_seq(store));
+            (unsigned long long)own_seq);
     }
     else {
         plat_log("bundle: not %s: %s", (which == 0) ? "written" : "read", err);
@@ -467,19 +570,25 @@ static void do_bundle(uint32_t which)
 static bool add_notes(uint32_t count)
 {
     if(store == NULL || count > 1000u) return false;
-    char grp[HC_ID_TEXT];
+    char grp[HC_ID_TEXT], why[256] = "";
+    bool ok = true;
     (void)hc_id_uuid7(plat_unix_ms(), grp);
+    session_store_lock();
     for(uint32_t i = 0; i < count; i++) {
         char id[HC_ID_TEXT], payload[256];
         (void)hc_id_uuid7(plat_unix_ms(), id);
         (void)snprintf(payload, sizeof(payload),
             "{\"id\":\"%s\",\"text\":\"spike note %u\",\"entity\":null,\"entity_id\":null}", id, i);
         if(!hc_store_emit(store, plat_unix_ms(), grp, "note.upsert", 1, payload, strlen(payload))) {
-            plat_log("store: the note was not written: %s", hc_store_error(store));
-            return false;
+            (void)snprintf(why, sizeof(why), "%s", hc_store_error(store));
+            ok = false;
+            break;
         }
     }
-    return true;
+    session_store_unlock();
+    store_cache_refresh();
+    if(!ok) plat_log("store: the note was not written: %s", why);
+    return ok;
 }
 
 /* ---------------- sealed sends ---------------- */
@@ -514,12 +623,21 @@ static void fill_announce(hc_announce *a, hc_announce_kind kind)
     }
 }
 
+static void key_snapshot(hc_seal_key *out)
+{
+    pthread_mutex_lock(&key_mu);
+    *out = key;
+    pthread_mutex_unlock(&key_mu);
+}
+
 static bool send_sealed(const hc_announce *a, uint32_t dst, uint16_t port, size_t via)
 {
     if(via >= n_local || local[via].sock < 0) return false;
     uint8_t wire[HC_ANNOUNCE_MAX_SEALED];
     size_t n = 0;
-    if(!hc_announce_seal(&key, a, wire, sizeof(wire), &n)) return false;
+    hc_seal_key k;
+    key_snapshot(&k);
+    if(!hc_announce_seal(&k, a, wire, sizeof(wire), &n)) return false;
     struct in_addr src = { .s_addr = htonl(local[via].addr) };
     (void)setsockopt(local[via].sock, IPPROTO_IP, IP_MULTICAST_IF, &src, sizeof(src));
     struct sockaddr_in sa;
@@ -588,8 +706,24 @@ static void do_knock(void)
     }
     bump(&st.knocks_sent, sent);
     plat_log("knock: %u datagram(s) to %zu peer(s)", sent, n);
-    await_until = plat_mono_ms() + ANSWER_WAIT_MS;
-    plat_wake_lock(ANSWER_WAIT_MS + 5000u);
+    if(sent > 0) {
+        await_until = plat_mono_ms() + ANSWER_WAIT_MS;
+        plat_wake_lock(ANSWER_WAIT_MS + 5000u);
+    }
+}
+
+static void announce_broadcast_once(void)
+{
+    locals_refresh();
+    hc_announce a;
+    fill_announce(&a, HC_ANNOUNCE_KIND_ANNOUNCE);
+    uint32_t sent = 0;
+    for(size_t i = 0; i < n_local; i++) {
+        if(local[i].bcast != 0 && local[i].bcast != 0xffffffffu && local[i].bcast != local[i].addr
+            && send_sealed(&a, local[i].bcast, HC_NET_UDP_PORT, i)) sent++;
+    }
+    bump(&st.announces_sent, sent);
+    plat_log("announce: %u broadcast datagram(s)", sent);
 }
 
 static bool skipped(uint32_t a)
@@ -603,60 +737,117 @@ static bool skipped(uint32_t a)
 static void search_start(uint32_t pace, uint32_t limit)
 {
     locals_refresh();
-    for(size_t i = 0; i < n_local; i++) {
+    search_n_nets = 0;
+    for(size_t i = 0; i < n_local && search_n_nets < HC_NET_MAX_ADDR; i++) {
         if(local[i].mask == 0 || local[i].mask == 0xffffffffu) continue;
-        search_mask = local[i].mask;
-        search_net = local[i].addr & local[i].mask;
-        search_center = local[i].addr & ~local[i].mask;
-        search_on = true;
-        search_pace = pace;
-        search_limit = limit;
-        search_asked = 0;
-        search_index = 0;
-        search_at = plat_mono_ms();
-        plat_log("search: asking up to %u address(es) around the phone's own", limit);
+        search_net_t *n = &search_nets[search_n_nets++];
+        n->mask = local[i].mask;
+        n->net = local[i].addr & local[i].mask;
+        n->center = local[i].addr & ~local[i].mask;
+        n->index = 0;
+    }
+    if(search_n_nets == 0) {
+        plat_log("search: no network with a range to ask");
         return;
     }
-    plat_log("search: no network with a range to ask");
+    search_net_i = 0;
+    search_on = true;
+    search_pace = pace;
+    search_limit = limit;
+    search_asked = 0;
+    search_at = plat_mono_ms();
+    plat_log("search: asking up to %u address(es) around the phone's own", limit);
 }
 
 /* The next address of the range: the phone's own, then outward in both
  * directions (D53). Returns false when the range is exhausted. */
 static bool search_next(uint32_t *dst)
 {
-    uint32_t range = ~search_mask;
-    for(uint32_t probe = 0; probe <= 2u * range; probe++) {
-        uint32_t index = search_index++;
-        int64_t off = (int64_t)((index + 1u) / 2u);
-        if(index % 2u == 0) off = -off;
-        int64_t h = (int64_t)search_center + off;
-        h %= (int64_t)range;
-        if(h < 0) h += (int64_t)range;
-        uint32_t host = (uint32_t)h;
-        if(host == 0u || host == range - 1u) continue; /* the network and the broadcast address */
-        *dst = search_net | host;
-        if(host == search_center || skipped(*dst) || local_is_ours(*dst)) continue;
-        return true;
+    while(search_net_i < search_n_nets) {
+        search_net_t *n = &search_nets[search_net_i];
+        const uint64_t hosts = ((uint64_t)(~n->mask) + 1u);
+        if(hosts <= 2u) {
+            search_net_i++;
+            continue;
+        }
+        const uint64_t bound = 2u * hosts + 4u;
+        for(uint64_t probe = 0; probe < bound; probe++) {
+            const uint64_t index = n->index++;
+            int64_t off = (int64_t)((index + 1u) / 2u);
+            if(index % 2u == 0) off = -off;
+            int64_t h = (int64_t)n->center + off;
+            const int64_t mod = (int64_t)hosts;
+            h %= mod;
+            if(h < 0) h += mod;
+            const uint32_t host = (uint32_t)h;
+            if(host == 0u || host == hosts - 1u) continue; /* network and broadcast */
+            uint32_t cand = n->net | host;
+            if(host == n->center || skipped(cand) || local_is_ours(cand)) continue;
+            *dst = cand;
+            return true;
+        }
+        search_net_i++;
+    }
+    return false;
+}
+
+static bool search_net_present(const search_net_t *n)
+{
+    for(size_t i = 0; i < n_local; i++) {
+        if(local[i].mask == n->mask && (local[i].addr & local[i].mask) == n->net) {
+            return true;
+        }
     }
     return false;
 }
 
 static void search_step(void)
 {
-    hc_announce a;
-    fill_announce(&a, HC_ANNOUNCE_KIND_KNOCK);
-    uint32_t dst = 0;
-    bool sent = search_next(&dst) && send_to(&a, dst);
-    if(sent) search_asked++;
-    if(!sent || search_asked >= search_limit) {
+    locals_refresh();
+    if(search_net_i >= search_n_nets || !search_net_present(&search_nets[search_net_i])) {
         search_on = false;
-        plat_log("search: done after %u address(es)", search_asked);
+        plat_log("search: network went away after %u address(es)", search_asked);
+    }
+    else {
+        hc_announce a;
+        fill_announce(&a, HC_ANNOUNCE_KIND_KNOCK);
+        uint32_t dst = 0;
+        bool sent = search_next(&dst) && send_to(&a, dst);
+        if(sent) search_asked++;
+        if(!sent || search_asked >= search_limit) {
+            search_on = false;
+            plat_log("search: done after %u address(es)", search_asked);
+        }
     }
     pthread_mutex_lock(&st_mu);
     st.searching = search_on;
     st.search_asked = search_asked;
     pthread_mutex_unlock(&st_mu);
     if(search_on) search_at = plat_mono_ms() + search_pace;
+}
+
+static void maybe_auto_search(uint64_t now)
+{
+    if(search_on) return;
+    if(auto_search_last_ms != 0 && now < auto_search_last_ms + AUTO_SEARCH_EVERY_MS) return;
+    size_t n = 0;
+    const hc_peer *peers = peers_all(&n);
+    if(n == 0) return;
+    const uint64_t wall = plat_unix_ms();
+    bool missing = false;
+    for(size_t i = 0; i < n; i++) {
+        if(peers[i].last_ms == 0 || (wall > peers[i].last_ms
+            && wall - peers[i].last_ms > MISSING_AFTER_MS)) {
+            missing = true;
+            break;
+        }
+    }
+    if(!missing) return;
+    locals_refresh();
+    if(n_local == 0) return;
+    auto_search_last_ms = now;
+    plat_log("search: a peer is missing; the slow search begins");
+    search_start(SEARCH_SLOW_MS, SEARCH_SLOW_LIMIT);
 }
 
 /* ---------------- datagrams, connections, sessions ---------------- */
@@ -701,99 +892,269 @@ static void session_end(const char *role, const char *peer, bool ok,
     }
 }
 
-static void run_initiator(const char *peer, uint16_t port,
-    const hc_announce_addr *addr, size_t n)
+typedef enum { JOB_RESPOND, JOB_INITIATE, JOB_PAIR_REQUEST } job_kind;
+
+typedef struct job {
+    job_kind kind;
+    int fd;
+    char peer[HC_ID_TEXT];
+    uint16_t port;
+    hc_announce_addr addr[HC_PEER_ADDR];
+    size_t n_addr;
+    uint32_t pair_addr;
+    char pair_code[HC_PAIR_CODE_DIGITS + 1u];
+    struct job *next;
+} job;
+
+static job *job_head, *job_tail;
+static size_t job_count;
+static pthread_mutex_t job_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t job_cv = PTHREAD_COND_INITIALIZER;
+
+static bool job_enqueue(job *j)
 {
+    pthread_mutex_lock(&job_mu);
+    if(job_count >= SESSION_QUEUE_MAX) {
+        pthread_mutex_unlock(&job_mu);
+        return false;
+    }
+    j->next = NULL;
+    if(job_tail != NULL) job_tail->next = j;
+    else job_head = j;
+    job_tail = j;
+    job_count++;
+    pthread_cond_signal(&job_cv);
+    pthread_mutex_unlock(&job_mu);
+    return true;
+}
+
+static job *job_take(void)
+{
+    pthread_mutex_lock(&job_mu);
+    while(job_head == NULL) {
+        pthread_cond_wait(&job_cv, &job_mu);
+    }
+    job *j = job_head;
+    job_head = j->next;
+    if(job_head == NULL) job_tail = NULL;
+    job_count--;
+    pthread_mutex_unlock(&job_mu);
+    return j;
+}
+
+static void safety_ready(void *ctx, const char *safety)
+{
+    (void)ctx;
+    pthread_mutex_lock(&st_mu);
+    (void)snprintf(pair_safety, sizeof(pair_safety), "%s", safety);
+    pthread_mutex_unlock(&st_mu);
+}
+
+static void session_begin_answer(void)
+{
+    atomic_store_explicit(&pair_answer,
+        atomic_load_explicit(&pair_auto, memory_order_acquire) ? 1 : 0,
+        memory_order_release);
+}
+
+static void handle_respond(job *j)
+{
+    hc_session_auth a;
     hc_sync_result res;
+    memset(&a, 0, sizeof(a));
     memset(&res, 0, sizeof(res));
+    pthread_mutex_lock(&st_mu);
+    const bool offer = offering && plat_unix_ms() < offer_until;
+    if(!offer) {
+        offering = false;
+        offer_until = 0;
+        offer_code[0] = '\0';
+    }
+    (void)snprintf(a.offer_code, sizeof(a.offer_code), "%s", offer ? offer_code : "");
+    pair_safety[0] = '\0';
+    pthread_mutex_unlock(&st_mu);
+    session_begin_answer();
+    a.id = &identity;
+    a.answer = &pair_answer;
+    a.household = &key;
+    a.on_safety = safety_ready;
+    a.ctx = NULL;
     uint64_t t0 = plat_mono_ms();
-    auth.request_code[0] = '\0'; /* a session, not a pairing; the offer is the listener's alone */
     plat_wake_lock(SESSION_LEASE_MS);
-    bool ok = session_initiator(store, port, addr, n, &auth, &res);
+    bool ok = session_responder(store, j->fd, &a, &res);
     res.ms = (uint32_t)(plat_mono_ms() - t0);
     plat_wake_release();
     res.ok = ok;
-    session_end("caller", res.peer[0] ? res.peer : peer, ok, &res);
+    session_end("listener", res.peer[0] ? res.peer : "peer", ok, &res);
+    store_cache_refresh();
+    if(ok && res.paired) { /* the offer is used up only by a complete pairing */
+        pthread_mutex_lock(&st_mu);
+        offering = false;
+        offer_until = 0;
+        offer_code[0] = '\0';
+        pthread_mutex_unlock(&st_mu);
+    }
+}
+
+static void handle_initiate(job *j)
+{
+    hc_session_auth a;
+    hc_sync_result res;
+    memset(&a, 0, sizeof(a));
+    memset(&res, 0, sizeof(res));
+    session_begin_answer();
+    pthread_mutex_lock(&st_mu);
+    pair_safety[0] = '\0';
+    pthread_mutex_unlock(&st_mu);
+    a.id = &identity;
+    a.answer = &pair_answer;
+    a.household = &key;
+    a.on_safety = safety_ready;
+    a.ctx = NULL;
+    uint64_t t0 = plat_mono_ms();
+    plat_wake_lock(SESSION_LEASE_MS);
+    bool ok = session_initiator(store, j->port, j->addr, j->n_addr, &a, &res);
+    res.ms = (uint32_t)(plat_mono_ms() - t0);
+    plat_wake_release();
+    res.ok = ok;
+    session_end("caller", res.peer[0] ? res.peer : j->peer, ok, &res);
+    store_cache_refresh();
+}
+
+static void handle_pair_request(job *j)
+{
+    hc_session_auth a;
+    hc_sync_result res;
+    hc_announce_addr one;
+    hc_seal_key received;
+    char code[HC_PAIR_CODE_DIGITS + 1u];
+    uint32_t addr;
+    memset(&a, 0, sizeof(a));
+    memset(&res, 0, sizeof(res));
+    memset(&one, 0, sizeof(one));
+    memset(&received, 0, sizeof(received));
+    pthread_mutex_lock(&st_mu);
+    addr = j->pair_addr;
+    (void)snprintf(code, sizeof(code), "%s", j->pair_code);
+    pair_safety[0] = '\0';
+    pthread_mutex_unlock(&st_mu);
+    one.family = 4u;
+    one.bytes[0] = (uint8_t)(addr >> 24);
+    one.bytes[1] = (uint8_t)(addr >> 16);
+    one.bytes[2] = (uint8_t)(addr >> 8);
+    one.bytes[3] = (uint8_t)addr;
+    session_begin_answer();
+    a.id = &identity;
+    a.answer = &pair_answer;
+    a.household = &received;
+    a.on_safety = safety_ready;
+    a.ctx = NULL;
+    (void)snprintf(a.request_code, sizeof(a.request_code), "%s", code);
+    uint64_t t0 = plat_mono_ms();
+    plat_wake_lock(SESSION_LEASE_MS);
+    bool ok = session_initiator(store, HC_NET_TCP_PORT, &one, 1u, &a, &res);
+    res.ms = (uint32_t)(plat_mono_ms() - t0);
+    plat_wake_release();
+    res.ok = ok;
+    session_end("pairing", res.peer[0] ? res.peer : "the offering device", ok, &res);
+    store_cache_refresh();
+    if(!ok || !res.paired) return;
+    char fp[17], path[600], sid[16];
+    hc_seal_key_fingerprint(&received, fp);
+    pthread_mutex_lock(&key_mu);
+    key = received;
+    pthread_mutex_unlock(&key_mu);
+    pthread_mutex_lock(&st_mu);
+    (void)snprintf(key_fp, sizeof(key_fp), "%s", fp);
+    pthread_mutex_unlock(&st_mu);
+    (void)snprintf(path, sizeof(path), "%s/net.key", state_dir);
+    short_id(sid, sizeof(sid), res.peer);
+    if(file_write(path, received.bytes, HC_SEAL_KEY_BYTES)) {
+        plat_log("pair: paired with %s: the household key is the one handed over, key %s",
+            sid, fp);
+    }
+    else {
+        plat_log("pair: paired with %s, but the household key cannot be kept in %s", sid, path);
+    }
+    sodium_memzero(&received, sizeof(received));
+}
+
+static void *session_worker_thread(void *arg)
+{
+    (void)arg;
+    for(;;) {
+        job *j = job_take();
+        switch(j->kind) {
+            case JOB_RESPOND: handle_respond(j); break;
+            case JOB_INITIATE: handle_initiate(j); break;
+            case JOB_PAIR_REQUEST: handle_pair_request(j); break;
+        }
+        free(j);
+    }
+    return NULL;
+}
+
+static void queue_respond_fd(int fd)
+{
+    job *j = calloc(1, sizeof(*j));
+    if(j == NULL) {
+        (void)close(fd);
+        return;
+    }
+    j->kind = JOB_RESPOND;
+    j->fd = fd;
+    if(!job_enqueue(j)) {
+        plat_log("net: session queue full; connection dropped");
+        (void)close(fd);
+        free(j);
+    }
+}
+
+static void queue_initiator(const char *peer, uint16_t port,
+    const hc_announce_addr *addr, size_t n)
+{
+    job *j = calloc(1, sizeof(*j));
+    if(j == NULL) return;
+    j->kind = JOB_INITIATE;
+    j->port = port;
+    (void)snprintf(j->peer, sizeof(j->peer), "%s", peer);
+    for(size_t i = 0; i < n && j->n_addr < HC_PEER_ADDR; i++) {
+        j->addr[j->n_addr++] = addr[i];
+    }
+    if(j->n_addr == 0 || !job_enqueue(j)) {
+        plat_log("net: session queue full; caller dropped");
+        free(j);
+    }
+}
+
+static void queue_pair_request(void)
+{
+    job *j = calloc(1, sizeof(*j));
+    if(j == NULL) return;
+    j->kind = JOB_PAIR_REQUEST;
+    pthread_mutex_lock(&st_mu);
+    j->pair_addr = pair_addr;
+    (void)snprintf(j->pair_code, sizeof(j->pair_code), "%s", pair_code);
+    pthread_mutex_unlock(&st_mu);
+    if(!job_enqueue(j)) {
+        plat_log("pair: session queue full; request dropped");
+        free(j);
+    }
 }
 
 static void accept_one(void)
 {
     int fd = accept(tcp_listen, NULL, NULL);
     if(fd < 0) return;
-    hc_sync_result res;
-    memset(&res, 0, sizeof(res));
-    /* an offer stands for five minutes, and for one device */
-    pthread_mutex_lock(&st_mu);
-    const bool offer = offering && plat_unix_ms() < offer_until;
-    if(!offer) auth.offer_code[0] = '\0';
-    auth.safety[0] = '\0';
-    pthread_mutex_unlock(&st_mu);
-    auth.request_code[0] = '\0';
-    pair_answer = pair_auto ? 1 : 0;
-    uint64_t t0 = plat_mono_ms();
-    plat_wake_lock(SESSION_LEASE_MS);
-    bool ok = session_responder(store, fd, &auth, &res);
-    res.ms = (uint32_t)(plat_mono_ms() - t0);
-    plat_wake_release();
-    res.ok = ok;
-    session_end("listener", res.peer[0] ? res.peer : "peer", ok, &res);
-    if(res.paired) { /* the offer is used up */
-        pthread_mutex_lock(&st_mu);
-        offering = false;
-        offer_until = 0;
-        auth.offer_code[0] = '\0';
-        pthread_mutex_unlock(&st_mu);
-    }
-}
-
-/* A pairing asked for (net_pair_request): one session to the offering
- * device, with the code its screen shows. On a pairing the household key
- * it hands over becomes this device's, and is kept where the key is kept. */
-static void run_pair_request(void)
-{
-    hc_announce_addr one;
-    hc_sync_result res;
-    char path[600], sid[16];
-    uint64_t t0 = plat_mono_ms();
-
-    memset(&one, 0, sizeof(one));
-    one.family = 4u;
-    one.bytes[0] = (uint8_t)(pair_addr >> 24);
-    one.bytes[1] = (uint8_t)(pair_addr >> 16);
-    one.bytes[2] = (uint8_t)(pair_addr >> 8);
-    one.bytes[3] = (uint8_t)pair_addr;
-    memset(&res, 0, sizeof(res));
-    memset(&pair_key, 0, sizeof(pair_key));
-    auth.household = &pair_key; /* what the offer hands over lands here */
-    auth.offer_code[0] = '\0';
-    (void)snprintf(auth.request_code, sizeof(auth.request_code), "%s", pair_code);
-    pair_answer = pair_auto ? 1 : 0;
-    plat_wake_lock(SESSION_LEASE_MS);
-    bool ok = session_initiator(store, HC_NET_TCP_PORT, &one, 1u, &auth, &res);
-    plat_wake_release();
-    auth.household = &key;
-    auth.request_code[0] = '\0';
-    res.ms = (uint32_t)(plat_mono_ms() - t0);
-    res.ok = ok;
-    session_end("pairing", res.peer[0] ? res.peer : "the offering device", ok, &res);
-    if(!ok || !res.paired) return;
-    memcpy(key.bytes, pair_key.bytes, HC_SEAL_KEY_BYTES);
-    hc_seal_key_fingerprint(&key, key_fp);
-    (void)snprintf(path, sizeof(path), "%s/net.key", state_dir);
-    short_id(sid, sizeof(sid), res.peer);
-    if(file_write(path, key.bytes, HC_SEAL_KEY_BYTES)) {
-        plat_log("pair: paired with %s: the household key is the one handed over, key %s",
-            sid, key_fp);
-    }
-    else {
-        plat_log("pair: paired with %s, but the household key cannot be kept in %s", sid, path);
-    }
+    queue_respond_fd(fd);
 }
 
 static void on_datagram(const uint8_t *buf, size_t n, const struct sockaddr_in *src, uint32_t dst)
 {
     hc_announce a;
-    if(!hc_announce_open(&key, buf, n, plat_unix_ms(), &a)) {
+    hc_seal_key k;
+    key_snapshot(&k);
+    if(!hc_announce_open(&k, buf, n, plat_unix_ms(), &a)) {
         bump(&st.datagrams_bad, 1); /* not ours, not this household's, or replayed */
         return;
     }
@@ -811,7 +1172,7 @@ static void on_datagram(const uint8_t *buf, size_t n, const struct sockaddr_in *
         search_on = false; /* a peer answered: the search stops */
         plat_log("net: answer from %s at %s", sid, ip);
         const hc_peer *p = peers_find(sdev);
-        if(p != NULL) run_initiator(sdev, p->tcp_port, p->addr, p->n_addr);
+        if(p != NULL) queue_initiator(sdev, p->tcp_port, p->addr, p->n_addr);
         return;
     }
     /* a knock or an announcement: answer to the sender's listener port,
@@ -851,19 +1212,25 @@ static void status_refresh(void)
     if(exempt_ticks == 0) exempt = plat_battery_exempt();
     exempt_ticks = (exempt_ticks + 1u) % 10u;
     st.battery_exempt = exempt;
-    hc_store_stats counts;
-    hc_store_info(store, &counts);
-    st.events = counts.events;
-    st.own_events = counts.own;
+    st.events = cached_events;
+    st.own_events = cached_own;
+    uint64_t seq_to_save = cached_own_seq;
     size_t n = 0;
     const hc_peer *peers = peers_all(&n);
     st.peers = n;
     size_t used = 0;
     st.peers_text[0] = '\0';
+    const uint64_t wall = plat_unix_ms();
+    bool missing = false;
     for(size_t i = 0; i < n; i++) {
         char sid[16], line[160];
         short_id(sid, sizeof(sid), peers[i].dev);
-        uint64_t ago = (peers[i].last_ms != 0) ? (plat_unix_ms() - peers[i].last_ms) / 1000u : 0;
+        uint64_t ago = (peers[i].last_ms != 0 && wall > peers[i].last_ms)
+            ? (wall - peers[i].last_ms) / 1000u : 0;
+        if(peers[i].last_ms == 0 || (wall > peers[i].last_ms
+            && wall - peers[i].last_ms > 24ull * 3600ull * 1000ull)) {
+            missing = true;
+        }
         int w = snprintf(line, sizeof(line), "%s  %us ago  %zu addr\n", sid,
             (unsigned)ago, peers[i].n_addr);
         if(w < 0 || used + (size_t)w >= sizeof(st.peers_text)) break;
@@ -871,12 +1238,13 @@ static void status_refresh(void)
         used += (size_t)w;
         st.peers_text[used] = '\0';
     }
+    st.peer_missing = missing;
     pthread_mutex_unlock(&st_mu);
     /* the device's sequence as high as it has ever been, kept on disk: the
      * net thread's alone, as the store is */
-    if(store != NULL && hc_store_own_seq(store) > floor_kept) {
-        if(floor_save(state_dir, hc_store_own_seq(store))) {
-            floor_kept = hc_store_own_seq(store);
+    if(store != NULL && seq_to_save > floor_kept) {
+        if(floor_save(state_dir, seq_to_save)) {
+            floor_kept = seq_to_save;
         }
     }
 }
@@ -906,32 +1274,39 @@ void net_foreground(bool on)
     (void)post(on ? 'f' : 'b', 0);
 }
 void net_announce(void) { (void)post('a', 0); }
-void net_quiet(void) { quiet = true; }
+void net_quiet(void) { atomic_store_explicit(&quiet, true, memory_order_release); }
 void net_knock(void) { (void)post('k', 0); }
 void net_search_slow(void) { (void)post('s', 0); }
 void net_search_aggressive(void) { (void)post('g', 0); }
 void net_add_events(uint32_t count)
 {
-    if(wake_pipe[1] < 0) {
+    pthread_mutex_lock(&pre_mu);
+    bool ready = wake_pipe[1] >= 0;
+    if(!ready) {
         pending_add += count; /* the thread is not there yet: it takes them at start */
-        return;
     }
-    (void)post('e', count);
+    pthread_mutex_unlock(&pre_mu);
+    if(ready) (void)post('e', count);
 }
 
 void net_wipe(void)
 {
+    pthread_mutex_lock(&pre_mu);
     wipe_wanted = true;
+    pthread_mutex_unlock(&pre_mu);
 }
 
 static void bundle_ask(uint32_t which, const char *file, const char *passphrase)
 {
     if(file == NULL || passphrase == NULL || file[0] == '\0') return;
     if(strlen(file) + 1u > HC_BUNDLE_NAME_MAX || strlen(passphrase) + 1u > HC_LAB_PASS_MAX) return;
+    pthread_mutex_lock(&pre_mu);
     (void)snprintf(bundle_name[which], HC_BUNDLE_NAME_MAX, "%s", file);
     (void)snprintf(bundle_pass[which], HC_LAB_PASS_MAX, "%s", passphrase);
-    bundle_wanted[which] = true;
-    if(wake_pipe[1] >= 0) (void)post('B', which);
+    bool ready = wake_pipe[1] >= 0;
+    if(!ready) bundle_wanted[which] = true;
+    pthread_mutex_unlock(&pre_mu);
+    if(ready) (void)post('B', which);
 }
 
 void net_bundle_export(const char *file, const char *passphrase)
@@ -947,9 +1322,14 @@ void net_bundle_import(const char *file, const char *passphrase)
 void net_skip(const char *ip)
 {
     struct in_addr a;
-    if(inet_pton(AF_INET, ip, &a) == 1) {
-        (void)post('x', ntohl(a.s_addr));
+    if(inet_pton(AF_INET, ip, &a) != 1) return;
+    pthread_mutex_lock(&pre_mu);
+    bool ready = wake_pipe[1] >= 0;
+    if(!ready && pending_skip_n < SKIP_MAX) {
+        pending_skip[pending_skip_n++] = ntohl(a.s_addr);
     }
+    pthread_mutex_unlock(&pre_mu);
+    if(ready) (void)post('x', ntohl(a.s_addr));
 }
 
 /* ---------------- pairing (12 §7.6) ---------------- */
@@ -958,12 +1338,12 @@ bool net_pair_offer(char code[HC_PAIR_CODE_DIGITS + 1u])
 {
     if(!hc_pair_code(code)) return false;
     pthread_mutex_lock(&st_mu);
-    (void)snprintf(auth.offer_code, sizeof(auth.offer_code), "%s", code);
-    auth.safety[0] = '\0';
+    (void)snprintf(offer_code, sizeof(offer_code), "%s", code);
+    pair_safety[0] = '\0';
     offering = true;
     offer_until = plat_unix_ms() + PAIR_OFFER_MS;
     pthread_mutex_unlock(&st_mu);
-    pair_answer = 0;
+    atomic_store_explicit(&pair_answer, 0, memory_order_release);
     plat_log("pair: an offer is open for five minutes: the code is %s", code);
     return true;
 }
@@ -973,9 +1353,10 @@ void net_pair_cancel(void)
     pthread_mutex_lock(&st_mu);
     offering = false;
     offer_until = 0;
-    auth.offer_code[0] = '\0';
-    auth.safety[0] = '\0';
+    offer_code[0] = '\0';
+    pair_safety[0] = '\0';
     pthread_mutex_unlock(&st_mu);
+    atomic_store_explicit(&pair_answer, 2, memory_order_release);
 }
 
 bool net_pair_safety(char out[HC_SAFETY_TEXT + 1u])
@@ -983,28 +1364,35 @@ bool net_pair_safety(char out[HC_SAFETY_TEXT + 1u])
     bool shown;
 
     pthread_mutex_lock(&st_mu);
-    shown = (auth.safety[0] != '\0');
-    if(shown) memcpy(out, auth.safety, HC_SAFETY_TEXT + 1u);
+    shown = (pair_safety[0] != '\0');
+    if(shown) memcpy(out, pair_safety, HC_SAFETY_TEXT + 1u);
     pthread_mutex_unlock(&st_mu);
     return shown;
 }
 
 void net_pair_answer(bool match)
 {
-    pair_answer = match ? 1 : 2;
+    atomic_store_explicit(&pair_answer, match ? 1 : 2, memory_order_release);
 }
 
 void net_pair_auto(void)
 {
-    pair_auto = true;
+    atomic_store_explicit(&pair_auto, true, memory_order_release);
 }
 
 void net_pair_request(uint32_t addr, const char *code)
 {
+    pthread_mutex_lock(&st_mu);
     pair_addr = addr;
     (void)snprintf(pair_code, sizeof(pair_code), "%.6s", code);
-    if(started) (void)post('P', 0);
-    else pair_wanted = true;
+    if(wake_pipe[1] >= 0) {
+        pthread_mutex_unlock(&st_mu);
+        (void)post('P', 0);
+    }
+    else {
+        pair_wanted = true;
+        pthread_mutex_unlock(&st_mu);
+    }
 }
 
 
@@ -1021,28 +1409,38 @@ static void command(uint8_t cmd, uint32_t arg)
             search_start(SEARCH_SLOW_MS, SEARCH_SLOW_LIMIT);
             break;
         case 'g':
+            announce_broadcast_once();
             search_start(SEARCH_FAST_MS, SEARCH_FAST_LIMIT);
             break;
         case 'x':
             if(n_skip < SKIP_MAX) skip[n_skip++] = arg;
             break;
         case 'e':
-            if(add_notes(arg)) plat_log("store: a group of %u note(s) written, up to sequence %llu",
-                arg, (unsigned long long)hc_store_own_seq(store));
+            if(add_notes(arg)) {
+                pthread_mutex_lock(&st_mu);
+                uint64_t seq = cached_own_seq;
+                pthread_mutex_unlock(&st_mu);
+                plat_log("store: a group of %u note(s) written, up to sequence %llu",
+                    arg, (unsigned long long)seq);
+            }
             else plat_log("store: the group was not written");
             break;
         case 'P':
-            run_pair_request();
+            queue_pair_request();
             break;
         case 'B':
-            bundle_wanted[arg] = false;
-            do_bundle(arg);
+            if(arg < 2u) {
+                pthread_mutex_lock(&pre_mu);
+                bundle_wanted[arg] = false;
+                pthread_mutex_unlock(&pre_mu);
+                do_bundle(arg);
+            }
             break;
         case 'f':
             foreground = true;
             plat_multicast_lock(true);
             announce_gap = ANNOUNCE_MIN_MS;
-            announce_at = quiet ? 0 : plat_mono_ms();
+            announce_at = atomic_load_explicit(&quiet, memory_order_acquire) ? 0 : plat_mono_ms();
             break;
         case 'b':
             foreground = false;
@@ -1138,16 +1536,28 @@ static void *net_thread(void *arg)
     bool front = foreground_wanted;
     pthread_mutex_unlock(&st_mu);
     if(front) command('f', 0);
-    if(pending_add != 0) {
-        command('e', pending_add);
-        pending_add = 0;
-    }
-    if(pair_wanted) { /* a pairing asked for before this thread existed */
-        pair_wanted = false;
-        run_pair_request();
-    }
+    pthread_mutex_lock(&pre_mu);
+    uint32_t add = pending_add;
+    pending_add = 0;
+    pthread_mutex_unlock(&pre_mu);
+    if(add != 0) command('e', add);
+    pthread_mutex_lock(&st_mu);
+    bool want_pair = pair_wanted; /* a pairing asked for before this thread existed */
+    pair_wanted = false;
+    pthread_mutex_unlock(&st_mu);
+    if(want_pair) queue_pair_request();
+    pthread_mutex_lock(&pre_mu);
+    size_t pre_skip = pending_skip_n;
+    pending_skip_n = 0;
+    uint32_t skips[SKIP_MAX];
+    for(size_t i = 0; i < pre_skip; i++) skips[i] = pending_skip[i];
+    pthread_mutex_unlock(&pre_mu);
+    for(size_t i = 0; i < pre_skip; i++) command('x', skips[i]);
     for(uint32_t which = 0; which < 2u; which++) { /* asked for before this thread existed */
-        if(bundle_wanted[which]) command('B', which);
+        pthread_mutex_lock(&pre_mu);
+        bool want_bundle = bundle_wanted[which];
+        pthread_mutex_unlock(&pre_mu);
+        if(want_bundle) command('B', which);
     }
     status_refresh();
     while(running) {
@@ -1172,6 +1582,7 @@ static void *net_thread(void *arg)
             plat_wake_release();
         }
         if(search_on && now >= search_at) search_step();
+        maybe_auto_search(now);
         status_refresh();
     }
     plat_log("net: the thread stops");
@@ -1212,6 +1623,7 @@ static bool sockets_open(void)
 bool net_start(const char *dir, const char *passphrase)
 {
     (void)mkdir(dir, 0700);
+    (void)chmod(dir, 0700);
     (void)snprintf(state_dir, sizeof(state_dir), "%s", dir);
     pthread_mutex_lock(&start_mu);
     if(started) {
@@ -1227,7 +1639,8 @@ bool net_start(const char *dir, const char *passphrase)
         char path[600];
         (void)snprintf(path, sizeof(path), "%s/contacts.log", dir);
         contact_log = fopen(path, "a");
-        ok = pthread_create(&thread, NULL, net_thread, NULL) == 0;
+        ok = pthread_create(&worker_thread, NULL, session_worker_thread, NULL) == 0;
+        if(ok) ok = pthread_create(&thread, NULL, net_thread, NULL) == 0;
     }
     start_failed = !ok;
     if(!ok) plat_log("net: cannot start");

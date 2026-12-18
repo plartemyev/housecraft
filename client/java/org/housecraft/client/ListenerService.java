@@ -29,8 +29,9 @@ public class ListenerService extends Service {
     private static final int NOTICE = 1;
     /** D51: the quarter of an hour between knocks. */
     private static final long KNOCK_PERIOD_MS = 15L * 60L * 1000L;
-    /** What a knock may take with its answers (net.c holds the same). */
-    private static final int KNOCK_HOLD_MS = 9000;
+    /** Short bridge lease while the net thread posts its own, only when it
+     * actually has a peer to ask; no peer leaves the lock to expire at once. */
+    private static final int KNOCK_HOLD_MS = 2000;
 
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback networks;

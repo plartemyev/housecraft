@@ -138,11 +138,13 @@ static bool write_file(const char *path, const unsigned char *buf, size_t len,
 	if(f == NULL) {
 		return fail(err, errsz, "cannot write the TLS identity", 0);
 	}
-	ok = fwrite(buf, 1, len, f) == len;
+	ok = fwrite(buf, 1, len, f) == len && fflush(f) == 0;
+	if(ok) ok = fchmod(fileno(f), 0600) == 0;
+	if(ok) ok = fsync(fileno(f)) == 0;
 	if(fclose(f) != 0) {
 		ok = false;
 	}
-	if(ok && (chmod(tmp, 0600) != 0 || rename(tmp, path) != 0)) {
+	if(ok && rename(tmp, path) != 0) {
 		ok = false;
 	}
 	if(!ok) {

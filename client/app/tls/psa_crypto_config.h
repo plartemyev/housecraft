@@ -31,6 +31,10 @@
 #define PSA_WANT_KEY_TYPE_RAW_DATA 1
 
 #define MBEDTLS_PSA_CRYPTO_C
+/* the crypto library's global state is mutex-protected: the host tests run
+ * both TLS ends in one process, and no caller has to rely on one thread */
+#define MBEDTLS_THREADING_C 1
+#define MBEDTLS_THREADING_PTHREAD 1
 /* the generator and where it is seeded from: the operating system */
 #define MBEDTLS_PSA_BUILTIN_GET_ENTROPY
 #define MBEDTLS_HMAC_DRBG_C

@@ -65,9 +65,9 @@ static hc_store *a, *b;
 /* Two devices of this test, their session parameters, and the answers their
  * "people" give to a safety number. Both run in one process, so both ends
  * of the TLS channel hold the one TLS identity the process made. */
-static hc_identity id_a, id_b;
+static hc_identity id_a, id_b, id_c;
 static hc_session_auth auth_a, auth_b;
-static volatile int answer_a, answer_b;
+static atomic_int answer_a, answer_b;
 static hc_seal_key household, household_b;
 
 /* count notes of one group, written to s. */
@@ -224,7 +224,8 @@ static void own_record(hc_store *s, const hc_identity *id)
 }
 
 /* An event of a third device, put into s as a message would bring it. */
-static void third_says(hc_store *s, const char *dev, uint64_t seq, const char *payload)
+static void third_says(hc_store *s, const char *dev, uint64_t seq,
+	const char *type, const char *payload)
 {
 	hc_event_head head;
 	hc_hlc hlc = { 0, 0 };
@@ -235,18 +236,30 @@ static void third_says(hc_store *s, const char *dev, uint64_t seq, const char *p
 	(void)snprintf(head.dev, sizeof(head.dev), "%s", DEV_C);
 	head.seq = seq;
 	hc_hlc_now(&hlc, 1797400000000ull + seq, head.hlc);
-	(void)snprintf(head.type, sizeof(head.type), "device.upsert");
+	(void)snprintf(head.type, sizeof(head.type), "%s", type);
 	head.version = 1;
 	head.payload = payload;
 	head.payload_len = strlen(payload);
 	(void)hc_buf_init(&env, 1024u);
-	if(hc_event_build(&env, &head)) {
+	if(hc_event_sign(&head, &id_c) && hc_event_build(&env, &head)) {
 		ev.json = env.data;
 		ev.len = env.len;
 		(void)hc_store_apply(s, &ev, 1);
 	}
 	hc_buf_free(&env);
 	(void)dev;
+}
+
+static void store_identity(hc_store *s, const hc_identity *id)
+{
+	expect(hc_store_set_identity(s, id), "hc_store_set_identity", "refused");
+	hc_identity *all[3] = { &id_a, &id_b, &id_c };
+	for(size_t i = 0; i < 3u; i++) {
+		char text[HC_IDENTITY_PK_TEXT];
+		hc_identity_public_text(all[i], text);
+		expect(hc_store_trust_device(s, all[i]->dev, text), "hc_store_trust_device",
+			"refused");
+	}
 }
 
 /* The offering side's person (b is the listener, so b offers): the answer
@@ -256,7 +269,7 @@ static void *confirm_later(void *arg)
 	const int match = *(const int *)arg;
 
 	(void)usleep(300000);
-	answer_b = match ? 1 : 2;
+	atomic_store_explicit(&answer_b, match ? 1 : 2, memory_order_release);
 	return NULL;
 }
 
@@ -276,8 +289,8 @@ static bool pair(int match, bool right_code, hc_sync_result *caller, hc_sync_res
 	}
 	auth_b.safety[0] = '\0';
 	auth_a.safety[0] = '\0';
-	answer_b = 0;
-	answer_a = 1;
+	atomic_store_explicit(&answer_b, 0, memory_order_release);
+	atomic_store_explicit(&answer_a, 1, memory_order_release);
 	(void)pthread_create(&person, NULL, confirm_later, &arg);
 	ok = session(caller, listener);
 	(void)pthread_join(person, NULL);
@@ -301,8 +314,8 @@ static void test_pairing(void)
 	randombytes_buf(seed, sizeof(seed));
 	(void)hc_identity_from_seed(&stranger, DEV_C, seed);
 	auth_a.id = &stranger;
-	answer_a = 1;
-	answer_b = 1;
+	atomic_store_explicit(&answer_a, 1, memory_order_release);
+	atomic_store_explicit(&answer_b, 1, memory_order_release);
 	expect(!session(&caller, &listener), "a stranger", "a session with a device in no directory ran");
 	expect(caller.refused && listener.refused, "a stranger", "not refused by the handshake");
 	expect(strstr(listener.why, "no directory") != NULL, "a stranger", listener.why);
@@ -337,7 +350,7 @@ static void test_pairing(void)
 	(void)snprintf(payload, sizeof(payload),
 		"{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\",\"revoked_at\":\"%s\"}",
 		DEV_A, text, hlc);
-	third_says(b, DEV_A, 1u, payload);
+	third_says(b, DEV_A, 1u, "device.upsert", payload);
 	expect(!session(&caller, &listener), "a revoked device", "the session ran");
 	expect(listener.refused && strstr(listener.why, "revoked") != NULL, "a revoked device",
 		listener.why);
@@ -345,8 +358,19 @@ static void test_pairing(void)
 	(void)snprintf(payload, sizeof(payload),
 		"{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\",\"revoked_at\":null}",
 		DEV_A, text);
-	third_says(b, DEV_A, 2u, payload);
+	third_says(b, DEV_A, 2u, "device.upsert", payload);
 	expect(session(&caller, &listener), "a device made whole again", "the session was refused");
+	/* a soft-deleted device is out of the directory too */
+	(void)snprintf(payload, sizeof(payload), "{\"id\":\"%s\"}", DEV_A);
+	third_says(b, DEV_A, 3u, "device.delete", payload);
+	expect(!session(&caller, &listener), "a deleted device", "the session ran");
+	expect(listener.refused && strstr(listener.why, "no directory") != NULL,
+		"a deleted device", listener.why);
+	(void)printf("session: a deleted device: %s\n", listener.why);
+	(void)snprintf(payload, sizeof(payload),
+		"{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\"}", DEV_A, text);
+	third_says(b, DEV_A, 4u, "device.upsert", payload);
+	expect(session(&caller, &listener), "a deleted device restored", "the session was refused");
 }
 
 /* A phone restored from an older bundle: it holds its device's events above
@@ -406,6 +430,7 @@ static void test_restored(void)
 		fail("hc_store_open", "refused");
 		return;
 	}
+	store_identity(a, &id_a);
 	const size_t read = hc_store_apply(a, kept, k);
 	if(read != k) {
 		(void)printf("  the restore: apply gave %zu of %zu: %s\n", read, k, hc_store_error(a));
@@ -453,6 +478,8 @@ int main(int argc, char *argv[])
 	(void)hc_identity_from_seed(&id_a, DEV_A, seed);
 	randombytes_buf(seed, sizeof(seed));
 	(void)hc_identity_from_seed(&id_b, DEV_B, seed);
+	randombytes_buf(seed, sizeof(seed));
+	(void)hc_identity_from_seed(&id_c, DEV_C, seed);
 	randombytes_buf(household.bytes, HC_SEAL_KEY_BYTES);
 	auth_a.id = &id_a;
 	auth_a.answer = &answer_a;
@@ -466,6 +493,8 @@ int main(int argc, char *argv[])
 		(void)printf("FAIL hc_store_open: %s\n", err);
 		return 1;
 	}
+	store_identity(a, &id_a);
+	store_identity(b, &id_b);
 	own_record(a, &id_a);
 	own_record(b, &id_b);
 	test_pairing();
@@ -516,8 +545,8 @@ int main(int argc, char *argv[])
 	stats(a, &ea, &oa, &fa);
 	stats(b, &eb, &ob, &fb);
 	/* the notes, the two devices' records and the third device's two events */
-	expect(ea == eb && ea == 3524u && fa == 0 && fb == 0, "the stores",
-		"not 3,524 events on both, or some not folded");
+	expect(ea == eb && ea == 3526u && fa == 0 && fb == 0, "the stores",
+		"not 3,526 events on both, or some not folded");
 	(void)printf("session: %zu events in %llu ms over TLS on the loopback, %llu us an event\n",
 		listener.events_out, (unsigned long long)ms,
 		(unsigned long long)(ms * 1000ull / 3500u));

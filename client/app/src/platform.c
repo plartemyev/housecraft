@@ -24,7 +24,12 @@ static char ring[LOG_RING_LINES][LOG_LINE_BYTES];
 static size_t ring_next; /* the line the next entry overwrites */
 static pthread_mutex_t log_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct timespec started;
-static bool started_set;
+static pthread_once_t started_once = PTHREAD_ONCE_INIT;
+
+static void started_init(void)
+{
+    (void)clock_gettime(CLOCK_MONOTONIC, &started);
+}
 
 uint64_t plat_unix_ms(void)
 {
@@ -36,10 +41,7 @@ uint64_t plat_unix_ms(void)
 uint64_t plat_mono_ms(void)
 {
     struct timespec ts;
-    if(!started_set) {
-        (void)clock_gettime(CLOCK_MONOTONIC, &started);
-        started_set = true;
-    }
+    (void)pthread_once(&started_once, started_init);
     if(clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     uint64_t now = (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
     uint64_t t0 = (uint64_t)started.tv_sec * 1000u + (uint64_t)started.tv_nsec / 1000000u;
@@ -153,6 +155,10 @@ const char *android_state_dir(void)
     bool attached = false;
     if(!thread_env(&env, &attached)) return NULL;
     jstring jdir = (jstring)(*env)->CallObjectMethod(env, bridge, mid_dir);
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        jdir = NULL;
+    }
     if(jdir != NULL) {
         const char *utf = (*env)->GetStringUTFChars(env, jdir, NULL);
         if(utf != NULL) {
@@ -160,7 +166,7 @@ const char *android_state_dir(void)
             (*env)->ReleaseStringUTFChars(env, jdir, utf);
         }
     }
-    (*env)->DeleteLocalRef(env, jdir);
+    if(jdir != NULL) (*env)->DeleteLocalRef(env, jdir);
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
     return dir;
 }
@@ -172,6 +178,10 @@ bool plat_battery_exempt(void)
     bool attached = false;
     if(!thread_env(&env, &attached)) return false;
     jboolean exempt = (*env)->CallBooleanMethod(env, bridge, mid_exempt);
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        exempt = JNI_FALSE;
+    }
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
     return exempt == JNI_TRUE;
 }
@@ -183,6 +193,9 @@ static void bridge_call(jmethodID mid, bool on, int ms)
     bool attached = false;
     if(mid == NULL || bridge == NULL || !thread_env(&env, &attached)) return;
     (*env)->CallVoidMethod(env, bridge, mid, (jboolean)(on ? JNI_TRUE : JNI_FALSE), (jint)ms);
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+    }
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
 }
 

@@ -8,7 +8,7 @@
 #
 # Requires: cmake, ninja, a JDK (javac), the autotools and make (for
 # libsodium, third_party/libsodium.sh); for android: the NDK and the SDK
-# with build-tools 36, platforms android-35+ (aapt2, d8, zipalign,
+# with build-tools 36, platforms android-36 (aapt2, d8, zipalign,
 # apksigner are found through SDL_ANDROID_HOME).
 set -eu
 

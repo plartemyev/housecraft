@@ -183,15 +183,17 @@ static void display_remake(int32_t w, int32_t h)
     if(remake_w == HC_LOGICAL_W && remake_h == HC_LOGICAL_H) return;
     SDL_Log("display_remake %dx%d at t=%u", HC_LOGICAL_W, HC_LOGICAL_H,
             (uint32_t)SDL_GetTicks());
-    remake_w = HC_LOGICAL_W;
-    remake_h = HC_LOGICAL_H;
-    free(draw_buf);
-    draw_stride = lv_draw_buf_width_to_stride(HC_LOGICAL_W, LV_COLOR_FORMAT_ARGB8888);
-    draw_buf = malloc(draw_stride * (uint32_t)HC_LOGICAL_H);
-    if(draw_buf == NULL) {
+    uint32_t stride = lv_draw_buf_width_to_stride(HC_LOGICAL_W, LV_COLOR_FORMAT_ARGB8888);
+    uint8_t *fresh = malloc(stride * (uint32_t)HC_LOGICAL_H);
+    if(fresh == NULL) {
         SDL_Log("display buffer allocation failed");
         return;
     }
+    remake_w = HC_LOGICAL_W;
+    remake_h = HC_LOGICAL_H;
+    free(draw_buf);
+    draw_stride = stride;
+    draw_buf = fresh;
     lv_display_set_resolution(disp, HC_LOGICAL_W, HC_LOGICAL_H);
     lv_display_set_buffers(disp, draw_buf, NULL,
                            draw_stride * (uint32_t)HC_LOGICAL_H,
@@ -400,8 +402,12 @@ static bool font_data_load(void)
         free(buf);
         return false;
     }
-    buf = realloc(buf, have);
-    font_data = buf;
+    uint8_t *grown = realloc(buf, have);
+    if(grown == NULL) {
+        free(buf);
+        return false;
+    }
+    font_data = grown;
     font_data_size = have;
     SDL_Log("font data loaded, %u kB", (unsigned)(have / 1024u));
     return true;

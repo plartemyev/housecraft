@@ -41,6 +41,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,18 @@ typedef struct {
     int fd;
     hc_tls *tls;
 } hc_wire;
+
+static pthread_mutex_t store_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void session_store_lock(void)
+{
+    pthread_mutex_lock(&store_mu);
+}
+
+void session_store_unlock(void)
+{
+    pthread_mutex_unlock(&store_mu);
+}
 
 static bool send_all(hc_wire *w, const char *p, size_t n)
 {
@@ -154,19 +167,22 @@ static bool step(hc_store *store, hc_wire *w, hc_buf *frame, hc_sync_event *page
         return false;
     }
     hc_store_stats before, after;
+    char store_err[256] = "";
+    session_store_lock();
     hc_store_info(store, &before);
     size_t kept = hc_store_apply(store, msg.events, msg.n);
     hc_store_info(store, &after);
+    (void)snprintf(store_err, sizeof(store_err), "%s", hc_store_error(store));
+    session_store_unlock();
     if(kept == SIZE_MAX) { /* the transaction failed: nothing was applied */
-        plat_log("store: the message was not applied: %s", hc_store_error(store));
+        plat_log("store: the message was not applied: %s", store_err);
         kept = 0;
     }
     res->events_in += kept;
     if(after.refused != before.refused || after.failed != before.failed
         || (msg.n > 0 && after.events == before.events)) {
         plat_log("store: of %zu event(s), %zu kept, %zu not passing the check, %zu not folded: %s",
-            msg.n, kept, after.refused - before.refused, after.failed - before.failed,
-            hc_store_error(store));
+            msg.n, kept, after.refused - before.refused, after.failed - before.failed, store_err);
     }
     if(msg.n > 0 && kept == 0 && !msg.more) {
         (*stagnant)++; /* a page of the peer's last, all of it held already */
@@ -180,10 +196,12 @@ static bool step(hc_store *store, hc_wire *w, hc_buf *frame, hc_sync_event *page
     }
     hc_vc vc;
     hc_hold hold;
+    session_store_lock();
     hc_store_clock(store, &vc, &hold);
     bool more = false;
     size_t n = hc_store_page(store, &msg.vc, &msg.hold, HC_SYNC_MAX_EVENTS,
         SYNC_PAGE_BYTES, page, &more);
+    session_store_unlock();
     hc_arena_free(&a);
     if(getenv("HC_NET_TRACE") != NULL) {
         char line[512];
@@ -240,15 +258,20 @@ static bool exchange(hc_store *store, hc_wire *w, bool initiator, hc_sync_result
     return ok;
 }
 
-static void set_timeouts(int fd)
+static void set_timeouts_ms(int fd, uint32_t ms)
 {
     struct timeval tv;
-    tv.tv_sec = SYNC_IO_TIMEOUT_MS / 1000;
-    tv.tv_usec = (SYNC_IO_TIMEOUT_MS % 1000) * 1000;
+    tv.tv_sec = (time_t)(ms / 1000u);
+    tv.tv_usec = (suseconds_t)((ms % 1000u) * 1000u);
     (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     int one = 1;
     (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+}
+
+static void set_timeouts(int fd)
+{
+    set_timeouts_ms(fd, SYNC_IO_TIMEOUT_MS);
 }
 
 /* ─────────────────────────── the handshake ─────────────────────────── */
@@ -267,9 +290,13 @@ static dir_word directory(hc_store *store, const char *dev,
     dir_word word = DIR_UNKNOWN;
 
     (void)snprintf(sql, sizeof(sql),
-        "SELECT public_key, COALESCE(revoked_at, '') FROM device WHERE id = '%s'", dev);
+        "SELECT public_key, COALESCE(revoked_at, '') FROM device"
+        " WHERE id = '%s' AND deleted_at IS NULL", dev);
     (void)hc_buf_init(&out, 512u);
-    if(hc_store_dump(store, sql, &out) && out.len < sizeof(text)) {
+    session_store_lock();
+    bool dumped = hc_store_dump(store, sql, &out);
+    session_store_unlock();
+    if(dumped && out.len < sizeof(text)) {
         memcpy(text, out.data, out.len);
         text[out.len] = '\0';
         const size_t key = strcspn(text, "\t\n");
@@ -351,6 +378,7 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
     const hc_hello *peer;
     dir_word word;
     bool paired = false;
+    bool handover = false;
     bool ok;
 
     tls_own_hash(own);
@@ -373,30 +401,47 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
     if(word == DIR_REVOKED) {
         return refuse(why, cap, "the directory holds this device as revoked");
     }
+    /* a pairing request must prove the code, even when the directory
+     * already knows the asking device (a retry after a broken exchange) */
+    if(!initiator && peer->pair && !hc_pair_proof_ok(auth->offer_code, peer)) {
+        return refuse(why, cap, "no pairing is offered for this code");
+    }
     if(word == DIR_UNKNOWN) {
         /* this side asked to pair, or the peer did and proves the code */
-        const bool pairing = initiator ? (auth->request_code[0] != '\0')
-            : hc_pair_proof_ok(auth->offer_code, peer);
+        const bool pairing = initiator ? (auth->request_code[0] != '\0') : peer->pair;
         if(!pairing) {
             return refuse(why, cap, initiator ? "the device is in no directory, and this device asked not to pair"
-                : (peer->pair ? "no pairing is offered for this code"
-                   : "the device is in no directory, and asks not to pair"));
+                : "the device is in no directory, and asks not to pair");
         }
         hc_safety_number(auth->id->pk, peer->pk, auth->safety);
+        if(auth->on_safety != NULL) {
+            auth->on_safety(auth->ctx, auth->safety);
+        }
         plat_log("pair: the safety number of %.6s and %.6s: %s", auth->id->dev + 30,
             peer->dev + 30, auth->safety);
         const uint64_t until = plat_unix_ms() + PAIR_WAIT_MS;
-        while(*auth->answer == 0 && plat_unix_ms() < until) {
+        while(atomic_load_explicit(auth->answer, memory_order_acquire) == 0
+            && plat_unix_ms() < until) {
             (void)usleep(50000);
         }
-        if(*auth->answer != 1) {
+        if(atomic_load_explicit(auth->answer, memory_order_acquire) != 1) {
             return refuse(why, cap, "the safety number was not confirmed on this device");
         }
         memcpy(trusted, peer->pk, HC_IDENTITY_PK);
         paired = true;
+        handover = true;
+    }
+    if(initiator && auth->request_code[0] != '\0') {
+        handover = true; /* the requesting side always receives the key */
+    }
+    if(!initiator && peer->pair) {
+        handover = true; /* code proof checked above */
     }
     if(initiator && memcmp(b.cert, seen, HC_HANDSHAKE_HASH) != 0) {
         return refuse(why, cap, "the certificate signed is not the one the channel presented");
+    }
+    if(handover) {
+        set_timeouts_ms(w->fd, PAIR_WAIT_MS + 30000u);
     }
     /* recv_frame appends: each buffer starts empty */
     h->sig.len = 0;
@@ -411,15 +456,19 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
             && send_frame(w, h->sig.data, h->sig.len) && (h->sig.len = 0, recv_frame(w, &h->sig)) == 0
             && hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b);
     }
+    if(handover) {
+        set_timeouts(w->fd);
+    }
     if(!ok) {
         return refuse(why, cap, "the peer's signature does not hold under its key");
     }
     memcpy(res->peer_pk, trusted, HC_IDENTITY_PK);
     (void)snprintf(res->peer, sizeof(res->peer), "%s", peer->dev);
-    res->paired = paired;
+    res->paired = paired || handover;
     plat_log("pair: %s %.6s: %s", initiator ? "a session with" : "a session for", peer->dev + 30,
-        paired ? "paired by the safety number" : "known from the directory");
-    return !paired || household(w, initiator, auth, why, cap);
+        paired ? "paired by the safety number"
+            : (handover ? "household key handed over" : "known from the directory"));
+    return !handover || household(w, initiator, auth, why, cap);
 }
 
 static bool handshake(hc_store *store, hc_wire *w, bool initiator,
@@ -466,6 +515,8 @@ static bool run(hc_store *store, int fd, bool initiator, hc_session_auth *auth,
     bool ok;
 
     memset(&w, 0, sizeof(w));
+    int flags = fcntl(fd, F_GETFL, 0);
+    if(flags >= 0) (void)fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
     set_timeouts(fd);
     w.tls = tls_open(fd, !initiator, err, sizeof(err));
     ok = (w.tls != NULL);
@@ -538,7 +589,16 @@ bool session_initiator(hc_store *store, uint16_t port, const hc_announce_addr *a
             | (uint32_t)addr[i].bytes[3];
         int fd = connect_one(host, port);
         if(fd < 0) continue;
-        return run(store, fd, true, auth, res);
+        hc_sync_result attempt;
+        memset(&attempt, 0, sizeof(attempt));
+        const bool ok = run(store, fd, true, auth, &attempt);
+        *res = attempt;
+        if(ok) {
+            return true;
+        }
+        if(attempt.refused) {
+            return false; /* the peer answered and refused; another address will not help */
+        }
     }
     return false;
 }

@@ -9,7 +9,7 @@
 # Android configuration example:
 #   cmake -S client -B client/tmp/build-android-armeabi-v7a -G Ninja \
 #     -DCMAKE_TOOLCHAIN_FILE=$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
-#     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-21 \
+#     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24 \
 #     -DSDL_ANDROID_HOME=$ANDROID_HOME
 #   cmake --build client/tmp/build-android-armeabi-v7a --target hc-apk
 

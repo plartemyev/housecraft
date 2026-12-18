@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include "hc_announce.h"
 #include "hc_handshake.h"
@@ -33,8 +34,11 @@ typedef struct {
      * open. *answer is 0 until the user gives it, then 1 for a match and 2
      * for none. The safety number is written here for the screen. */
     char offer_code[HC_PAIR_CODE_DIGITS + 1u];
-    volatile int *answer;
+    atomic_int *answer;
     char safety[HC_SAFETY_TEXT + 1u];
+    /* Called when the safety number is ready, before the user is awaited. */
+    void (*on_safety)(void *ctx, const char *safety);
+    void *ctx;
     /* The request: the code typed on the offering device's screen. */
     char request_code[HC_PAIR_CODE_DIGITS + 1u];
     /* The household key: what an offer hands over, what a request receives. */
@@ -51,5 +55,9 @@ bool session_initiator(hc_store *store, uint16_t port,
  * closed here. */
 bool session_responder(hc_store *store, int fd, hc_session_auth *auth,
     hc_sync_result *res);
+
+/* The session worker and the net thread share the store under this lock. */
+void session_store_lock(void);
+void session_store_unlock(void);
 
 #endif /* HC_SESSION_H */

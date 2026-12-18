@@ -28,14 +28,14 @@ public class NetBridge extends ContextWrapper {
      * service's case. Pairing replaces it (spike 3). Wipe empties the store
      * before it is opened — the lab's "a phone cleared" (12 §13.3); it does
      * nothing once the thread runs. */
-    public static void start(Context context, String passphrase, boolean wipe) {
+    public static synchronized void start(Context context, String passphrase, boolean wipe) {
         if (instance == null) {
             instance = new NetBridge(context);
         }
         nativeStart(instance, passphrase, wipe);
     }
 
-    static NetBridge get() {
+    static synchronized NetBridge get() {
         return instance;
     }
 
@@ -44,14 +44,16 @@ public class NetBridge extends ContextWrapper {
         return getFilesDir().getAbsolutePath();
     }
 
-    /** Hold the processor for at most ms milliseconds, or let it go. */
-    public void wakeLock(boolean on, int ms) {
+    /** Hold the processor for at most ms milliseconds, or let it go. A
+     * newer lease replaces the old timeout instead of being ignored. */
+    public synchronized void wakeLock(boolean on, int ms) {
         if (on) {
             if (wake == null) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "housecraft:sync");
+                wake.setReferenceCounted(false);
             }
-            if (!wake.isHeld()) {
+            if (ms > 0) {
                 wake.acquire(ms);
             }
         } else if (wake != null && wake.isHeld()) {
@@ -60,7 +62,7 @@ public class NetBridge extends ContextWrapper {
     }
 
     /** Let multicast and broadcast frames in: only in front (D45). */
-    public void multicastLock(boolean on) {
+    public synchronized void multicastLock(boolean on) {
         if (multicast == null) {
             WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi == null) {

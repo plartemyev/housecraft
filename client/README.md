@@ -15,7 +15,7 @@ into the app afterwards.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
   (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
   the flush uploads into, input, filesystem, fonts), `screens.c` (the
-  spike screens, the fourth being the Sync tab); and the net code of spike 2:
+  spike screens, the fourth being the Sync tab and the fifth Pairing); and the net code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
   searches, and since spike 3 the owner of the store; `net.h` carries the
   ports and the group address), `session.c` (one synchronisation session
@@ -75,9 +75,11 @@ platform finder needs a directory named `android-N`, so the extension-named
 `android-37.0`/`37.1` do not match. `SDL_ANDROID_HOME` points at the SDK (set
 by `build.sh`).
 
-Arguments of the net code (spike 2), on the host on the command line and on
-Android in the launch intent's `args` extra
-(`am start -n org.housecraft.client/.HousecraftActivity --es args "…"`):
+Arguments of the net code (spike 2), on the host on the command line. On
+Android the launcher activity takes no extras and `HousecraftActivity` is not
+exported, so other applications cannot reach these switches or answer a
+pairing (`LauncherActivity` is the only exported entry; the lab intent path
+was removed for security):
 
 - `--hc-key <passphrase>` — the lab provision: one key for every device
   given the same phrase (a plain hash). Without it a key is made at random
@@ -94,26 +96,24 @@ Android in the launch intent's `args` extra
   alone, for a run a script drives on the host (SDL needs no display then).
 - `--hc-wipe` — the store is emptied before it opens: the lab's "a phone
   cleared" (12 §13.3). The key, the device id and the device's sequence
-  (`device.seq`) stay. On Android the activity hands it to
-  `NetBridge.start` before the store can open; once the net thread runs it
-  does nothing.
+  (`device.seq`) stay. On Android only an in-app launch could pass it (the
+  exported launcher takes no arguments); once the net thread runs it does
+  nothing.
 - `--hc-export <file>`, `--hc-import <file>`, `--hc-bundle-pass <passphrase>`
   — a bundle of the whole log written to the state directory under `<file>`
   (a path is taken as it is), or read back from there, under the passphrase
-  (../core/src/hc_bundle.h). The passphrase travels with the request: on
-  Android the listener service starts the net thread before the activity has
-  handed it anything, so the one given with `--hc-key` is not to be relied
-  on for it. The result is in the log ("bundle: written …", "bundle: read
+  (../core/src/hc_bundle.h). The passphrase travels with the request; on
+  Android the listener service can start the net thread before any in-app
+  argument is seen, so the one given with `--hc-key` is not to be relied on
+  for it. The result is in the log ("bundle: written …", "bundle: read
   …").
 - `--hc-pair-offer` — a pairing is offered when the device starts (12
   §7.6): a six-digit code in the log, good for five minutes and for one
   device. `--hc-pair-auto` answers "the numbers match" on this device
   without a screen, for a drill nobody sits at. `--hc-pair-request
   <a.b.c.d>` with `--hc-pair-code <code>` asks the device at that address
-  to pair. A real answer from a screen that has no buttons yet:
-  `am start -n org.housecraft.client/.HousecraftActivity --ez pair-answer
-  true|false` to the running activity (the lab's path; it makes another
-  instance of the activity, which answers and goes away).
+  to pair. The Pairing tab carries the same flow on the device; no intent
+  extra answers a safety number.
 
 `HC_NET_DIR` (host) is the directory of the state: the key, the device id,
 the device's sequence floor `device.seq`, the store `housecraft.db`,
@@ -340,7 +340,7 @@ Re-apply it after `third_party/update.sh SDL …`.
 
 - The events live in the core's store (../core/README.md), SQLite bundled
   (3.55.0, public domain), one engine on the host and on both ABIs. The
-  core's four tests run on the baseline device, the store test in a file too.
+  core's eight test entries run on the baseline device, the store test in a file too.
 - **The session's closing handshake had a race.** Both sides used to send a
   last empty message before closing, and the other's last send could arrive
   at a socket already closed: over the loopback every session failed after
@@ -437,7 +437,11 @@ Re-apply it after `third_party/update.sh SDL …`.
   held. Each read starts from an empty buffer now. `send` on the TLS socket
   carries `MSG_NOSIGNAL`: a refused session closed the channel under the
   peer's next write, and the signal killed the test.
-- **Not done: the pairing screens** (the code, the safety number, the two
-  buttons, the request's fields). The flow ran through the switches and
-  the intent above, the number read from each device's log; while the
-  people compare, the net thread waits and nothing else is answered.
+- **Sessions off the net thread.** Accepted connections and initiated
+  sessions run on one worker thread under a store mutex; the net thread
+  stays free for announcements, knocks, status and commands. The handshake
+  has a long socket timeout only while people compare a safety number.
+- **Pairing screens** (the code, the safety number, the two buttons, the
+  request's fields) were added on the Pairing tab after the spike; the
+  original flow ran through the switches and the number read from each log.
+  The session worker handles the wait, leaving the net thread responsive.

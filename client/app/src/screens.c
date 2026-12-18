@@ -12,6 +12,7 @@
 
 #include "screens.h"
 
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -57,7 +58,7 @@ static const item_t ITEMS[] = {
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
-#define TAB_COUNT 4U
+#define TAB_COUNT 5U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -123,7 +124,7 @@ static void list_refill(void)
         kept[i] = pool[i].idx >= need_first && pool[i].idx <= need_last;
         if(!kept[i]) {
             pool[i].idx = -1;
-            lv_obj_add_flag(pool[i].row, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(pool[i].row, true);
         }
     }
 
@@ -141,7 +142,7 @@ static void list_refill(void)
                 pool[i].idx = r;
                 lv_obj_set_y(pool[i].row, r * ROW_H);
                 row_labels_fill(&pool[i], (uint32_t)r);
-                lv_obj_remove_flag(pool[i].row, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_hidden(pool[i].row, false);
                 break;
             }
         }
@@ -172,7 +173,7 @@ static lv_obj_t * build_list(lv_obj_t * parent)
         lv_obj_set_style_pad_all(row, 0, 0);
         /* Unassigned slots pile up at y=0 with their labels still holding
          * the default text; keep them invisible until a row needs them. */
-        lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(row, true);
 
         pool[i].ru = lv_label_create(row);
         lv_obj_set_pos(pool[i].ru, 8, 6);
@@ -309,6 +310,9 @@ static void build_photo(lv_obj_t * parent)
 #define SYNC_LOG_CAP 3072u
 
 static lv_obj_t *sync_status, *sync_peers, *sync_log;
+static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
+#define AGGR_TEXT "Сеть\nAggressive"
+#define AGGR_CONFIRM "Точно?\nConfirm"
 
 static void sync_command_cb(lv_event_t * e)
 {
@@ -322,6 +326,22 @@ static void sync_command_cb(lv_event_t * e)
         case '5':    net_add_events(500); break;
         default:     break;
     }
+}
+
+static bool aggr_armed;
+static void aggressive_cb(lv_event_t * e)
+{
+    (void)e;
+    if(!aggr_armed) {
+        aggr_armed = true;
+        lv_label_set_text(aggr_lbl, AGGR_CONFIRM);
+        if(aggr_warn != NULL) lv_obj_set_hidden(aggr_warn, false);
+        return;
+    }
+    aggr_armed = false;
+    lv_label_set_text(aggr_lbl, AGGR_TEXT);
+    if(aggr_warn != NULL) lv_obj_set_hidden(aggr_warn, true);
+    net_search_aggressive();
 }
 
 static lv_obj_t *sync_button(lv_obj_t * parent, const char * text, uintptr_t cmd)
@@ -350,8 +370,11 @@ static void sync_refresh_cb(lv_timer_t * t)
         "Адреса / Addresses (%u)\n",
         st.dev, st.key_fp, st.running ? "up" : "DOWN", st.foreground ? ", in front" : "",
         st.battery_exempt ? "exempt from optimisation" : "NOT exempt", (unsigned)st.n_addr);
-    for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR; i++) {
-        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used, "%s\n", st.addr[i]);
+    for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR && used < sizeof(text); i++) {
+        int n = SDL_snprintf(text + used, sizeof(text) - used, "%s\n", st.addr[i]);
+        if(n < 0) break;
+        used += (size_t)n;
+        if(used > sizeof(text)) used = sizeof(text);
     }
     if(used < sizeof(text)) {
         used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
@@ -369,6 +392,15 @@ static void sync_refresh_cb(lv_timer_t * t)
     }
     lv_label_set_text(sync_status, text);
     lv_label_set_text(sync_peers, st.peers_text);
+    if(aggr_btn != NULL) {
+        lv_obj_set_hidden(aggr_btn, !st.peer_missing);
+        if(!st.peer_missing && aggr_armed) {
+            aggr_armed = false;
+            lv_label_set_text(aggr_lbl, AGGR_TEXT);
+            if(aggr_warn != NULL) lv_obj_set_hidden(aggr_warn, true);
+        }
+        if(aggr_warn != NULL && !aggr_armed) lv_obj_set_hidden(aggr_warn, true);
+    }
     char log[SYNC_LOG_CAP];
     plat_log_text(log, sizeof(log));
     lv_label_set_text(sync_log, log);
@@ -407,6 +439,21 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_pad_column(row2, 6, 0);
     (void)sync_button(row2, "+10\nсобытий", '1');
     (void)sync_button(row2, "+500\nсобытий", '5');
+    aggr_btn = lv_button_create(row2);
+    lv_obj_set_size(aggr_btn, LV_PCT(31), 52);
+    aggr_lbl = lv_label_create(aggr_btn);
+    lv_label_set_text(aggr_lbl, AGGR_TEXT);
+    lv_obj_center(aggr_lbl);
+    lv_obj_add_event_cb(aggr_btn, aggressive_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(aggr_btn);
+    lv_obj_set_hidden(aggr_btn, true);
+    aggr_warn = lv_label_create(parent);
+    lv_label_set_text(aggr_warn,
+        "Полный поиск спрашивает все адреса своей сети; подтвердите вторым нажатием.\n"
+        "Asks every address of your own network; press again to confirm.");
+    lv_obj_set_width(aggr_warn, LV_PCT(100));
+    lv_label_set_long_mode(aggr_warn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_hidden(aggr_warn, true);
 
     lv_obj_t * cap = lv_label_create(parent);
     lv_label_set_text(cap, "Устройства / Peers");
@@ -424,6 +471,205 @@ static void build_sync(lv_obj_t * parent)
 
     lv_timer_create(sync_refresh_cb, 1000, NULL);
     sync_refresh_cb(NULL);
+}
+
+/* ---------------- pairing (12 §7.6) ---------------- */
+
+static lv_obj_t *pair_status_lbl, *pair_addr_lbl, *pair_offer_lbl, *pair_safety_lbl;
+static lv_obj_t *pair_ip_ta, *pair_code_ta, *pair_match_btn, *pair_reject_btn;
+static bool pair_answered;
+
+static void pair_set_status(const char *text)
+{
+    if(pair_status_lbl != NULL) lv_label_set_text(pair_status_lbl, text);
+}
+
+static void pair_offer_cb(lv_event_t * e)
+{
+    (void)e;
+    char code[HC_PAIR_CODE_DIGITS + 1u];
+    if(net_pair_offer(code)) {
+        char text[96];
+        (void)SDL_snprintf(text, sizeof(text), "Код / Code: %s", code);
+        lv_label_set_text(pair_offer_lbl, text);
+        pair_answered = false;
+        pair_set_status("Оффер открыт на 5 минут / Offer open for 5 minutes");
+    }
+    else {
+        pair_set_status("Не удалось открыть оффер / Could not open the offer");
+    }
+}
+
+static void pair_cancel_cb(lv_event_t * e)
+{
+    (void)e;
+    net_pair_cancel();
+    pair_answered = false;
+    lv_label_set_text(pair_offer_lbl, "Код / Code: —");
+    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_obj_set_hidden(pair_match_btn, true);
+    lv_obj_set_hidden(pair_reject_btn, true);
+    pair_set_status("Отменено / Cancelled");
+}
+
+static void pair_request_cb(lv_event_t * e)
+{
+    (void)e;
+    const char *ip = lv_textarea_get_text(pair_ip_ta);
+    const char *code = lv_textarea_get_text(pair_code_ta);
+    struct in_addr addr;
+    if(inet_pton(AF_INET, ip, &addr) != 1) {
+        pair_set_status("Введите IPv4 устройства-оффера / Enter the offerer's IPv4 address");
+        return;
+    }
+    if(SDL_strlen(code) != HC_PAIR_CODE_DIGITS) {
+        pair_set_status("Введите шестизначный код / Enter the six-digit code");
+        return;
+    }
+    net_pair_request(ntohl(addr.s_addr), code);
+    pair_answered = false;
+    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_obj_set_hidden(pair_match_btn, true);
+    lv_obj_set_hidden(pair_reject_btn, true);
+    pair_set_status("Запрос отправлен; сверьте код безопасности / Request sent; compare the safety number");
+}
+
+static void pair_answer_cb(lv_event_t * e)
+{
+    const bool match = ((uintptr_t)(void *)lv_event_get_user_data(e)) != 0;
+    pair_answered = true;
+    net_pair_answer(match);
+    lv_obj_set_hidden(pair_match_btn, true);
+    lv_obj_set_hidden(pair_reject_btn, true);
+    pair_set_status(match
+        ? "Номера совпали; ждём подтверждения на другом устройстве / Match confirmed here; awaiting the other device"
+        : "Отклонено / Rejected");
+}
+
+static void pair_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+    char addrs[320];
+    size_t used;
+
+    net_status(&st);
+    used = (size_t)SDL_snprintf(addrs, sizeof(addrs),
+        "Адрес этого устройства / This device's address:");
+    for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR && used < sizeof(addrs); i++) {
+        int n = SDL_snprintf(addrs + used, sizeof(addrs) - used, " %s", st.addr[i]);
+        if(n < 0) break;
+        used += (size_t)n;
+        if(used > sizeof(addrs)) used = sizeof(addrs);
+    }
+    if(st.n_addr == 0 && used < sizeof(addrs)) {
+        (void)SDL_snprintf(addrs + used, sizeof(addrs) - used, " —");
+    }
+    if(pair_addr_lbl != NULL) lv_label_set_text(pair_addr_lbl, addrs);
+
+    char safety[HC_SAFETY_TEXT + 1u];
+    if(net_pair_safety(safety)) {
+        char text[128];
+        (void)SDL_snprintf(text, sizeof(text), "Код безопасности / Safety number:\n%s", safety);
+        lv_label_set_text(pair_safety_lbl, text);
+        lv_obj_set_hidden(pair_match_btn, pair_answered);
+        lv_obj_set_hidden(pair_reject_btn, pair_answered);
+    }
+    else {
+        lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+        lv_obj_set_hidden(pair_match_btn, true);
+        lv_obj_set_hidden(pair_reject_btn, true);
+    }
+}
+
+static lv_obj_t * pair_textarea(lv_obj_t * parent, const char *accepted, uint32_t max)
+{
+    lv_obj_t * ta = lv_textarea_create(parent);
+    lv_textarea_set_one_line(ta, true);
+    lv_obj_set_width(ta, LV_PCT(100));
+    if(accepted != NULL) lv_textarea_set_accepted_chars(ta, accepted);
+    if(max > 0) lv_textarea_set_max_length(ta, max);
+    lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
+    bridge_group_add(ta);
+    return ta;
+}
+
+static lv_obj_t * pair_button(lv_obj_t * parent, const char * text,
+    lv_event_cb_t cb, void *user)
+{
+    lv_obj_t * b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(48), 48);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+    bridge_group_add(b);
+    return b;
+}
+
+static void build_pairing(lv_obj_t * parent)
+{
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+
+    pair_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(pair_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(pair_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(pair_status_lbl, "Спаривание двух устройств / Pair two devices");
+
+    pair_addr_lbl = lv_label_create(parent);
+    lv_obj_set_width(pair_addr_lbl, LV_PCT(100));
+    lv_label_set_long_mode(pair_addr_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(pair_addr_lbl, "Адрес этого устройства / This device's address: —");
+
+    lv_obj_t * offer_cap = lv_label_create(parent);
+    lv_label_set_text(offer_cap, "На этом устройстве / On this device");
+    lv_obj_set_style_text_color(offer_cap, lv_palette_main(LV_PALETTE_GREY), 0);
+    pair_offer_lbl = lv_label_create(parent);
+    lv_obj_set_width(pair_offer_lbl, LV_PCT(100));
+    lv_label_set_text(pair_offer_lbl, "Код / Code: —");
+    lv_obj_t * offer_row = lv_obj_create(parent);
+    lv_obj_set_size(offer_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(offer_row, 0, 0);
+    lv_obj_set_style_bg_opa(offer_row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(offer_row, 0, 0);
+    lv_obj_set_flex_flow(offer_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(offer_row, 6, 0);
+    (void)pair_button(offer_row, "Предложить\nOffer", pair_offer_cb, NULL);
+    (void)pair_button(offer_row, "Отменить\nCancel", pair_cancel_cb, NULL);
+
+    lv_obj_t * req_cap = lv_label_create(parent);
+    lv_label_set_text(req_cap, "Подключиться к офферу / Join an offer");
+    lv_obj_set_style_text_color(req_cap, lv_palette_main(LV_PALETTE_GREY), 0);
+    pair_ip_ta = pair_textarea(parent, "0123456789.", 15);
+    pair_code_ta = pair_textarea(parent, "0123456789", HC_PAIR_CODE_DIGITS);
+    (void)pair_button(parent, "Запросить\nRequest", pair_request_cb, NULL);
+
+    lv_obj_t * safety_cap = lv_label_create(parent);
+    lv_label_set_text(safety_cap, "Сверьте цифры на обоих экранах / Compare on both screens");
+    lv_obj_set_style_text_color(safety_cap, lv_palette_main(LV_PALETTE_GREY), 0);
+    pair_safety_lbl = lv_label_create(parent);
+    lv_obj_set_width(pair_safety_lbl, LV_PCT(100));
+    lv_label_set_long_mode(pair_safety_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_obj_t * answer_row = lv_obj_create(parent);
+    lv_obj_set_size(answer_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(answer_row, 0, 0);
+    lv_obj_set_style_bg_opa(answer_row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(answer_row, 0, 0);
+    lv_obj_set_flex_flow(answer_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(answer_row, 6, 0);
+    pair_match_btn = pair_button(answer_row, "Совпало\nMatch", pair_answer_cb,
+        (void *)(uintptr_t)1);
+    pair_reject_btn = pair_button(answer_row, "Не совпало\nReject", pair_answer_cb, NULL);
+    lv_obj_set_hidden(pair_match_btn, true);
+    lv_obj_set_hidden(pair_reject_btn, true);
+
+    lv_timer_create(pair_refresh_cb, 300, NULL);
+    pair_refresh_cb(NULL);
 }
 
 /* ---------------- assembly ---------------- */
@@ -467,6 +713,9 @@ void screens_build(void)
     t0 = (uint32_t)SDL_GetTicks();
     build_sync(lv_tabview_add_tab(tv, "Синхронизация / Sync"));
     SDL_Log("build_sync %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
+    build_pairing(lv_tabview_add_tab(tv, "Пары / Pairing"));
+    SDL_Log("build_pairing %u ms", (uint32_t)SDL_GetTicks() - t0);
 
     if(SDL_getenv("HC_AUTOSCROLL") != NULL) {
         scroll_ticks_left = SCROLL_TICKS;

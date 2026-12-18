@@ -40,17 +40,21 @@
              surface path) for the on-device A/B. -->
         <meta-data android:name="SDL_ENV.HC_AUTOSCROLL" android:value="0" />
         <activity
-            android:name="org.housecraft.client.HousecraftActivity"
+            android:name="org.housecraft.client.LauncherActivity"
             android:exported="true"
-            android:alwaysRetainTaskState="true"
-            android:launchMode="singleInstance"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:screenOrientation="fullSensor">
+            android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="org.housecraft.client.HousecraftActivity"
+            android:exported="false"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="fullSensor" />
         <!-- The listener (12 §7.3, D45): keeps the sockets while holding
              nothing; the type lets it start at boot on Android 15 too. -->
         <service

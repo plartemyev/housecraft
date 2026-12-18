@@ -42,6 +42,7 @@ typedef struct {
     uint32_t last_in, last_out;
     uint32_t last_ms;
     bool searching;
+    bool peer_missing;
     uint32_t search_asked;
     char peers_text[1024];
 } hc_net_status;
@@ -95,7 +96,7 @@ void net_bundle_import(const char *file, const char *passphrase);
  * net_pair_offer writes the code the screen shows. While a request is
  * being answered, net_pair_safety holds the safety number for the screen;
  * the user's answer goes back through net_pair_answer. A request is one
- * session to the offering device at addr (network order), with the code its
+ * session to the offering device at addr (host byte order), with the code its
  * screen shows; asked for before the thread runs, it waits for it. The
  * result is in the log. */
 bool net_pair_offer(char code[HC_PAIR_CODE_DIGITS + 1u]);
