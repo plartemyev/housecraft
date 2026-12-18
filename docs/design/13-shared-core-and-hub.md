@@ -142,6 +142,12 @@ carries the record).
 
 Settled (2026-12-17): every projection stays pure SQL; `projections.sql` is
 executed as it is, and host code only shuttles rows (D18, D49).
+Settled by the third spike (2026-12-18, 12 §13.3): the record tables'
+projections are derived by the generator from the column bindings, the other
+event types' are written in `core/projections.sql`, and every statement
+recomputes what an event touches from the log — so the fold does not depend
+on the order events arrive in. The generator prepares each statement on the
+schema, and the same SQL runs on the host and on the phone.
 
 ## 6. The hub when it returns
 

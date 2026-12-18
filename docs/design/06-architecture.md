@@ -217,6 +217,10 @@ other one already has. It has meaning only as a contiguous prefix: `vc[dev] = n`
 means the replica holds every event `1..n` of that device. A replica never advances
 that entry past a gap; on receiving a gap it requests the missing earlier sequence
 numbers first.
+Revised by the third spike (12 §13.3): a hole is permanent on a phone restored
+from an older bundle, and the prefix alone made two devices send each other the
+events above it without end. A message's clock now carries the ranges the sender
+holds above its holes, and a page leaves those out.
 
 ### 5.3 Protocol
 

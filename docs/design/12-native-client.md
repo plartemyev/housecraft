@@ -1,8 +1,9 @@
 # Native client in C
 
-Status: draft v4 (2026-12-17). The owner's decisions of 2026-12-16 are in
+Status: draft v5 (2026-12-18). The owner's decisions of 2026-12-16 are in
 §12; what remains to check is at the end of it. The owner started the first
-two spikes on 2026-12-17; their records are in §13. Related decisions: D1,
+two spikes on 2026-12-17 and the third on 2026-12-18; their records are in
+§13. Related decisions: D1,
 D2, D6, D18, D20, D35–D55. The research
 that led here is in 11; the shared core and the optional hub are in 13.
 
@@ -490,7 +491,7 @@ and the first linking of each library settle:
 
 Each is time-boxed and ends in measured numbers, on the baseline device where it
 applies (the second spike also needs a second, current telephone). The owner
-started the first and the second on 2026-12-17; the third has not started.
+started the first and the second on 2026-12-17 and the third on 2026-12-18.
 
 1. **Interface.** On the baseline device: build, install, a list of five
    thousand rows scrolling, a text field with the system keyboard in two
@@ -706,11 +707,215 @@ started the first and the second on 2026-12-17; the third has not started.
      devices one key (pairing replaces it), the skip list of the searches,
      the quiet switch, the stand-in store (events in a file; the log and
      the fold in SQLite replace it), and plain TCP between the devices —
-     TLS and the signed handshake come with pairing.
+     TLS and the signed handshake come with pairing. *(All gone or replaced
+     with spike 3 but the passphrase, which now only starts a lab device.)*
 
 3. **Storage and pairing.** Bundled SQLite with the schema and projections;
    two devices pairing with the signed handshake and the safety code, with no
    hub; a bundle exported, cleared, and restored.
+
+   *Record of the third spike (2026-12-18, the host, the baseline device and
+   the Android 16 guest: storage, the bundle, the mock data generator and
+   pairing). Code: `core/` (the generator's SQL, `projections.sql`, the
+   store, the bundle, the device identity and the handshake, `tools/mockgen`),
+   `client/` (the net thread, TLS, the session and the bundle's and pairing's
+   switches on the store), `third_party/` (SQLite), `client/third_party/`
+   (mbed TLS).*
+
+   - **The store** (13 §2, `core/README.md`). SQLite 3.55.0, public domain,
+     is vendored from the amalgamation (two digests equal to the ones
+     sqlite.org lists, `third_party/PIN`) and built with the core for the
+     host and both ABIs: one engine everywhere. The generator derives the
+     record tables' projections from the column bindings it already checked,
+     embeds the schema and both projections as text (the NDK's compiler
+     takes no `#embed`), and prepares every statement on the schema at
+     generation time — a statement the engine refuses fails the build, not a
+     phone.
+   - **The fold is order-independent.** Each statement recomputes what an
+     event touches from the whole log — a record's row from its events, a
+     stock key's level from its counts and changes — so nothing is carried
+     from one event to the next. A log delivered shuffled, partitioned and
+     duplicated folds to the same tables as one delivered in order and as a
+     full rebuild (`test_store`: one scenario of a hundred events on three
+     stores); 02 §11 falls out of it, and the worked case of 06 §5.4 is a
+     test. This settles what 06 §4 left to the first spike: every projection
+     stays pure SQL, the recompute after a late count included. The cost the
+     owner is asked to look at: nothing in the fold waits for a group to be
+     complete (02 §10.2 is kept on the wire, where a message never splits
+     one), and an event whose row cannot be written yet — a unit before the
+     delivery line that makes it — is kept, counted and written by the later
+     event that completes it.
+   - **What the definitions needed.** Soft delete is the domain model's
+     (02 §1) and the schema had no column for it: record tables end in
+     `deleted_at`, the stamp of the tombstone; link and key-value tables keep
+     a row while its latest event is an upsert. Three payload schemas
+     disagreed with their tables and were brought in line, which the
+     generator now refuses to let happen again: `order_line.received_qty` is
+     nullable as its event says; `location.is_inbox` and the wish item's
+     kind, quantity and status are required as their NOT NULL columns say; a
+     rule's frequency, next date and indexation may not be unset. Foreign
+     keys are declared and checked, not enforced: an empty key column means
+     "none" and events arrive in any order. Deferred, stored and not folded:
+     `kind.merge` (its redirects need a table the schema has not) and
+     `conflict.resolve`.
+   - **What the devices found.** The session's closing handshake had a race
+     that only the loopback showed on every run: each side sent a last empty
+     message before closing, and the other's could land on a closed socket;
+     now only a side that has not spoken answers an empty message. A page
+     cut at a group boundary could outgrow a message (two 700-event groups
+     are 266 KB); it now stops at the message's bound too. And two paths
+     were quadratic — listing the events to fold walked the whole log, and a
+     page asked where each event's group ends through an index on the group
+     alone: 3,500 events in 3.3 s became 0.6 s on the host.
+   - **Numbers.** Host (x86_64): an own event about 0.5 ms in memory and
+     3.3 ms in a file; a fold statement 60–90 µs; 3,500 events between two
+     stores over the loopback in 0.6–0.7 s. Baseline device: an own event
+     **1.0 ms** in memory and **4.5 ms** in a file, an event received
+     **0.48 ms**, the fold alone **0.28 ms** an event, the file **1.29 KB**
+     an event with the log's 19 indexes (the growth model assumed 0.7:
+     10 §2). The core's four tests run on it. The APK: **2.54 MB**
+     armeabi-v7a, 2.79 MB arm64-v8a.
+   - **The two devices.** The phone and the guest, both on the store, each
+     wrote a group at start and found the other: the first session took
+     **717 ms** on the phone (in 300, out 500), the empty ones after it
+     21–52 ms; the phone then took three groups of a thousand in
+     **819–876 ms** each, folded and with none refused. Both ended with
+     **3,800 events, 53 sessions, none failed**.
+   - **The bundle.** The log in one file under a passphrase: Argon2id for
+     the key, a stream with a final tag for the content, the events as the
+     JSON of the wire, a head with the count and the clock; read twice on
+     import, so nothing is applied before the whole has proved intact.
+     Refused with nothing applied: another passphrase, a changed byte, a
+     truncated file, something after the end. On the baseline phone 301
+     events are written in **1,220 ms** and read back in **1,317 ms**; the
+     file gives no clear text away.
+   - **Cleared and restored — and the sequence that must not come back.** A
+     phone restored from an older bundle has lost the events it wrote since,
+     and must not write a new one under a `dev:seq` its peers hold with other
+     content (13 §4). The device's highest own sequence is now kept beside
+     the store and given to it as a floor: on the phone, 301 events exported
+     at sequence 901, fifty more written, the store wiped and read back —
+     and the next event is **952**, not 902. The first drill on the host
+     had the device go on at 301: the floor is not decoration.
+   - **The hole a restore leaves.** The vector clock is a contiguous prefix
+     per device (06 §5.2), so it cannot say that a phone holds 601..902 when
+     501..600 are gone for good — and 06 assumed holes are brief, the missing
+     events arriving with the next message. When the two devices next met,
+     each kept sending the other the events above the hole: two thousand
+     rounds in one session and no end, after the first seven seconds had
+     moved everything there was. A message now carries the ranges its sender
+     holds above its holes (`hc_vc.h`; the session's belt ends a session
+     after two rounds without a new event). This is a change to the message
+     of 06 §5.3, made optional — a replica without holes sends what it sent.
+     The owner is asked to look at it: it is the one place this spike
+     extended the protocol rather than the implementation.
+   - **The mock data generator** (14, `core/tools/mockgen`). One engine for
+     the profiles of 14 §6 — `tiny` 230 events, `merge` 569, `week` about
+     7,300, `year` 369,000, `ten-year` 3.6 million — each built on the
+     generated codecs' structs and checked as an arriving event is before it
+     is written; the same seed gives byte-identical files on the host and
+     on the baseline device. A household is set up as three proposals of the
+     module's that the scripted user approves; they are appended on the
+     module's behalf with `approved_by`, as 08 §3.2 says, by the user's
+     phone — the hub that 08 names for it is parked. The weeks follow the
+     rules of 10 §2–3. `test_mock` folds the `merge` profile on three
+     replicas — in the order made, a device's stream at a time, and shuffled,
+     partitioned and duplicated — to the same tables, and checks the overlaps
+     of 14 §5: the pack both phones set is the later edit's while the other
+     phone's specifications stand, ten lots both phones emptied are below
+     zero, and eight counts over another phone's older consumption stand at
+     the counted level.
+   - **What a week showed** — three defects a hundred-event scenario could
+     not. (1) The store refused any event larger than 8 KiB, the arena of its
+     check holding one small event: a proposal of many items (D26 allows a
+     thousand) was dropped; the arena is sized by the event now. (2) The
+     fold's carriers were TEXT columns: compared with the expression of an
+     index, that makes the engine seek the index by its first column alone —
+     every event of the type, for every field — so a delivery line cost
+     9.3 ms and grew with the log; the carriers take no affinity now.
+     (3) The stock level summed its changes over a view of all of them, and
+     the engine scanned every stock event of the log for each level, 8 ms an
+     event; the key's constraints stand in every arm of the union now, and
+     `test_plans` pins that both seek by the whole key. The week — 7,325
+     events, a thousand lines — folds in **1.7 s** on the host and **6.1 s**
+     on the baseline device, 0.84 ms an event; before, 62 s on the host.
+   - **A line is seven events, not eight.** At the rules of 10 §2–3 the
+     generator counts 7.1 events a line: the model's "lot created" has no
+     event of its own, for a delivery line makes the lot (02 §7.2). The
+     owner is asked to look at 10 §3.
+   - **The channel and the handshake.** Every session between devices is
+     TLS now: mbed TLS 4.1.1, vendored from its official release file under
+     the GPL option (`client/third_party/PIN`), built from exactly the
+     sources one small configuration names — TLS 1.2, one cipher suite (an
+     ephemeral Diffie-Hellman over P-256, ECDSA, AES-128-GCM), no sockets
+     or files of the library's own, and none of its three drivers that are
+     Apache-2.0 only. Each device makes itself a certificate at its first
+     start, self-signed; no chain verifies the peer's, for a household has
+     no authority. What authenticates a session is the signed handshake of
+     the core (`hc_handshake.h`) over the channel: each side sends its
+     device id, its public key, a nonce and the hash of its certificate,
+     and both sign the two hellos with their Ed25519 device keys
+     (`hc_identity.h`: made once, never leaving the device). The signatures
+     cover the nonces and both hashes. The client end checks the hash it
+     was told against the certificate it saw and signs only then; the
+     server end, which sees no certificate of the client's, proceeds only
+     on the client's signature. A peer is trusted by the key the device
+     directory holds for its id — the `device` table of the fold, each
+     device's row its own `device.upsert`, the public key as base64 — and
+     by nothing else: a device in no directory, or one the directory holds
+     as revoked, is refused before any event moves.
+   - **The first pairing.** Two phones, a code, and a safety number (13
+     §4). One offers — a six-digit code on its screen, good for five
+     minutes and for one device — and the other asks with it; the request
+     carries a proof of the code, so nothing is answered without the offer.
+     Both then show the safety number, twelve groups of five digits computed
+     from the two public keys, the same on both screens in whatever order,
+     and only when the people holding the phones confirm on both does each
+     side sign. The session that follows is the pairing's: the two devices
+     exchange their records, each checks that the directory now holds the
+     other under the key the number stood for, and the offering device
+     hands over the household key, with which the announcement is sealed.
+   - **On the two devices.** The baseline phone offered, the Android 16
+     guest asked, both showed the same number, and after a confirmation on
+     each the pairing session was done — 2.8 s on the phone and 17.8 s on
+     the guest, most of it the wait for the confirmation — with the
+     household key handed over; every session since reads "known from the
+     directory". Before the pairing, each session between the two was
+     refused, as it must be. An empty session costs **139–266 ms** on the
+     phone with TLS and the handshake, against 21–52 ms on plain TCP; 500
+     events arrive in **599 ms** (198 ms before). The first build, without
+     the library's fast arithmetic, took 413–441 ms for an empty session.
+     The APK grew by **170 KB**: 2.71 MB armeabi-v7a, 2.97 MB arm64-v8a.
+     What the devices found: the offering phone's own outgoing sessions
+     wiped the offer — the code sat in a field both roles clear — and a
+     confirmation could not reach the running activity by intent, the
+     standard launch mode making another instance.
+   - **Readings the owner is asked to look at.** (1) A session is
+     authenticated by the signed handshake inside the channel, not by TLS
+     itself: an Ed25519 key cannot sign in TLS 1.2, and TLS 1.3 was not
+     taken for one handshake. (2) The server end cannot bind the channel to
+     a certificate of the client's, for TLS carries none; the protocol is
+     sound because the client binds first and signs last — a man in the
+     middle fails the client's check and never gets the client's signature
+     — but it rests on that order. (3) A device is trusted by whatever its
+     row in the directory says, and events are not signed one by one: a
+     device relaying a forged `device.upsert` of a third one would change
+     the key trusted for it. Signing events is the owner's decision. (4)
+     While the people compare the numbers the net thread waits, up to five
+     minutes: no announcement, knock or answer meanwhile. (5) A meeting
+     costs four to eight times what it did; if that weighs on the battery,
+     resuming a TLS session between paired devices is the next thing to
+     measure.
+   - **Not done:** the pairing screens — the code, the number, the two
+     buttons, the request's fields. The flow ran through the lab's switches
+     and intents (`client/README.md`), the number read from each device's
+     log.
+   - **Not exercised:** a bundle leaving the phone (it stays in the
+     application's own directory: the place the user chooses is the share
+     sheet, a shim not written), the scheduled export, and a bundle between
+     two different installations; a third device joining through one of the
+     two; a revocation by a real event (the test's only); a man in the
+     middle on the wire.
 4. **A receipt on the device.** Parked with D42.
 
 ## 14. Sources

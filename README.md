@@ -62,7 +62,31 @@ find each other with a sealed announcement, connect and synchronise
 events with no hub in existence — 18 meetings in three hours with the
 phone's screen off, the app's part a few hundred milliseconds of processor
 time; whether a knock wakes a suspended phone is still to be measured.
-libsodium (ISC) entered for the sealing, vendored in `third_party/`.
+libsodium (ISC) entered for the sealing, vendored in `third_party/`. The third spike began the
+next day (12 §13.3), with its storage part: the events live in the core's
+store — SQLite bundled from sqlite.org, the schema and the projections in
+the core, the generator deriving the record tables' SQL from the column
+bindings — and the fold recomputes what an event touches from the log, so
+the order events arrive in does not matter. On the baseline phone and the
+Android 16 guest two devices held 3,800 events alike after 53 sessions, none
+failed; the phone folds an event in 0.28 ms and takes a thousand in 0.85 s.
+The core's tests run on the phone. The bundle came the same day: the log in
+a file under a passphrase, read back only when the whole of it has proved
+intact — on the phone 301 events out in 1.2 s and back in 1.3 s, and a
+device restored from an old bundle goes on at a sequence of its own above
+what it lost. The mock data generator came with the spike (14): one seeded
+engine for profiles of 230 events to 3.6 million, byte-identical on the host
+and on the phone, and set-up as proposals a user approves. Its first week
+found three defects in the store — an event over 8 KiB refused, and two fold
+statements that scanned the log for every event — and a week of 7,300 events
+now folds in 1.7 s on the host and 6.1 s on the phone. Then pairing: every
+session between devices runs over TLS (mbed TLS under the GPL option) and is
+authenticated by a handshake both sides sign with Ed25519 device keys,
+trusted by the synchronised device directory alone; a device in no
+directory is refused. The baseline phone and the guest paired with a code
+and a safety number that read the same on both, the household key went
+over, and an empty session between them now costs 139–266 ms against 21–52
+ms on plain TCP. The pairing screens are not written yet.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

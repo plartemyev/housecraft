@@ -1,6 +1,6 @@
 # Housecraft — overview
 
-Status: draft v6 (2026-12-17). The decision log (§7) records what is settled; §8
+Status: draft v7 (2026-12-18). The decision log (§7) records what is settled; §8
 lists what is open and deferred.
 
 ## 1. Purpose
@@ -243,7 +243,19 @@ connect and synchronise with no hub, met 18 times in three hours with the
 phone's screen off, and the announcement's address and port are chosen.
 The phone did not suspend in that run, so whether a knock wakes a sleeping
 phone is still to be measured; what else the spike could not exercise is
-listed in its record. Parked with the web client: D3,
+listed in its record. The third spike (12 §13.3) started on 2026-12-18:
+the store — SQLite bundled, the schema and the projections in the core, the
+fold independent of the order of arrival — runs on the host and on the
+baseline device, where two devices held 3,800 events alike after 53
+sessions. Its bundle followed: the log in a file under a passphrase, read
+back whole or not at all, and a restored device that never reuses a sequence
+number it lost. The same day the mock data generator (14) and pairing:
+every session between devices runs over TLS and is authenticated by a
+handshake both sides sign with their device keys, trusted by the device
+directory alone; the baseline phone and the guest paired with a code and a
+safety number (12 §13.3). The pairing screens are not written yet. Parked
+with the web
+client: D3,
 D4, D33 (until the web client returns) and the browser parts of 06 §15. Parked
 with the hub: D10, D14, D15, D26, D28, D29, the external API (08) and phases 2
 and 5. The findings behind the web client's parking are in 11. Parked by the

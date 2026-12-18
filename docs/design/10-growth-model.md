@@ -41,6 +41,11 @@ consumed within the week?
 So 8,000 events a week, **416,000 events a year**, 4.2 million in ten years. A
 shopping run is one group: a header event and one small event per line (02 §10.1).
 
+*Measured with the mock generator (14 §9, 2026-12-18):* at these rules a line
+makes **7.1 events**, so a year is 369,000 — the table's "lot created" has no
+event of its own, for a delivery line makes the lot (02 §7.2). The other rows
+hold. Whether the model or the event list should change is the owner's to say.
+
 ## 4. After one year and after ten years
 
 | Measure | One year | Ten years |

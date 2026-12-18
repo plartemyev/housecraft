@@ -18,9 +18,15 @@ questions live there. Update the log when a decision changes.
 - Implementation has started (the owner's go-ahead of 2026-12-17): the
   interface spike ran, the core's single definitions live in `core/`
   (D49), and the second spike ran the same day (two devices finding each
-  other and synchronising with no hub, 12 §13.2; the record is there). The
-  spikes of `docs/design/12-native-client.md` §13 still come in that order,
-  and the owner starts them.
+  other and synchronising with no hub, 12 §13.2; the record is there), and
+  on 2026-12-18 the third (12 §13.3): the store is in the core —
+  `core/README.md` says how the log and the fold work; the record is in
+  12 §13.3; with it the mock data generator (14, `core/tools/mockgen`) and
+  pairing: TLS between devices — mbed TLS under the GPL option,
+  `client/third_party/PIN` — and the signed handshake of the core
+  (`hc_identity`, `hc_handshake`). The spikes of
+  `docs/design/12-native-client.md` §13 still come in that order, and the
+  owner starts them.
 - Run the core's tests on the baseline device too, not only on the host
   (`core/README.md`): a misaligned load passes on x86 and is a bus error
   on the phone.

@@ -1,7 +1,8 @@
 # Mock data: the generator and its scenarios
 
-Status: draft v2 (2026-12-17). Decided the same day: D56–D59, recorded in §8
-and in the decision log (01 §7). Related decisions: D49, D50 (definitions and
+Status: draft v3 (2026-12-18). Decided on 2026-12-17: D56–D59, recorded in §8
+and in the decision log (01 §7). Written with spike 3 on 2026-12-18: the
+record is in §9. Related decisions: D49, D50 (definitions and
 formats). Ground it in 02 §3, §8, §10 (catalog, devices, the event envelope),
 06 (convergence fixtures), 07 (procurement), 08 §3 (the proposal rule),
 10 §2–3, §6, §7 (the workload, snapshots, measurements) and 12 §13.3 (the
@@ -123,7 +124,9 @@ snapshot prefixes cut at the 10 §6 boundaries.
 
 The numbers are the growth model's (10 §3): eight events a line, a run a
 week. A profile is a set of rule parameters and a seed, so a new one is a
-few lines of data, not code (D58).
+few lines of data, not code (D58). *Written (§9):* the generator counts 7.1
+events a line — "lot created" has no event of its own — so `week` is about
+7,300, `year` 369,000, `ten-year` 3.6 million.
 
 ## 7. When it is written
 
@@ -146,3 +149,59 @@ their feedstock, not their excuse to start early.
 What remains is engineering, not decision: the rule tables and their bounds,
 the PRNG, the shape of the scripted user that approves setup proposals. The
 generator is written with spike 3 (§7).
+
+## 9. Written (2026-12-18)
+
+With spike 3, as §7 asked: `core/tools/mockgen` — `mock.c` the engine,
+`mock_life.c` the rules, `mock_events.c` one small function an event type —
+and the host tool `mockgen`; `core/README.md` says how to run them.
+
+- **Profiles** (generator 1, rules 1, seed 1): `tiny` 230 events, `merge`
+  569, `week` 7,313, `year` 368,758, `ten-year` 3,647,335 — the ten years in
+  53 s and 23 MB on the host, a 1.3 GB file. A profile is one row of rule
+  parameters (`hc_mock_rules` in `mock_data.h`): the runs, the lines a run,
+  the phones, the rate of new kinds, whether the overlaps of §5 are planned.
+  A line makes 7.1 events, not the eight of 10 §3: "lot created" has no
+  event of its own, for a delivery line makes the lot (02 §7.2). The owner
+  is asked to look at 10 §3.
+- **The same bytes everywhere.** splitmix64 inside the tool, ids and stamps
+  from the story's clock, no library between: the `week` and the `merge`
+  file are byte-identical from the host (x86_64, glibc) and from the
+  baseline device (armeabi-v7a, bionic).
+- **The set-up as proposals** (§3, D57) — three: the units, the currencies,
+  the accounts and the suppliers; the storage locations with their names;
+  the seed catalog of 36 kinds, each named in Russian and in English. The
+  module writes each, the scripted user approves it, and the user's phone
+  appends every item on the module's behalf, one group an item, stamped
+  `approved_by` (08 §3.2) — by the phone, for the hub 08 names is parked.
+  The devices' own records, the people, the users and the settings are the
+  devices' plain events: a device is the authority of its row. Every name
+  and place is a vocabulary, no household's fact.
+- **The weeks** at the rules of 10 §2–3: one run a week, a thousand lines,
+  one group — the order, its payment with a ledger split a line and the
+  balancing one, the delivery that takes everything into the inbox with its
+  `stock.in`. Lots with dates on 70 % of the lines (W2); a new kind with its
+  two names on 5 % of the lines, a fifth less every two years (W3); put-away
+  moves (W4, 80 %); lots opened; consumption 1.3 a line (W5); counts (W6,
+  a fifth of the lines); wishes and notes (W7). In five runs one is paid in
+  the second currency. Where a profile has two phones, both record life.
+- **The overlaps of §5** the `merge` profile plans — on two lots of each run
+  and one kind a week — and what `test_mock` checks of them on three
+  replicas (in the order made; a device's stream at a time, so one phone's
+  late consumption lands after the other's count; shuffled, partitioned and
+  duplicated): the same tables; the pack both phones set is the later
+  edit's while the other's specifications stand; lots both phones emptied
+  are below zero; a consumption older than a count leaves the counted level.
+  Thirteen events arrive before what they depend on in the shuffled replica
+  and are recomputed: folded again from the start, none fails.
+- **What its first week found** (12 §13.3): the store refused an event over
+  8 KiB, and two statements of the fold scanned the log for every event. The
+  week folded in 62 s on the host; it folds in 1.7 s now, and in 6.1 s on
+  the baseline device.
+- **Not yet**: menus, meter readings and reversing transactions (§4); names
+  in five languages for the search test of 10 §7 (two today); the snapshot
+  prefixes and the events behind a snapshot boundary of §5, for no snapshot
+  is built yet; `stock.transform` and transfers between currencies in the
+  rules; the interface's lists reading the `tiny` profile, which still hold
+  the spike's placeholder rows; and the measurements of 10 §7 — the
+  generator is their feedstock, and folds once here to show that it folds.
