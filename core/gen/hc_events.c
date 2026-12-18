@@ -1477,6 +1477,37 @@ bool hc_ev_decode_location_upsert(hc_arena *a, const char *json, size_t len, hc_
 	return true;
 }
 
+/* ---- lot.delete ---- */
+static const hc_prop_t hc_ev_lot_delete_codec_props[] = {
+	{ .key = "id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_delete_t, id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	};
+static const hc_codec_t hc_ev_lot_delete_codec = {
+	.type = "lot.delete",
+	.version = 1,
+	.size = sizeof(hc_ev_lot_delete_t),
+	.props = hc_ev_lot_delete_codec_props,
+	.n_props = sizeof(hc_ev_lot_delete_codec_props) / sizeof(hc_ev_lot_delete_codec_props[0]),
+};
+
+bool hc_ev_encode_lot_delete(hc_buf *out, const hc_ev_lot_delete_t *ev)
+{
+	return hc_ev_encode(&hc_ev_lot_delete_codec, out, ev);
+}
+
+bool hc_ev_decode_lot_delete(hc_arena *a, const char *json, size_t len, hc_ev_lot_delete_t **out)
+{
+	void *p = NULL;
+	if(!hc_ev_decode(&hc_ev_lot_delete_codec, a, json, len, &p)) {
+		return false;
+	}
+	*out = p;
+	return true;
+}
+
 /* ---- lot.open ---- */
 static const hc_prop_t hc_ev_lot_open_codec_props[] = {
 	{ .key = "lot", .kind = HC_F_STRING,
@@ -1507,6 +1538,80 @@ bool hc_ev_decode_lot_open(hc_arena *a, const char *json, size_t len, hc_ev_lot_
 {
 	void *p = NULL;
 	if(!hc_ev_decode(&hc_ev_lot_open_codec, a, json, len, &p)) {
+		return false;
+	}
+	*out = p;
+	return true;
+}
+
+/* ---- lot.upsert ---- */
+static const hc_prop_t hc_ev_lot_upsert_codec_props[] = {
+	{ .key = "id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	{ .key = "kind_id", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, kind_id),
+		.required = true,
+		.fmt = HC_FMT_UUID7,
+	},
+	{ .key = "qty_initial", .kind = HC_F_INT,
+		.off = offsetof(hc_ev_lot_upsert_t, qty_initial),
+		.required = true,
+		.has_min = true, .min = 0,
+	},
+	{ .key = "produced_on", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, produced_on),
+		.has_off = offsetof(hc_ev_lot_upsert_t, has_produced_on),
+		.null_off = offsetof(hc_ev_lot_upsert_t, null_produced_on),
+		.nullable = true,
+		.fmt = HC_FMT_DATE,
+	},
+	{ .key = "expires_on", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, expires_on),
+		.has_off = offsetof(hc_ev_lot_upsert_t, has_expires_on),
+		.null_off = offsetof(hc_ev_lot_upsert_t, null_expires_on),
+		.nullable = true,
+		.fmt = HC_FMT_DATE,
+	},
+	{ .key = "batch_code", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, batch_code),
+		.has_off = offsetof(hc_ev_lot_upsert_t, has_batch_code),
+		.null_off = offsetof(hc_ev_lot_upsert_t, null_batch_code),
+		.nullable = true,
+	},
+	{ .key = "unit_cost_minor", .kind = HC_F_INT,
+		.off = offsetof(hc_ev_lot_upsert_t, unit_cost_minor),
+		.has_off = offsetof(hc_ev_lot_upsert_t, has_unit_cost_minor),
+		.null_off = offsetof(hc_ev_lot_upsert_t, null_unit_cost_minor),
+		.nullable = true,
+		.has_min = true, .min = 0,
+	},
+	{ .key = "currency", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_lot_upsert_t, currency),
+		.has_off = offsetof(hc_ev_lot_upsert_t, has_currency),
+		.null_off = offsetof(hc_ev_lot_upsert_t, null_currency),
+		.nullable = true,
+	},
+	};
+static const hc_codec_t hc_ev_lot_upsert_codec = {
+	.type = "lot.upsert",
+	.version = 1,
+	.size = sizeof(hc_ev_lot_upsert_t),
+	.props = hc_ev_lot_upsert_codec_props,
+	.n_props = sizeof(hc_ev_lot_upsert_codec_props) / sizeof(hc_ev_lot_upsert_codec_props[0]),
+};
+
+bool hc_ev_encode_lot_upsert(hc_buf *out, const hc_ev_lot_upsert_t *ev)
+{
+	return hc_ev_encode(&hc_ev_lot_upsert_codec, out, ev);
+}
+
+bool hc_ev_decode_lot_upsert(hc_arena *a, const char *json, size_t len, hc_ev_lot_upsert_t **out)
+{
+	void *p = NULL;
+	if(!hc_ev_decode(&hc_ev_lot_upsert_codec, a, json, len, &p)) {
 		return false;
 	}
 	*out = p;
@@ -2798,9 +2903,9 @@ static const hc_prop_t hc_ev_stock_transform_outputs_item_codec_props[] = {
 		.required = true,
 		.has_min = true, .min = 0,
 	},
-	{ .key = "expires_on", .kind = HC_F_STRING,
-		.off = offsetof(hc_ev_stock_transform_outputs_item_t, expires_on),
-		.fmt = HC_FMT_DATE,
+	{ .key = "lot", .kind = HC_F_STRING,
+		.off = offsetof(hc_ev_stock_transform_outputs_item_t, lot),
+		.fmt = HC_FMT_UUID7,
 	},
 	};
 static const hc_codec_t hc_ev_stock_transform_outputs_item_codec = {
@@ -3271,7 +3376,9 @@ const hc_codec_t *const hc_ev_codecs[] = {
 	&hc_ev_location_delete_codec,
 	&hc_ev_location_move_codec,
 	&hc_ev_location_upsert_codec,
+	&hc_ev_lot_delete_codec,
 	&hc_ev_lot_open_codec,
+	&hc_ev_lot_upsert_codec,
 	&hc_ev_measure_unit_delete_codec,
 	&hc_ev_measure_unit_upsert_codec,
 	&hc_ev_note_delete_codec,

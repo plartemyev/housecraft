@@ -46,6 +46,7 @@ typedef struct {
 	unsigned char pk[HC_IDENTITY_PK];
 	unsigned char nonce[HC_HANDSHAKE_NONCE];
 	unsigned char cert[HC_HANDSHAKE_HASH];
+	uint64_t unix_ms;                   /* the sender's wall clock, signed too */
 	bool pair;                          /* it asks to pair */
 	unsigned char proof[HC_PAIR_PROOF]; /* of the offering device's code */
 } hc_hello;
@@ -53,7 +54,8 @@ typedef struct {
 /* The initiator's hello, as JSON: a new nonce in it. With a code, the
  * device asks to pair and proves the code. */
 bool hc_handshake_hello(hc_buf *out, const hc_identity *id,
-	const unsigned char cert[HC_HANDSHAKE_HASH], const char *code);
+	const unsigned char cert[HC_HANDSHAKE_HASH], uint64_t unix_ms,
+	const char *code);
 
 /* The hello the other side sent; false when it is not one of ours. */
 bool hc_handshake_read(const char *json, size_t len, hc_arena *a, hc_hello *hello);

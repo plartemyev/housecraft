@@ -428,6 +428,14 @@ typedef struct {
 bool hc_ev_encode_location_upsert(hc_buf *out, const hc_ev_location_upsert_t *ev);
 bool hc_ev_decode_location_upsert(hc_arena *a, const char *json, size_t len, hc_ev_location_upsert_t **out);
 
+/* ---- lot.delete ---- */
+typedef struct {
+	const char *id;
+} hc_ev_lot_delete_t;
+
+bool hc_ev_encode_lot_delete(hc_buf *out, const hc_ev_lot_delete_t *ev);
+bool hc_ev_decode_lot_delete(hc_arena *a, const char *json, size_t len, hc_ev_lot_delete_t **out);
+
 /* ---- lot.open ---- */
 typedef struct {
 	const char *lot;
@@ -436,6 +444,31 @@ typedef struct {
 
 bool hc_ev_encode_lot_open(hc_buf *out, const hc_ev_lot_open_t *ev);
 bool hc_ev_decode_lot_open(hc_arena *a, const char *json, size_t len, hc_ev_lot_open_t **out);
+
+/* ---- lot.upsert ---- */
+typedef struct {
+	const char *id;
+	const char *kind_id;
+	long long qty_initial;
+	const char *produced_on;
+	bool has_produced_on;
+	bool null_produced_on;
+	const char *expires_on;
+	bool has_expires_on;
+	bool null_expires_on;
+	const char *batch_code;
+	bool has_batch_code;
+	bool null_batch_code;
+	long long unit_cost_minor;
+	bool has_unit_cost_minor;
+	bool null_unit_cost_minor;
+	const char *currency;
+	bool has_currency;
+	bool null_currency;
+} hc_ev_lot_upsert_t;
+
+bool hc_ev_encode_lot_upsert(hc_buf *out, const hc_ev_lot_upsert_t *ev);
+bool hc_ev_decode_lot_upsert(hc_arena *a, const char *json, size_t len, hc_ev_lot_upsert_t **out);
 
 /* ---- measure_unit.delete ---- */
 typedef struct {
@@ -785,7 +818,7 @@ typedef struct {
 	const char *kind;
 	const char *loc;
 	long long qty;
-	const char *expires_on;
+	const char *lot;
 } hc_ev_stock_transform_outputs_item_t;
 
 typedef struct {
@@ -903,6 +936,6 @@ bool hc_ev_decode_wish_update(hc_arena *a, const char *json, size_t len, hc_ev_w
 const hc_codec_t *hc_ev_find(const char *type, int version);
 
 extern const hc_codec_t *const hc_ev_codecs[];
-#define HC_EV_CODEC_COUNT 70
+#define HC_EV_CODEC_COUNT 72
 
 #endif /* HC_EVENTS_H */

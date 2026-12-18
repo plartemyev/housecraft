@@ -121,8 +121,8 @@ static void test_handshake(void)
 
 	/* a session: the initiator's hello, the responder's with its signature,
 	 * the initiator's signature; each checked against the other's key */
-	expect(hc_handshake_hello(&hello_a, &a, cert_a, NULL), "the initiator's hello", "refused");
-	expect(hc_handshake_hello(&hello_b, &b, cert_b, NULL), "the responder's hello", "refused");
+	expect(hc_handshake_hello(&hello_a, &a, cert_a, MS, NULL), "the initiator's hello", "refused");
+	expect(hc_handshake_hello(&hello_b, &b, cert_b, MS + 1000u, NULL), "the responder's hello", "refused");
 	read_hello(&hello_a, &ha);
 	read_hello(&hello_b, &hb);
 	expect(!ha.pair && !hb.pair, "a hello", "asks to pair unasked");
@@ -146,6 +146,10 @@ static void test_handshake(void)
 	bad.cert[0] ^= 1u;
 	expect(!hc_handshake_verify(sig_b.data, sig_b.len, &arena, b.pk, &ha, &bad),
 		"a hello with another certificate hash", "verified");
+	memcpy(&bad, &hb, sizeof(bad));
+	bad.unix_ms += 1u;
+	expect(!hc_handshake_verify(sig_b.data, sig_b.len, &arena, b.pk, &ha, &bad),
+		"a hello with another wall clock", "verified");
 	/* the hellos the other way round: another transcript */
 	expect(!hc_handshake_verify(sig_b.data, sig_b.len, &arena, b.pk, &hb, &ha),
 		"the hellos swapped", "verified");
@@ -162,7 +166,7 @@ static void test_handshake(void)
 	/* the pairing code and its proof */
 	expect(hc_pair_code(code) && strlen(code) == HC_PAIR_CODE_DIGITS
 		&& code[0] >= '1', "hc_pair_code", "not six digits, none leading");
-	expect(hc_handshake_hello(&hello_a, &a, cert_a, code), "a request to pair", "refused");
+	expect(hc_handshake_hello(&hello_a, &a, cert_a, MS + 2000u, code), "a request to pair", "refused");
 	read_hello(&hello_a, &ha);
 	expect(ha.pair, "a request to pair", "does not ask to pair");
 	expect(hc_pair_proof_ok(code, &ha), "the pairing proof", "refused the right code");

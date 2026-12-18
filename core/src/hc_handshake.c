@@ -14,10 +14,22 @@
 #define SAFETY_DOMAIN "hc-safety-1"
 #define TEXT_MAX 192u /* the longest encoded field, with room to spare */
 
+static void put_millis(unsigned char *out, uint64_t v)
+{
+	for(size_t i = 0; i < 8u; i++) {
+		out[i] = (unsigned char)(v >> (8u * (7u - i)));
+	}
+}
+
 /* The transcript both sides sign: the domain, then the two hellos, the
- * initiator's first, each its id, key, nonce and certificate hash. */
+ * initiator's first, each its id, key, nonce, wall clock and certificate
+ * hash. */
 static void transcript(hc_buf *t, const hc_hello *i, const hc_hello *r)
 {
+	unsigned char mi[8], mr[8];
+
+	put_millis(mi, i->unix_ms);
+	put_millis(mr, r->unix_ms);
 	t->len = 0;
 	(void)hc_buf_puts(t, HELLO_DOMAIN);
 	(void)hc_buf_putb(t, i->dev, HC_ID_TEXT - 1u);
@@ -28,6 +40,8 @@ static void transcript(hc_buf *t, const hc_hello *i, const hc_hello *r)
 	(void)hc_buf_putb(t, (const char *)r->nonce, HC_HANDSHAKE_NONCE);
 	(void)hc_buf_putb(t, (const char *)i->cert, HC_HANDSHAKE_HASH);
 	(void)hc_buf_putb(t, (const char *)r->cert, HC_HANDSHAKE_HASH);
+	(void)hc_buf_putb(t, (const char *)mi, sizeof(mi));
+	(void)hc_buf_putb(t, (const char *)mr, sizeof(mr));
 }
 
 static bool put_b64(hc_buf *out, const unsigned char *bin, size_t n)
@@ -81,6 +95,8 @@ static void pair_proof(const char *code, const hc_hello *h, unsigned char out[HC
 	n += HC_HANDSHAKE_NONCE;
 	memcpy(msg + n, h->cert, HC_HANDSHAKE_HASH);
 	n += HC_HANDSHAKE_HASH;
+	put_millis(msg + n, h->unix_ms);
+	n += 8u;
 	memcpy(key, code, strlen(code));
 	(void)crypto_auth_hmacsha256(out, msg, n, key);
 }
@@ -88,12 +104,18 @@ static void pair_proof(const char *code, const hc_hello *h, unsigned char out[HC
 /* The hello as JSON; the proof only of a request that pairs. */
 static bool hello_json(hc_buf *out, const hc_hello *h, bool with_proof)
 {
+	char wall[24];
+	const int wn = snprintf(wall, sizeof(wall), ",\"wall\":%llu",
+		(unsigned long long)h->unix_ms);
+
 	out->len = 0;
-	bool ok = hc_buf_puts(out, "{\"v\":1,\"dev\":")
+	bool ok = wn > 0 && (size_t)wn < sizeof(wall)
+		&& hc_buf_puts(out, "{\"v\":2,\"dev\":")
 		&& hc_buf_put_json_str(out, h->dev, HC_ID_TEXT - 1u)
 		&& hc_buf_puts(out, ",\"pk\":") && put_b64(out, h->pk, HC_IDENTITY_PK)
 		&& hc_buf_puts(out, ",\"nonce\":") && put_b64(out, h->nonce, HC_HANDSHAKE_NONCE)
 		&& hc_buf_puts(out, ",\"cert\":") && put_hex(out, h->cert, HC_HANDSHAKE_HASH)
+		&& hc_buf_puts(out, wall)
 		&& hc_buf_puts(out, h->pair ? ",\"pair\":1" : ",\"pair\":0");
 
 	if(ok && with_proof) {
@@ -103,7 +125,8 @@ static bool hello_json(hc_buf *out, const hc_hello *h, bool with_proof)
 }
 
 bool hc_handshake_hello(hc_buf *out, const hc_identity *id,
-	const unsigned char cert[HC_HANDSHAKE_HASH], const char *code)
+	const unsigned char cert[HC_HANDSHAKE_HASH], uint64_t unix_ms,
+	const char *code)
 {
 	hc_hello h;
 
@@ -114,6 +137,7 @@ bool hc_handshake_hello(hc_buf *out, const hc_identity *id,
 	memcpy(h.dev, id->dev, HC_ID_TEXT);
 	memcpy(h.pk, id->pk, HC_IDENTITY_PK);
 	memcpy(h.cert, cert, HC_HANDSHAKE_HASH);
+	h.unix_ms = unix_ms;
 	randombytes_buf(h.nonce, HC_HANDSHAKE_NONCE);
 	h.pair = (code != NULL);
 	if(h.pair) {
@@ -126,7 +150,7 @@ bool hc_handshake_read(const char *json, size_t len, hc_arena *a, hc_hello *h)
 {
 	char err[128];
 	const hc_jnode *root = hc_json_parse(a, json, len, err, sizeof(err));
-	const hc_jnode *v, *dev, *pk, *nonce, *cert, *pair, *proof;
+	const hc_jnode *v, *dev, *pk, *nonce, *cert, *pair, *proof, *wall;
 
 	if(root == NULL || root->type != HC_J_OBJ) {
 		return false;
@@ -137,6 +161,7 @@ bool hc_handshake_read(const char *json, size_t len, hc_arena *a, hc_hello *h)
 			|| (k->key_len == 2u && memcmp(k->key, "pk", 2u) == 0)
 			|| (k->key_len == 5u && memcmp(k->key, "nonce", 5u) == 0)
 			|| (k->key_len == 4u && memcmp(k->key, "cert", 4u) == 0)
+			|| (k->key_len == 4u && memcmp(k->key, "wall", 4u) == 0)
 			|| (k->key_len == 4u && memcmp(k->key, "pair", 4u) == 0)
 			|| (k->key_len == 5u && memcmp(k->key, "proof", 5u) == 0);
 		if(!known) {
@@ -148,18 +173,21 @@ bool hc_handshake_read(const char *json, size_t len, hc_arena *a, hc_hello *h)
 	pk = hc_jobj_get(root, "pk");
 	nonce = hc_jobj_get(root, "nonce");
 	cert = hc_jobj_get(root, "cert");
+	wall = hc_jobj_get(root, "wall");
 	pair = hc_jobj_get(root, "pair");
 	proof = hc_jobj_get(root, "proof");
-	if(v == NULL || v->type != HC_J_NUM || v->num != 1
+	if(v == NULL || v->type != HC_J_NUM || v->num != 2
 		|| dev == NULL || dev->type != HC_J_STR || dev->str_len != HC_ID_TEXT - 1u
 		|| !hc_valid_uuid7(dev->str)
 		|| pk == NULL || pk->type != HC_J_STR || nonce == NULL || nonce->type != HC_J_STR
 		|| cert == NULL || cert->type != HC_J_STR
+		|| wall == NULL || wall->type != HC_J_NUM || wall->num < 0
 		|| pair == NULL || pair->type != HC_J_NUM || (pair->num != 0 && pair->num != 1)) {
 		return false;
 	}
 	memset(h, 0, sizeof(*h));
 	memcpy(h->dev, dev->str, HC_ID_TEXT);
+	h->unix_ms = (uint64_t)wall->num;
 	h->pair = (pair->num == 1);
 	if(!take_b64(pk->str, h->pk, HC_IDENTITY_PK)
 		|| !take_b64(nonce->str, h->nonce, HC_HANDSHAKE_NONCE)

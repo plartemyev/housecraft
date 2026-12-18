@@ -67,8 +67,18 @@ bool hc_store_emit(hc_store * s, uint64_t now_ms, const char *grp,
 
 /* Events of a message (checked again, each whole); kept when new and
  * folded. How many were new; SIZE_MAX when the transaction failed and
- * nothing was applied (hc_store_error says why). */
+ * nothing was applied (hc_store_error says why). hc_store_apply_at also
+ * refuses events stamped more than HC_CLOCK_SKEW_MS ahead of now_ms (0
+ * disables the check, for fixtures); hc_store_apply is the unchecked form. */
 size_t hc_store_apply(hc_store *s, const hc_sync_event * ev, size_t n);
+size_t hc_store_apply_at(hc_store *s, const hc_sync_event * ev, size_t n,
+	uint64_t now_ms);
+
+/* Count this device's events stamped more than HC_CLOCK_SKEW_MS ahead of
+ * now_ms, and re-sign them with fresh HLC stamps at or just after now_ms
+ * (keeping dev:seq, payload and order) so a corrected clock can recover. */
+bool hc_store_future_events(hc_store *s, uint64_t now_ms, size_t *count);
+bool hc_store_repair_future(hc_store *s, uint64_t now_ms, size_t *repaired);
 
 /* An outer transaction around several hc_store_apply calls (the bundle's
  * all-or-nothing import). Inside one, hc_store_apply joins it instead of

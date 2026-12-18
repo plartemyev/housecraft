@@ -70,12 +70,12 @@ static bool put_num(hc_buf *b, uint64_t v)
 
 /* A message's worth of the bundle's events: kept when new, folded. */
 static bool apply_batch(hc_store *s, const hc_sync_event *batch, size_t n,
-	char *err, size_t errsz)
+	uint64_t now_ms, char *err, size_t errsz)
 {
 	hc_store_stats before, after;
 
 	hc_store_info(s, &before);
-	const size_t kept = hc_store_apply(s, batch, n);
+	const size_t kept = hc_store_apply_at(s, batch, n, now_ms);
 	hc_store_info(s, &after);
 	if(kept == SIZE_MAX) {
 		return fail(err, errsz, hc_store_error(s));
@@ -465,7 +465,8 @@ static bool bundle_check(reader_t *r, hc_bundle_info *info, char *err, size_t er
 }
 
 /* Second pass: the events into the store, a message's worth at a time. */
-static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
+static bool bundle_apply(reader_t *r, hc_store *s, uint64_t now_ms,
+	char *err, size_t errsz)
 {
 	const unsigned char *clear;
 	size_t len, applied = 0;
@@ -498,7 +499,7 @@ static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
 					batch[applied].len = line.len;
 					applied++;
 					if(applied == HC_SYNC_MAX_EVENTS || a.spent > HC_SYNC_MAX_BYTES) {
-						ok = apply_batch(s, batch, applied, err, errsz);
+						ok = apply_batch(s, batch, applied, now_ms, err, errsz);
 						applied = 0;
 						hc_arena_free(&a);
 						(void)hc_arena_init(&a, HC_SYNC_MAX_BYTES + 4096u, BUNDLE_BATCH_ARENA);
@@ -516,7 +517,7 @@ static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
 		ok = fail(err, errsz, "the bundle ends in the middle of a line");
 	}
 	if(ok && applied > 0u) {
-		ok = apply_batch(s, batch, applied, err, errsz);
+		ok = apply_batch(s, batch, applied, now_ms, err, errsz);
 	}
 	if(!ok) {
 		hc_store_tx_rollback(s);
@@ -531,7 +532,7 @@ static bool bundle_apply(reader_t *r, hc_store *s, char *err, size_t errsz)
 }
 
 bool hc_bundle_import(hc_store *s, const char *path, const char *passphrase,
-	size_t len, hc_bundle_info *info, char *err, size_t errsz)
+	size_t len, uint64_t now_ms, hc_bundle_info *info, char *err, size_t errsz)
 {
 	reader_t r;
 	bool ok;
@@ -550,7 +551,7 @@ bool hc_bundle_import(hc_store *s, const char *path, const char *passphrase,
 		ok = bundle_check(&r, info, err, errsz);
 	}
 	if(ok) {
-		ok = bundle_apply(&r, s, err, errsz);
+		ok = bundle_apply(&r, s, now_ms, err, errsz);
 	}
 	reader_close(&r);
 	return ok;

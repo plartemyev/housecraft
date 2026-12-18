@@ -1,0 +1,54 @@
+{
+  "hcType": "lot.upsert",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    },
+    "kind_id": {
+      "ref": "id"
+    },
+    "qty_initial": {
+      "ref": "qty"
+    },
+    "produced_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "expires_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "ref": "date"
+    },
+    "batch_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "unit_cost_minor": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "min": 0
+    },
+    "currency": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "kind_id",
+    "qty_initial"
+  ]
+}

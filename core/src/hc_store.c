@@ -16,7 +16,7 @@
 #include "hc_sql.h"
 #include "hc_valid.h"
 
-#define HC_STORE_SCHEMA_VERSION 2
+#define HC_STORE_SCHEMA_VERSION 3
 #define HC_STORE_ERR 256u
 #define HC_STORE_PAGE_ARENA (4u * 1024u * 1024u)
 #define HC_STORE_MSG_MARGIN 8192u /* of a message's room, for its vector clock */
@@ -566,7 +566,8 @@ static bool verify_signature(hc_store *s, const hc_event_head *head, key_list *p
 
 /* Check one envelope and, when its dev:seq is new, put it in the log and
  * in the fold's queue. */
-static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending, bool *is_new)
+static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending,
+	bool *is_new, uint64_t now_ms)
 {
 	hc_arena a;
 	hc_event_head head;
@@ -590,6 +591,14 @@ static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending, bool *
 	if(!verify_signature(s, &head, pending)) {
 		s->info.refused++;
 		(void)snprintf(s->err, sizeof(s->err), "an event of %.12s:%llu does not verify",
+			head.dev, (unsigned long long)head.seq);
+		hc_arena_free(&a);
+		return true;
+	}
+	if(now_ms != 0 && hc_clock_ahead(hc_hlc_unix_ms(head.hlc), now_ms)) {
+		s->info.refused++;
+		(void)snprintf(s->err, sizeof(s->err),
+			"an event of %.12s:%llu is stamped from a clock ahead of the local one",
 			head.dev, (unsigned long long)head.seq);
 		hc_arena_free(&a);
 		return true;
@@ -731,7 +740,8 @@ static void state_restore(hc_store *s, const store_state *st)
 }
 
 /* One transaction around events and their fold. */
-static bool transact(hc_store *s, const hc_sync_event *ev, size_t n, size_t *kept)
+static bool transact(hc_store *s, const hc_sync_event *ev, size_t n,
+	uint64_t now_ms, size_t *kept)
 {
 	store_state before;
 	key_list pending;
@@ -743,7 +753,7 @@ static bool transact(hc_store *s, const hc_sync_event *ev, size_t n, size_t *kep
 		ok = hc_stmt_run(s->st.dequeue);
 		for(size_t i = 0; ok && i < n; i++) {
 			bool is_new = false;
-			ok = keep(s, &ev[i], &pending, &is_new);
+			ok = keep(s, &ev[i], &pending, &is_new, now_ms);
 			*kept += is_new ? 1u : 0u;
 		}
 		ok = ok && fold_queued(s);
@@ -756,7 +766,7 @@ static bool transact(hc_store *s, const hc_sync_event *ev, size_t n, size_t *kep
 	ok = hc_stmt_run(s->st.dequeue);
 	for(size_t i = 0; ok && i < n; i++) {
 		bool is_new = false;
-		ok = keep(s, &ev[i], &pending, &is_new);
+		ok = keep(s, &ev[i], &pending, &is_new, now_ms);
 		*kept += is_new ? 1u : 0u;
 	}
 	ok = ok && fold_queued(s);
@@ -773,17 +783,23 @@ static bool transact(hc_store *s, const hc_sync_event *ev, size_t n, size_t *kep
 	return true;
 }
 
-size_t hc_store_apply(hc_store *s, const hc_sync_event *ev, size_t n)
+size_t hc_store_apply_at(hc_store *s, const hc_sync_event *ev, size_t n,
+	uint64_t now_ms)
 {
 	size_t kept = 0;
 
 	assert(s != NULL);
 	assert(ev != NULL || n == 0);
 
-	if(!transact(s, ev, n, &kept)) {
+	if(!transact(s, ev, n, now_ms, &kept)) {
 		return SIZE_MAX; /* nothing was applied */
 	}
 	return kept;
+}
+
+size_t hc_store_apply(hc_store *s, const hc_sync_event *ev, size_t n)
+{
+	return hc_store_apply_at(s, ev, n, 0);
 }
 
 bool hc_store_tx_begin(hc_store *s)
@@ -875,7 +891,7 @@ bool hc_store_emit(hc_store *s, uint64_t now_ms, const char *grp,
 	if(ok) {
 		ev.json = env.data;
 		ev.len = env.len;
-		ok = transact(s, &ev, 1u, &kept) && kept == 1u;
+		ok = transact(s, &ev, 1u, 0, &kept) && kept == 1u;
 	}
 	hc_buf_free(&env);
 	return ok;
@@ -1305,6 +1321,255 @@ bool hc_store_rebuild(hc_store *s)
 		return false;
 	}
 	return hc_db_commit(s->db) || fail(s, "cannot commit a rebuild");
+}
+
+typedef struct {
+	uint64_t seq;
+	int version;
+	char grp[HC_ID_TEXT];
+	char type[HC_SYNC_TYPE_MAX + 1u];
+	char approved_by[HC_ID_TEXT];
+	char *payload;
+} future_row_t;
+
+static bool future_boundary(uint64_t now_ms, char out[13])
+{
+	const uint64_t max_ms = 0xffffffffffffull;
+	uint64_t allowed = now_ms;
+
+	if(allowed > max_ms - HC_CLOCK_SKEW_MS) {
+		allowed = max_ms;
+	}
+	else {
+		allowed += HC_CLOCK_SKEW_MS;
+	}
+	const int n = snprintf(out, 13, "%012llx", (unsigned long long)allowed);
+	return n == 12;
+}
+
+static bool future_count_bound(hc_store *s, const char *bound, size_t *count)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool ok;
+
+	*count = 0;
+	if(!hc_db_prepare(s->db,
+		"SELECT count(*) FROM event WHERE dev = ?1 AND substr(hlc, 1, 12) > ?2",
+		&tail, &st) || st == NULL) {
+		return fail(s, "a query does not prepare");
+	}
+	ok = hc_stmt_bind_text(st, 1, s->own) && hc_stmt_bind_text(st, 2, bound)
+		&& hc_stmt_step(st);
+	if(ok) {
+		*count = (size_t)hc_stmt_int(st, 0);
+	}
+	ok = hc_stmt_reset(st) && ok;
+	hc_stmt_free(st);
+	return ok || fail(s, "a query failed");
+}
+
+bool hc_store_future_events(hc_store *s, uint64_t now_ms, size_t *count)
+{
+	char bound[13];
+
+	assert(s != NULL);
+	assert(count != NULL);
+
+	*count = 0;
+	if(!future_boundary(now_ms, bound)) {
+		return fail(s, "the wall clock is out of range");
+	}
+	return future_count_bound(s, bound, count);
+}
+
+static void future_rows_free(future_row_t *rows, size_t n)
+{
+	if(rows == NULL) {
+		return;
+	}
+	for(size_t i = 0; i < n; i++) {
+		free(rows[i].payload);
+	}
+	free(rows);
+}
+
+static bool future_rows_read(hc_store *s, const char *bound, future_row_t **out,
+	size_t *n_out)
+{
+	const char *sql = "SELECT seq, grp, type, version, payload, approved_by"
+		" FROM event WHERE dev = ?1 AND substr(hlc, 1, 12) > ?2"
+		" ORDER BY hlc, dev, seq";
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	size_t count = 0, got = 0;
+	bool ok;
+
+	*out = NULL;
+	*n_out = 0;
+	if(!future_count_bound(s, bound, &count)) {
+		return false;
+	}
+	if(count == 0) {
+		return true;
+	}
+	if(count > SIZE_MAX / sizeof(future_row_t)) {
+		return fail(s, "too many future events");
+	}
+	future_row_t *rows = calloc(count, sizeof(*rows));
+	if(rows == NULL) {
+		return fail(s, "out of memory");
+	}
+	if(!hc_db_prepare(s->db, sql, &tail, &st) || st == NULL) {
+		free(rows);
+		return fail(s, "a query does not prepare");
+	}
+	ok = hc_stmt_bind_text(st, 1, s->own) && hc_stmt_bind_text(st, 2, bound);
+	while(ok && got < count && hc_stmt_step(st)) {
+		future_row_t *r = &rows[got];
+		const char *payload = hc_stmt_text(st, 4);
+		r->seq = (uint64_t)hc_stmt_int(st, 0);
+		r->grp[0] = '\0';
+		r->approved_by[0] = '\0';
+		ok = (hc_stmt_null(st, 1) || copy_text(r->grp, sizeof(r->grp), hc_stmt_text(st, 1)))
+			&& copy_text(r->type, sizeof(r->type), hc_stmt_text(st, 2));
+		r->version = (int)hc_stmt_int(st, 3);
+		if(ok && payload != NULL) {
+			size_t len = strlen(payload);
+			r->payload = malloc(len + 1u);
+			ok = (r->payload != NULL);
+			if(ok) {
+				memcpy(r->payload, payload, len + 1u);
+			}
+		}
+		else {
+			ok = false;
+		}
+		if(ok) {
+			ok = hc_stmt_null(st, 5)
+				|| copy_text(r->approved_by, sizeof(r->approved_by), hc_stmt_text(st, 5));
+		}
+		if(ok) {
+			got++;
+		}
+	}
+	ok = hc_stmt_reset(st) && ok;
+	hc_stmt_free(st);
+	if(!ok || got != count) {
+		future_rows_free(rows, count);
+		return fail(s, !ok ? "a query failed" : "the future events changed under the read");
+	}
+	*out = rows;
+	*n_out = count;
+	return true;
+}
+
+static bool future_seed_clock(hc_store *s, const char *bound, hc_hlc *clock)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	char stamp[HC_HLC_TEXT] = "";
+	bool ok;
+
+	memset(clock, 0, sizeof(*clock));
+	if(!hc_db_prepare(s->db,
+		"SELECT hlc FROM event WHERE substr(hlc, 1, 12) <= ?1"
+		" ORDER BY hlc DESC, dev DESC, seq DESC LIMIT 1", &tail, &st) || st == NULL) {
+		return fail(s, "a query does not prepare");
+	}
+	ok = hc_stmt_bind_text(st, 1, bound);
+	if(ok && hc_stmt_step(st)) {
+		ok = copy_text(stamp, sizeof(stamp), hc_stmt_text(st, 0));
+	}
+	ok = hc_stmt_reset(st) && ok;
+	hc_stmt_free(st);
+	if(ok && stamp[0] != '\0') {
+		hc_hlc_see(clock, stamp);
+	}
+	return ok || fail(s, "a query failed");
+}
+
+bool hc_store_repair_future(hc_store *s, uint64_t now_ms, size_t *repaired)
+{
+	char bound[13];
+	future_row_t *rows = NULL;
+	size_t n = 0;
+	hc_hlc clock;
+	hc_stmt *up = NULL;
+	const char *tail = NULL;
+	bool ok;
+
+	assert(s != NULL);
+	assert(repaired != NULL);
+
+	*repaired = 0;
+	if(s->outer_tx) {
+		return refuse(s, "cannot repair future events inside a transaction");
+	}
+	if(!s->has_identity) {
+		return refuse(s, "the store has no identity to sign with");
+	}
+	if(!future_boundary(now_ms, bound)) {
+		return fail(s, "the wall clock is out of range");
+	}
+	if(!future_count_bound(s, bound, &n)) {
+		return false;
+	}
+	if(n == 0) {
+		return true;
+	}
+	if(!hc_db_begin(s->db)) {
+		return fail(s, "cannot begin the repair");
+	}
+	ok = future_rows_read(s, bound, &rows, &n)
+		&& future_seed_clock(s, bound, &clock)
+		&& hc_db_prepare(s->db,
+			"UPDATE event SET hlc = ?1, sig = ?2 WHERE dev = ?3 AND seq = ?4",
+			&tail, &up) && up != NULL;
+	for(size_t i = 0; ok && i < n; i++) {
+		hc_event_head head;
+		memset(&head, 0, sizeof(head));
+		ok = copy_text(head.dev, sizeof(head.dev), s->own)
+			&& copy_text(head.grp, sizeof(head.grp), rows[i].grp)
+			&& copy_text(head.type, sizeof(head.type), rows[i].type)
+			&& copy_text(head.approved_by, sizeof(head.approved_by), rows[i].approved_by);
+		head.seq = rows[i].seq;
+		head.version = rows[i].version;
+		head.payload = rows[i].payload;
+		head.payload_len = (rows[i].payload != NULL) ? strlen(rows[i].payload) : 0u;
+		hc_hlc_now(&clock, now_ms, head.hlc);
+		ok = ok && hc_event_sign(&head, &s->identity);
+		ok = ok && hc_stmt_bind_text(up, 1, head.hlc)
+			&& hc_stmt_bind_text(up, 2, head.sig)
+			&& hc_stmt_bind_text(up, 3, s->own)
+			&& hc_stmt_bind_int(up, 4, (int64_t)rows[i].seq)
+			&& hc_stmt_run(up);
+		if(ok) {
+			(*repaired)++;
+		}
+	}
+	hc_stmt_free(up);
+	future_rows_free(rows, n);
+	if(!ok) {
+		(void)hc_db_rollback(s->db);
+		return fail(s, "cannot repair the future events");
+	}
+	if(!hc_db_commit(s->db)) {
+		(void)hc_db_rollback(s->db);
+		*repaired = 0;
+		return fail(s, "cannot commit the repair");
+	}
+	if(!hc_store_rebuild(s)) {
+		*repaired = 0;
+		return false;
+	}
+	s->clock.last_ms = 0;
+	s->clock.count = 0;
+	if(!seed_clock(s)) {
+		return false;
+	}
+	s->cached_clock_ok = false;
+	return true;
 }
 
 bool hc_store_set_identity(hc_store *s, const hc_identity *id)

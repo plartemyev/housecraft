@@ -83,6 +83,7 @@ entity "lot" as lot {
    batch_code : TEXT
    unit_cost_minor : INTEGER
    currency : TEXT
+   deleted_at : TEXT
 }
 
 entity "unit" as unit {
@@ -101,6 +102,7 @@ entity "unit" as unit {
    holder_person_id : TEXT <<FK>>
    parent_unit_id : TEXT <<FK>>
    expected_life_months : INTEGER
+   deleted_at : TEXT
 }
 
 entity "stock_level" as stock_level {

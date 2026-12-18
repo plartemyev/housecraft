@@ -88,6 +88,7 @@
 #define NOTE2 U(9, 7)
 #define TXA U(9, 8)
 #define TXB U(9, 9)
+#define T2 U(2, 4)
 #define MS 1797500000000ull /* a wall clock, in milliseconds */
 
 static int failures;
@@ -502,9 +503,12 @@ static bool scenario(scn_t *sc)
 	EV(sc, 1, NULL, "stock.count",
 		"{\"kind\":\"" K1 "\",\"lot\":\"" T0 "\",\"loc\":\"" L1 "\",\"qty\":1450,"
 		"\"counted_on\":\"2026-12-12\"}");
+	EV(sc, 0, NULL, "lot.upsert",
+		"{\"id\":\"" T2 "\",\"kind_id\":\"" K0 "\",\"qty_initial\":90,"
+		"\"expires_on\":\"2027-01-01\",\"batch_code\":\"TJ\"}");
 	EV(sc, 0, NULL, "stock.transform",
 		"{\"inputs\":[{\"kind\":\"" K3 "\",\"loc\":\"" L2 "\",\"qty\":100}],"
-		"\"outputs\":[{\"kind\":\"" K0 "\",\"loc\":\"" L2 "\",\"qty\":90}]}");
+		"\"outputs\":[{\"kind\":\"" K0 "\",\"loc\":\"" L2 "\",\"qty\":90,\"lot\":\"" T2 "\"}]}");
 	EV(sc, 2, NULL, "stock.count",
 		"{\"kind\":\"" K3 "\",\"loc\":\"" L2 "\",\"qty\":350,\"counted_on\":\"2026-12-13\"}");
 	EV(sc, 2, NULL, "unit.move",
@@ -1221,7 +1225,7 @@ static void test_convergence(void)
 	expect(st.unfolded == 3, "hc_store_apply", "three events are stored and not folded");
 	/* what the scenario must add up to */
 	expect_row(y, "SELECT kind_id, lot_id, location_id, qty FROM stock_level ORDER BY 1, 2, 3",
-		K0 "\t\t" L2 "\t90\n"
+		K0 "\t" T2 "\t" L2 "\t90\n"
 		K1 "\t" T0 "\t" L1 "\t1450\n"
 		K3 "\t\t" L1 "\t50\n"
 		K3 "\t\t" L2 "\t350\n"
@@ -1240,6 +1244,7 @@ static void test_convergence(void)
 		" FROM unit", ITEM "\tSN-1\tlent\t2026-12-03\t" L1 "\t\\N\n", "the unit");
 	expect_row(y, "SELECT id, kind_id, qty_initial, expires_on, opened_on, batch_code FROM lot"
 		" ORDER BY id",
+		T2 "\t" K0 "\t90\t2027-01-01\t\\N\tTJ\n"
 		T0 "\t" K1 "\t2000\t2027-11-01\t2026-12-10\tB1\n"
 		T1 "\t" K4 "\t3000\t2027-06-01\t\\N\t\\N\n", "the lots");
 	expect_row(y, "SELECT entity, lang, text FROM translation ORDER BY 1, 2",
@@ -1280,6 +1285,146 @@ static void test_convergence(void)
 	hc_store_close(y);
 	hc_store_close(z);
 	scn_free(&sc);
+}
+
+static bool emit_ev(hc_store *s, uint64_t ms, const char *type, const char *payload)
+{
+	return hc_store_emit(s, ms, "", type, 1, payload, strlen(payload));
+}
+
+/* Future-stamped events are refused against the local wall clock; this
+ * device's own future-stamped events can be repaired after the clock is
+ * corrected (same dev:seq and payload, fresh HLC and signature). */
+static void test_skew(void)
+{
+	hc_store *s = NULL, *r = NULL, *t = NULL;
+	hc_sync_event ev, page[4];
+	hc_store_stats st;
+	hc_vc none;
+	char envbuf[4096], hi[HC_HLC_TEXT], ok[HC_HLC_TEXT];
+	const char *payload = "{\"id\":\"" U(0, 0) "\",\"text\":\"future\","
+		"\"entity\":null,\"entity_id\":null}";
+	size_t count = 0, repaired = 0, n;
+	bool more = false;
+
+	if(!open_store(&s, NULL, DEV_A)) {
+		return;
+	}
+	stamp(hi, MS + HC_CLOCK_SKEW_MS + 1ull, 0);
+	expect(signed_event(envbuf, sizeof(envbuf), &ID_B, 1, hi, NULL,
+		"note.upsert", 1, payload), "signed_event", "future event did not fit");
+	ev.json = envbuf;
+	ev.len = strlen(envbuf);
+	expect(hc_store_apply_at(s, &ev, 1, MS) == 0, "hc_store_apply_at",
+		"accepted an event from a clock too far ahead");
+	hc_store_info(s, &st);
+	expect(st.events == 0 && st.refused == 1, "hc_store_apply_at",
+		"the future event was kept");
+	stamp(ok, MS + HC_CLOCK_SKEW_MS, 0);
+	expect(signed_event(envbuf, sizeof(envbuf), &ID_B, 1, ok, NULL,
+		"note.upsert", 1, payload), "signed_event", "boundary event did not fit");
+	ev.json = envbuf;
+	ev.len = strlen(envbuf);
+	expect(hc_store_apply_at(s, &ev, 1, MS) == 1, "hc_store_apply_at",
+		"refused an event at the skew boundary");
+	hc_store_close(s);
+
+	if(!open_store(&r, NULL, DEV_A)) {
+		return;
+	}
+	const char *p1 = "{\"id\":\"" U(0, 1) "\",\"text\":\"one\","
+		"\"entity\":null,\"entity_id\":null}";
+	const char *p2 = "{\"id\":\"" U(0, 2) "\",\"text\":\"two\","
+		"\"entity\":null,\"entity_id\":null}";
+	expect(emit_ev(r, MS + HC_CLOCK_SKEW_MS + 5000ull, "note.upsert", p1)
+		&& emit_ev(r, MS + HC_CLOCK_SKEW_MS + 6000ull, "note.upsert", p2),
+		"hc_store_emit", "future notes not written");
+	expect(hc_store_future_events(r, MS, &count) && count == 2, "hc_store_future_events",
+		"did not see the two future events");
+	expect(hc_store_repair_future(r, MS, &repaired) && repaired == 2,
+		"hc_store_repair_future", "did not repair the future events");
+	expect(hc_store_future_events(r, MS, &count) && count == 0, "hc_store_repair_future",
+		"future events remain after the repair");
+	hc_store_info(r, &st);
+	expect(st.events == 2 && st.own == 2 && st.failed == 0, "hc_store_repair_future",
+		"the repair changed the log or failed the fold");
+	if(!open_store(&t, NULL, DEV_B)) {
+		hc_store_close(r);
+		return;
+	}
+	hc_vc_init(&none);
+	n = hc_store_page(r, &none, NULL, 4, 1000000u, page, &more);
+	expect(n == 2 && !more && hc_store_apply_at(t, page, n, MS) == n,
+		"hc_store_repair_future", "the repaired events do not verify at now");
+	hc_store_close(r);
+	hc_store_close(t);
+}
+
+/* A lot or unit follows its creator line through edits and tombstones;
+ * an explicit lot.upsert/lot.delete is a lifecycle of its own. */
+static void test_creators(void)
+{
+	hc_store *s = NULL;
+	char line[512];
+	const char *base = "SELECT CASE WHEN deleted_at IS NULL THEN 'active' ELSE 'deleted' END";
+
+	if(!open_store(&s, NULL, DEV_A)) {
+		return;
+	}
+	expect(emit_ev(s, MS + 100ull, "delivery.record",
+		"{\"id\":\"" D0 "\",\"on\":\"2026-12-03\",\"inbox\":\"" L1 "\"}"),
+		"delivery.record", "not written");
+	(void)snprintf(line, sizeof(line),
+		"{\"id\":\"" DL0 "\",\"delivery_id\":\"" D0 "\",\"kind_id\":\"" K1 "\","
+		"\"qty\":100,\"lot\":{\"id\":\"" T0 "\",\"expires_on\":\"2027-01-01\"},"
+		"\"unit\":{\"id\":\"" ITEM "\",\"serial\":\"S0\"}}");
+	expect(emit_ev(s, MS + 200ull, "delivery_line.upsert", line),
+		"delivery_line.upsert", "first line not written");
+	char sql[256];
+	(void)snprintf(sql, sizeof(sql), "%s FROM lot WHERE id = '" T0 "'", base);
+	expect_row(s, sql, "active\n", "lot active");
+	(void)snprintf(sql, sizeof(sql), "%s FROM unit WHERE id = '" ITEM "'", base);
+	expect_row(s, sql, "active\n", "unit active");
+	(void)snprintf(line, sizeof(line),
+		"{\"id\":\"" DL0 "\",\"delivery_id\":\"" D0 "\",\"kind_id\":\"" K2 "\","
+		"\"qty\":50,\"lot\":{\"id\":\"" T2 "\"},\"unit\":{\"id\":\"" U(2, 5) "\",\"serial\":\"S1\"}}");
+	expect(emit_ev(s, MS + 300ull, "delivery_line.upsert", line),
+		"delivery_line.upsert", "reassigned line not written");
+	(void)snprintf(sql, sizeof(sql), "%s FROM lot WHERE id = '" T0 "'", base);
+	expect_row(s, sql, "deleted\n", "old lot tombstoned on reassignment");
+	(void)snprintf(sql, sizeof(sql), "%s FROM unit WHERE id = '" ITEM "'", base);
+	expect_row(s, sql, "deleted\n", "old unit tombstoned on reassignment");
+	(void)snprintf(sql, sizeof(sql), "%s FROM lot WHERE id = '" T2 "'", base);
+	expect_row(s, sql, "active\n", "new lot active");
+	expect(emit_ev(s, MS + 400ull, "delivery_line.delete", "{\"id\":\"" DL0 "\"}"),
+		"delivery_line.delete", "line not deleted");
+	(void)snprintf(sql, sizeof(sql), "%s FROM lot WHERE id = '" T2 "'", base);
+	expect_row(s, sql, "deleted\n", "lot tombstoned with its line");
+	(void)snprintf(sql, sizeof(sql), "%s FROM unit WHERE id = '" U(2, 5) "'", base);
+	expect_row(s, sql, "deleted\n", "unit tombstoned with its line");
+	(void)snprintf(line, sizeof(line),
+		"{\"id\":\"" DL1 "\",\"delivery_id\":\"" D0 "\",\"kind_id\":\"" K2 "\","
+		"\"qty\":1,\"unit\":{\"id\":\"" U(2, 5) "\",\"serial\":\"S2\"}}");
+	expect(emit_ev(s, MS + 500ull, "delivery_line.upsert", line),
+		"delivery_line.upsert", "reviving line not written");
+	(void)snprintf(sql, sizeof(sql), "%s FROM unit WHERE id = '" U(2, 5) "'", base);
+	expect_row(s, sql, "active\n", "unit revived by a later line");
+	expect_row(s, "SELECT serial FROM unit WHERE id = '" U(2, 5) "'", "S2\n", "revived serial");
+	expect(emit_ev(s, MS + 600ull, "lot.upsert",
+		"{\"id\":\"" U(2, 6) "\",\"kind_id\":\"" K0 "\",\"qty_initial\":10,"
+		"\"batch_code\":\"L1\"}"), "lot.upsert", "lot not written");
+	(void)snprintf(sql, sizeof(sql), "%s FROM lot WHERE id = '" U(2, 6) "'", base);
+	expect_row(s, sql, "active\n", "explicit lot active");
+	expect(emit_ev(s, MS + 700ull, "lot.delete", "{\"id\":\"" U(2, 6) "\"}"),
+		"lot.delete", "lot not deleted");
+	expect_row(s, sql, "deleted\n", "explicit lot tombstoned");
+	expect(emit_ev(s, MS + 800ull, "lot.upsert",
+		"{\"id\":\"" U(2, 6) "\",\"kind_id\":\"" K0 "\",\"qty_initial\":20,"
+		"\"batch_code\":null}"), "lot.upsert", "lot not revived");
+	expect_row(s, sql, "active\n", "explicit lot revived");
+	expect_row(s, "SELECT qty_initial, COALESCE(batch_code, '\\N') FROM lot"
+		" WHERE id = '" U(2, 6) "'", "20\t\\N\n", "explicit lot fields");
+	hc_store_close(s);
 }
 
 /* The statements seek through their indexes: a plan that scanned the log
@@ -1382,6 +1527,8 @@ int main(int argc, char *argv[])
 	test_groups();
 	test_auth();
 	test_convergence();
+	test_skew();
+	test_creators();
 	test_plans();
 	if(failures == 0) {
 		(void)printf("store: schema, log, fold, clock, pages, convergence — all pass\n");

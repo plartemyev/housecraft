@@ -99,6 +99,11 @@ static const struct {
 		"{\"location\":\"" U "\",\"to\":\"" U2 "\"}"},
 	{"lot.open",
 		"{\"lot\":\"" U "\",\"on\":\"2026-12-15\"}"},
+	{"lot.upsert",
+		"{\"id\":\"" U "\",\"kind_id\":\"" U2 "\",\"qty_initial\":1000,"
+		"\"produced_on\":null,\"expires_on\":\"2027-01-01\","
+		"\"batch_code\":\"B1\",\"unit_cost_minor\":10,\"currency\":\"RUB\"}"},
+	{"lot.delete", "{\"id\":\"" U "\"}"},
 	{"measure_unit.upsert",
 		"{\"code\":\"g\",\"dimension\":\"mass\",\"factor\":1}"},
 	{"measure_unit.delete", "{\"code\":\"g\"}"},
@@ -165,7 +170,7 @@ static const struct {
 	{"stock.transform",
 		"{\"inputs\":[{\"kind\":\"" U "\",\"loc\":\"" U2 "\","
 		"\"qty\":10000}],\"outputs\":[{\"kind\":\"" U3 "\","
-		"\"loc\":\"" U2 "\",\"qty\":7500,\"expires_on\":\"2026-12-20\"}]}"},
+		"\"loc\":\"" U2 "\",\"qty\":7500,\"lot\":\"" U4 "\"}]}"},
 	{"supplier.upsert", "{\"id\":\"" U "\"}"},
 	{"supplier.delete", "{\"id\":\"" U "\"}"},
 	{"translation.upsert",

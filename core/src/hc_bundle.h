@@ -48,8 +48,9 @@ bool hc_bundle_export(hc_store *s, const char *path, const char *passphrase,
 
 /* Read a bundle into the store. False — and nothing applied — when the file
  * is not a bundle of this version, the passphrase is wrong, a byte was
- * changed or the end is missing; err says which. */
+ * changed, the end is missing or an event is future-stamped beyond the
+ * clock-skew limit relative to now_ms; err says which. */
 bool hc_bundle_import(hc_store *s, const char *path, const char *passphrase,
-	size_t len, hc_bundle_info *info, char *err, size_t errsz);
+	size_t len, uint64_t now_ms, hc_bundle_info *info, char *err, size_t errsz);
 
 #endif /* HC_BUNDLE_H */

@@ -1,0 +1,13 @@
+{
+  "hcType": "lot.delete",
+  "hcVersion": 1,
+  "type": "object",
+  "properties": {
+    "id": {
+      "ref": "id"
+    }
+  },
+  "required": [
+    "id"
+  ]
+}

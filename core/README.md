@@ -87,6 +87,18 @@ revoked device is refused before events move); old signed events remain valid
 because they were signed by the key the directory records. The bundle format is
 version 2 because its envelopes now carry `sig`.
 
+## Clock skew (D62)
+
+`hc_store_apply_at` takes the local wall clock and refuses events whose HLC is
+more than `HC_CLOCK_SKEW_MS` (30 minutes) ahead of it; `hc_store_apply` is the
+unchecked fixture form. `hc_store_future_events` counts this device's
+future-stamped events, and `hc_store_repair_future` re-signs them with fresh
+HLC stamps at or after `now`, keeping `dev:seq`, payload and order, then
+rebuilds the fold. Bundle import takes `now_ms` and refuses a future-stamped
+bundle whole. The signed handshake hello carries the wall clock as well
+(`hc_handshake.h`, hello version 2), so a session more than 30 minutes apart
+is refused on both sides before events move.
+
 ## The store (spike 3, 12 §13.3)
 
 The log is the record and the state tables are what the fold makes of it
@@ -120,6 +132,17 @@ way. Everything with a value of its own — an `order.cancel` that means
 `projections.sql`. The generator refuses an event type that is projected
 nowhere and not listed under `-- hc: deferred`: today `kind.merge` (its
 redirects need a table the schema has not) and `conflict.resolve`.
+
+**Lots and units (D63, D64).** A lot or unit follows its latest creator
+event: a delivery line's `delivery_line.upsert` or an explicit `lot.upsert`,
+while `lot.delete`, a line delete or reassignment stops that creator. Both the
+old and the new ids are touched on every line change; a row whose latest
+creator is stopped is soft-deleted (`deleted_at`), keeps its last metadata for
+stock and moves, and a later creator revives it. A lot's fields merge the
+latest carrier from delivery lines and explicit `lot.upsert`; `lot.open`
+still takes the earliest opening. `stock.transform` outputs name an optional
+lot id and credit their stock key to it, while the output lot's metadata is
+the explicit `lot.upsert` in the same group.
 
 **What is not enforced, and why.** Foreign keys are declared, for the
 diagrams and for a check, and the store does not enforce them: an empty key

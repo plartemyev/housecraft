@@ -256,7 +256,8 @@ CREATE TABLE lot (
   opened_on DATE,
   batch_code TEXT,
   unit_cost_minor INTEGER,
-  currency TEXT
+  currency TEXT,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_lot_kind ON lot (kind_id);
@@ -275,7 +276,8 @@ CREATE TABLE unit (
   current_location_id TEXT REFERENCES location(id),
   holder_person_id TEXT REFERENCES person(id),
   parent_unit_id TEXT REFERENCES unit(id),
-  expected_life_months INTEGER
+  expected_life_months INTEGER,
+  deleted_at TEXT
 );
 
 CREATE INDEX idx_unit_kind ON unit (kind_id);

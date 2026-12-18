@@ -42,8 +42,8 @@
           "qty": {
             "ref": "qty"
           },
-          "expires_on": {
-            "ref": "date"
+          "lot": {
+            "ref": "id"
           }
         },
         "required": [

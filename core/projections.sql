@@ -69,7 +69,8 @@ SELECT e.dev, e.seq, json_extract(i.value, '$.kind'),
        COALESCE(json_extract(i.value, '$.lot'), ''), json_extract(i.value, '$.loc')
   FROM event e, json_each(e.payload, '$.inputs') AS i WHERE e.type = 'stock.transform'
 UNION ALL
-SELECT e.dev, e.seq, json_extract(o.value, '$.kind'), '', json_extract(o.value, '$.loc')
+SELECT e.dev, e.seq, json_extract(o.value, '$.kind'),
+       COALESCE(json_extract(o.value, '$.lot'), ''), json_extract(o.value, '$.loc')
   FROM event e, json_each(e.payload, '$.outputs') AS o WHERE e.type = 'stock.transform';
 
 -- the level of the key in fold_key (02 §6.2): the latest count in log
@@ -141,12 +142,13 @@ SELECT k.kind_id, k.lot_id, k.location_id,
                                AND json_extract(i.value, '$.loc') = k.location_id
                             UNION ALL
                             SELECT json_extract(o.value, '$.qty'), e.hlc, e.dev, e.seq,
-                                  json_extract(o.value, '$.kind'), '',
+                                  json_extract(o.value, '$.kind'),
+                                  COALESCE(json_extract(o.value, '$.lot'), ''),
                                   json_extract(o.value, '$.loc')
                               FROM event e, json_each(e.payload, '$.outputs') AS o
                              WHERE e.type = 'stock.transform'
                                AND json_extract(o.value, '$.kind') = k.kind_id
-                               AND '' = k.lot_id
+                               AND COALESCE(json_extract(o.value, '$.lot'), '') = k.lot_id
                                AND json_extract(o.value, '$.loc') = k.location_id) AS d
                     WHERE NOT EXISTS (SELECT 1 FROM event c
                                        WHERE c.type = 'stock.count'
@@ -184,70 +186,163 @@ CREATE TEMP VIEW lot_touch_v AS
 SELECT dev, seq, json_extract(payload, '$.lot') AS id
   FROM event WHERE type = 'lot.open'
 UNION ALL
-SELECT dev, seq, json_extract(payload, '$.lot.id')
-  FROM event WHERE type = 'delivery_line.upsert' AND json_type(payload, '$.lot') IS NOT NULL;
+SELECT dev, seq, json_extract(payload, '$.id')
+  FROM event WHERE type IN ('lot.upsert', 'lot.delete')
+UNION ALL
+SELECT e.dev, e.seq, json_extract(o.payload, '$.lot.id')
+  FROM event e
+  JOIN event o ON o.type = 'delivery_line.upsert'
+   AND json_extract(o.payload, '$.id') = json_extract(e.payload, '$.id')
+ WHERE e.type IN ('delivery_line.upsert', 'delivery_line.delete')
+   AND json_type(o.payload, '$.lot.id') IS NOT NULL;
 
 CREATE TEMP VIEW unit_touch_v AS
 SELECT dev, seq, json_extract(payload, '$.unit') AS id
   FROM event WHERE type = 'unit.move'
 UNION ALL
-SELECT dev, seq, json_extract(payload, '$.unit.id')
-  FROM event WHERE type = 'delivery_line.upsert' AND json_type(payload, '$.unit') IS NOT NULL
+SELECT e.dev, e.seq, json_extract(o.payload, '$.unit.id')
+  FROM event e
+  JOIN event o ON o.type = 'delivery_line.upsert'
+   AND json_extract(o.payload, '$.id') = json_extract(e.payload, '$.id')
+ WHERE e.type IN ('delivery_line.upsert', 'delivery_line.delete')
+   AND json_type(o.payload, '$.unit.id') IS NOT NULL
 UNION ALL
 SELECT d.dev, d.seq, json_extract(s.payload, '$.unit.id')
   FROM event d JOIN event s ON json_extract(s.payload, '$.delivery_id') = json_extract(d.payload, '$.id')
  WHERE d.type = 'delivery.record' AND s.type = 'delivery_line.upsert'
    AND json_type(s.payload, '$.unit') IS NOT NULL;
 
--- a lot (02 §4.1): made by the delivery line that names it, of the line's
--- kind and quantity (02 §7.2); its dates, batch and cost as the latest line
--- that carries them says; opened on the earliest lot.open, for a lot is
--- opened once.
+-- a lot (02 §4.1): made by the delivery line that names it, or by an
+-- explicit lot.upsert (a transform's output lot); fields come from the
+-- latest carrier of either, opened on the earliest lot.open. A lot whose
+-- latest creating line is tombstoned (or moved to another lot) and which
+-- has no later explicit upsert is soft-deleted, and revived by a later
+-- creator (02 §1, D63).
 CREATE TEMP VIEW lot_v AS
 SELECT k.id AS id,
-       (SELECT json_extract(s.payload, '$.kind_id')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS kind_id,
-       (SELECT json_extract(s.payload, '$.qty')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS qty_initial,
-       (SELECT json_extract(s.payload, '$.lot.produced_on')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-           AND json_type(s.payload, '$.lot.produced_on') IS NOT NULL
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS produced_on,
-       (SELECT json_extract(s.payload, '$.lot.expires_on')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-           AND json_type(s.payload, '$.lot.expires_on') IS NOT NULL
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS expires_on,
-       (SELECT json_extract(s.payload, '$.lot.batch_code')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-           AND json_type(s.payload, '$.lot.batch_code') IS NOT NULL
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS batch_code,
-       (SELECT json_extract(s.payload, '$.lot.unit_cost_minor')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-           AND json_type(s.payload, '$.lot.unit_cost_minor') IS NOT NULL
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS unit_cost_minor,
-       (SELECT json_extract(s.payload, '$.lot.currency')
-          FROM event s
-         WHERE s.type = 'delivery_line.upsert' AND json_extract(s.payload, '$.lot.id') = k.id
-           AND json_type(s.payload, '$.lot.currency') IS NOT NULL
-         ORDER BY s.hlc DESC, s.dev DESC, s.seq DESC LIMIT 1) AS currency,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.kind_id') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+          UNION ALL
+          SELECT json_extract(s.payload, '$.kind_id'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS kind_id,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.qty') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+          UNION ALL
+          SELECT json_extract(s.payload, '$.qty_initial'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS qty_initial,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.lot.produced_on') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+             AND json_type(s.payload, '$.lot.produced_on') IS NOT NULL
+          UNION ALL
+          SELECT json_extract(s.payload, '$.produced_on'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+             AND json_type(s.payload, '$.produced_on') IS NOT NULL
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS produced_on,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.lot.expires_on') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+             AND json_type(s.payload, '$.lot.expires_on') IS NOT NULL
+          UNION ALL
+          SELECT json_extract(s.payload, '$.expires_on'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+             AND json_type(s.payload, '$.expires_on') IS NOT NULL
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS expires_on,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.lot.batch_code') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+             AND json_type(s.payload, '$.lot.batch_code') IS NOT NULL
+          UNION ALL
+          SELECT json_extract(s.payload, '$.batch_code'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+             AND json_type(s.payload, '$.batch_code') IS NOT NULL
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS batch_code,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.lot.unit_cost_minor') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+             AND json_type(s.payload, '$.lot.unit_cost_minor') IS NOT NULL
+          UNION ALL
+          SELECT json_extract(s.payload, '$.unit_cost_minor'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+             AND json_type(s.payload, '$.unit_cost_minor') IS NOT NULL
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS unit_cost_minor,
+       (SELECT x.v FROM (
+          SELECT json_extract(s.payload, '$.lot.currency') AS v, s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'delivery_line.upsert'
+             AND json_extract(s.payload, '$.lot.id') = k.id
+             AND json_type(s.payload, '$.lot.currency') IS NOT NULL
+          UNION ALL
+          SELECT json_extract(s.payload, '$.currency'), s.hlc, s.dev, s.seq
+            FROM event s
+           WHERE s.type = 'lot.upsert'
+             AND json_extract(s.payload, '$.id') = k.id
+             AND json_type(s.payload, '$.currency') IS NOT NULL
+        ) AS x ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS currency,
        (SELECT MIN(json_extract(o.payload, '$.on'))
           FROM event o
-         WHERE o.type = 'lot.open' AND json_extract(o.payload, '$.lot') = k.id) AS opened_on
+         WHERE o.type = 'lot.open' AND json_extract(o.payload, '$.lot') = k.id) AS opened_on,
+       (SELECT CASE WHEN x.active = 1 THEN NULL ELSE x.hlc END
+          FROM (
+            SELECT e.hlc, e.dev, e.seq,
+                   CASE WHEN e.type = 'lot.upsert' THEN 1 ELSE 0 END AS active
+              FROM event e
+             WHERE e.type IN ('lot.upsert', 'lot.delete')
+               AND json_extract(e.payload, '$.id') = k.id
+            UNION ALL
+            SELECT m.hlc, m.dev, m.seq,
+                   CASE WHEN m.type = 'delivery_line.upsert'
+                             AND json_extract(m.payload, '$.lot.id') = k.id
+                        THEN 1 ELSE 0 END AS active
+              FROM event u
+              JOIN event m ON m.type IN ('delivery_line.upsert', 'delivery_line.delete')
+               AND json_extract(m.payload, '$.id') = json_extract(u.payload, '$.id')
+             WHERE u.type = 'delivery_line.upsert'
+               AND json_extract(u.payload, '$.lot.id') = k.id
+               AND (m.hlc, m.dev, m.seq) = (
+                 SELECT m2.hlc, m2.dev, m2.seq FROM event m2
+                  WHERE m2.type IN ('delivery_line.upsert', 'delivery_line.delete')
+                    AND json_extract(m2.payload, '$.id') = json_extract(u.payload, '$.id')
+                  ORDER BY m2.hlc DESC, m2.dev DESC, m2.seq DESC LIMIT 1)
+          ) AS x
+         ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS deleted_at
   FROM fold_id AS k;
 
 -- a unit (02 §4.2): made by the delivery line that names it, with what the
 -- line says of it; in the inbox of its delivery from the delivery's day
 -- until it is moved; then where, and held by whom, the latest unit.move
 -- says; its status as the latest move that names one says, else ok (a
--- delivered item has been placed). is_equipment no event sets yet.
+-- delivered item has been placed). is_equipment no event sets yet. A unit
+-- whose latest creating line is tombstoned (or moved to another unit) is
+-- soft-deleted, and revived by a later creator (02 §1, D63).
 CREATE TEMP VIEW unit_v AS
 SELECT k.id AS id,
        (SELECT json_extract(s.payload, '$.kind_id')
@@ -308,26 +403,44 @@ SELECT k.id AS id,
        (SELECT json_extract(m.payload, '$.holder')
           FROM event m
          WHERE m.type = 'unit.move' AND json_extract(m.payload, '$.unit') = k.id
-         ORDER BY m.hlc DESC, m.dev DESC, m.seq DESC LIMIT 1) AS holder_person_id
+         ORDER BY m.hlc DESC, m.dev DESC, m.seq DESC LIMIT 1) AS holder_person_id,
+       (SELECT CASE WHEN x.active = 1 THEN NULL ELSE x.hlc END
+          FROM (
+            SELECT m.hlc, m.dev, m.seq,
+                   CASE WHEN m.type = 'delivery_line.upsert'
+                             AND json_extract(m.payload, '$.unit.id') = k.id
+                        THEN 1 ELSE 0 END AS active
+              FROM event u
+              JOIN event m ON m.type IN ('delivery_line.upsert', 'delivery_line.delete')
+               AND json_extract(m.payload, '$.id') = json_extract(u.payload, '$.id')
+             WHERE u.type = 'delivery_line.upsert'
+               AND json_extract(u.payload, '$.unit.id') = k.id
+               AND (m.hlc, m.dev, m.seq) = (
+                 SELECT m2.hlc, m2.dev, m2.seq FROM event m2
+                  WHERE m2.type IN ('delivery_line.upsert', 'delivery_line.delete')
+                    AND json_extract(m2.payload, '$.id') = json_extract(u.payload, '$.id')
+                  ORDER BY m2.hlc DESC, m2.dev DESC, m2.seq DESC LIMIT 1)
+          ) AS x
+         ORDER BY x.hlc DESC, x.dev DESC, x.seq DESC LIMIT 1) AS deleted_at
   FROM fold_id AS k;
 
--- hc: lot.open delivery_line.upsert unit.move delivery.record
+-- hc: lot.open lot.upsert lot.delete delivery_line.upsert delivery_line.delete unit.move delivery.record
 DELETE FROM fold_id;
 INSERT INTO fold_id (id)
-SELECT t.id FROM lot_touch_v AS t WHERE t.dev = ?1 AND t.seq = ?2;
-INSERT INTO lot (id, kind_id, qty_initial, produced_on, expires_on, opened_on, batch_code, unit_cost_minor, currency)
-SELECT v.id, v.kind_id, v.qty_initial, v.produced_on, v.expires_on, v.opened_on, v.batch_code, v.unit_cost_minor, v.currency
+SELECT DISTINCT t.id FROM lot_touch_v AS t WHERE t.dev = ?1 AND t.seq = ?2;
+INSERT INTO lot (id, kind_id, qty_initial, produced_on, expires_on, opened_on, batch_code, unit_cost_minor, currency, deleted_at)
+SELECT v.id, v.kind_id, v.qty_initial, v.produced_on, v.expires_on, v.opened_on, v.batch_code, v.unit_cost_minor, v.currency, v.deleted_at
   FROM lot_v AS v
   WHERE true
  ON CONFLICT (id) DO UPDATE SET
   kind_id = excluded.kind_id, qty_initial = excluded.qty_initial, produced_on = excluded.produced_on,
   expires_on = excluded.expires_on, opened_on = excluded.opened_on, batch_code = excluded.batch_code,
-  unit_cost_minor = excluded.unit_cost_minor, currency = excluded.currency;
+  unit_cost_minor = excluded.unit_cost_minor, currency = excluded.currency, deleted_at = excluded.deleted_at;
 DELETE FROM fold_id;
 INSERT INTO fold_id (id)
-SELECT t.id FROM unit_touch_v AS t WHERE t.dev = ?1 AND t.seq = ?2;
-INSERT INTO unit (id, kind_id, serial, status, is_equipment, acquired_on, price_minor, currency, warranty_until, home_location_id, current_location_id, holder_person_id)
-SELECT v.id, v.kind_id, v.serial, v.status, v.is_equipment, v.acquired_on, v.price_minor, v.currency, v.warranty_until, v.home_location_id, v.current_location_id, v.holder_person_id
+SELECT DISTINCT t.id FROM unit_touch_v AS t WHERE t.dev = ?1 AND t.seq = ?2;
+INSERT INTO unit (id, kind_id, serial, status, is_equipment, acquired_on, price_minor, currency, warranty_until, home_location_id, current_location_id, holder_person_id, deleted_at)
+SELECT v.id, v.kind_id, v.serial, v.status, v.is_equipment, v.acquired_on, v.price_minor, v.currency, v.warranty_until, v.home_location_id, v.current_location_id, v.holder_person_id, v.deleted_at
   FROM unit_v AS v
   WHERE true
  ON CONFLICT (id) DO UPDATE SET
@@ -335,7 +448,8 @@ SELECT v.id, v.kind_id, v.serial, v.status, v.is_equipment, v.acquired_on, v.pri
   is_equipment = excluded.is_equipment, acquired_on = excluded.acquired_on,
   price_minor = excluded.price_minor, currency = excluded.currency,
   warranty_until = excluded.warranty_until, home_location_id = excluded.home_location_id,
-  current_location_id = excluded.current_location_id, holder_person_id = excluded.holder_person_id;
+  current_location_id = excluded.current_location_id, holder_person_id = excluded.holder_person_id,
+  deleted_at = excluded.deleted_at;
 
 -- ─────────────────────────── orders ───────────────────────────
 

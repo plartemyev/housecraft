@@ -35,6 +35,7 @@
 #define DEV_C "0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1cc0"
 #define PASS "a passphrase of the household"
 #define MS 1797500000000ull
+#define NOW (MS + 1000000ull)
 
 static const char LOG[] = "SELECT dev, seq, hlc, type, payload FROM event ORDER BY hlc, dev, seq";
 static unsigned char file[4u * 1024u * 1024u]; /* a bundle, read back */
@@ -250,7 +251,7 @@ static void test_round_trip(const char *path)
 		return;
 	}
 	t0 = clock();
-	ok = hc_bundle_import(c, path, PASS, strlen(PASS), &info, err, sizeof(err));
+	ok = hc_bundle_import(c, path, PASS, strlen(PASS), NOW, &info, err, sizeof(err));
 	(void)printf("bundle: 1,200 events read back in %.0f ms of processor time\n", ms_since(t0));
 	expect(ok && info.events == 1200u && vc_same(&info.vc, &va), "hc_bundle_import",
 		ok ? "the head is not the one written" : err);
@@ -263,7 +264,7 @@ static void test_round_trip(const char *path)
 		"the device's own sequence was not taken back");
 
 	/* again: nothing new */
-	ok = hc_bundle_import(c, path, PASS, strlen(PASS), &info, err, sizeof(err));
+	ok = hc_bundle_import(c, path, PASS, strlen(PASS), NOW, &info, err, sizeof(err));
 	hc_store_info(c, &st);
 	expect(ok && events_of(c) == 1200u && st.failed == 0 && st.refused == 0,
 		"a second import", ok ? "it added or refused something" : err);
@@ -287,7 +288,7 @@ static void refused(const char *what, const char *path, const char *pass, size_t
 	if(t == NULL) {
 		return;
 	}
-	const bool ok = hc_bundle_import(t, path, pass, pass_len, &info, err, sizeof(err));
+	const bool ok = hc_bundle_import(t, path, pass, pass_len, NOW, &info, err, sizeof(err));
 	expect(!ok && err[0] != '\0' && events_of(t) == 0, what,
 		ok ? "it was accepted" : (*err != '\0' ? err : "without a word"));
 	(void)printf("bundle: refused — %s: %s\n", what, err);
@@ -305,6 +306,18 @@ static void test_refusals(const char *path, const char *other, const char *dir)
 	}
 	refused("another passphrase", path, "another phrase", strlen("another phrase"));
 	refused("an empty passphrase", path, "", 0);
+	{
+		hc_store *future = open_mem(DEV_C);
+		if(future != NULL) {
+			hc_bundle_info info;
+			char err[256];
+			const bool ok = hc_bundle_import(future, path, PASS, strlen(PASS),
+				MS - HC_CLOCK_SKEW_MS - 1000ull, &info, err, sizeof(err));
+			expect(!ok && events_of(future) == 0 && strstr(err, "clock") != NULL,
+				"a future-stamped bundle", ok ? "it was accepted" : err);
+			hc_store_close(future);
+		}
+	}
 
 	const unsigned char byte = file[200];
 	file[200] = (unsigned char)(byte ^ 0x5au);
@@ -347,7 +360,7 @@ static void test_sizes(const char *dir)
 		expect(notes(a, sizes[i], MS) == sizes[i], "notes", "not written");
 		bool ok = hc_bundle_export(a, path, PASS, strlen(PASS), &info, err, sizeof(err));
 		if(ok) {
-			ok = hc_bundle_import(c, path, PASS, strlen(PASS), &info, err, sizeof(err));
+			ok = hc_bundle_import(c, path, PASS, strlen(PASS), NOW, &info, err, sizeof(err));
 		}
 		expect(ok && events_of(c) == sizes[i] && count(c, "SELECT count(*) FROM note") == sizes[i],
 			"hc_bundle_export", ok ? "not the same count back" : err);
@@ -426,7 +439,7 @@ static void test_malformed_event(const char *dir)
 	expect(written, "test_malformed_event", "the bundle was not written");
 	hc_store *t = open_mem(DEV_C);
 	if(t != NULL) {
-		const bool ok = hc_bundle_import(t, path, PASS, strlen(PASS), &info, err, sizeof(err));
+		const bool ok = hc_bundle_import(t, path, PASS, strlen(PASS), NOW, &info, err, sizeof(err));
 		expect(!ok && events_of(t) == 0 && count(t, "SELECT count(*) FROM note") == 0,
 			"hc_bundle_import", ok ? "accepted a bundle with a bad event"
 				: "the good event remained after the refusal");

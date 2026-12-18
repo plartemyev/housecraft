@@ -51,6 +51,24 @@ void hc_hlc_now(hc_hlc * h, uint64_t unix_ms, char out[HC_HLC_TEXT])
 	render(ms, count, out);
 }
 
+uint64_t hc_hlc_unix_ms(const char *stamp)
+{
+	uint64_t value = 0;
+
+	if(stamp == NULL || !hc_valid_hlc(stamp)) {
+		return 0;
+	}
+	for(size_t i = 0; i < 16u; i++) {
+		value = (value << 4) | nibble(stamp[i]);
+	}
+	return value >> 16;
+}
+
+bool hc_clock_ahead(uint64_t stamp_ms, uint64_t now_ms)
+{
+	return stamp_ms > now_ms && stamp_ms - now_ms > HC_CLOCK_SKEW_MS;
+}
+
 void hc_hlc_see(hc_hlc * h, const char * stamp)
 {
 	assert(h != NULL);
