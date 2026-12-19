@@ -2,9 +2,10 @@
  *
  *   1. Stock: the live kinds from the store (hc_view.h), localized and
  *      virtualized, with the places and lots of a tapped kind below;
- *   2. Entry: count, stock in, stock out, move and purchase forms whose
- *      typed kind and places resolve through the store and whose save emits
- *      a signed event or purchase group (hc_action.h);
+ *   2. Entry: count, stock in, stock out, move, unit move, lot open and
+ *      purchase forms whose typed kind, places, lots and units resolve
+ *      through the store and whose save emits a signed event or purchase
+ *      group (hc_action.h);
  *   3. the photograph of the interface spike, full width;
  *   4. the synchronisation of spike 2: what the net thread does, and
  *      the commands that can be given to it;
@@ -508,6 +509,8 @@ enum {
     FORM_IN,
     FORM_OUT,
     FORM_MOVE,
+    FORM_UNIT_MOVE,
+    FORM_LOT_OPEN,
     FORM_PURCHASE
 };
 
@@ -519,10 +522,10 @@ static const char *const form_out_reasons[] = {
 };
 
 static lv_obj_t * form_op_dd, * form_kind_ta, * form_place_ta, * form_to_ta;
-static lv_obj_t * form_qty_ta, * form_reason_dd, * form_status;
+static lv_obj_t * form_qty_ta, * form_lot_ta, * form_reason_dd, * form_status;
 static lv_obj_t * form_price_ta, * form_pay_ta, * form_expense_ta;
-static lv_obj_t * form_place_cap, * form_to_cap, * form_reason_cap;
-static lv_obj_t * form_price_cap, * form_pay_cap, * form_expense_cap;
+static lv_obj_t * form_place_cap, * form_to_cap, * form_qty_cap, * form_lot_cap;
+static lv_obj_t * form_reason_cap, * form_price_cap, * form_pay_cap, * form_expense_cap;
 
 static void form_set_status(const char * text)
 {
@@ -588,16 +591,37 @@ static void form_apply_op(uint32_t op)
     const bool in = op == FORM_IN;
     const bool out = op == FORM_OUT;
     const bool purchase = op == FORM_PURCHASE;
+    const bool unit_move = op == FORM_UNIT_MOVE;
+    const bool lot_open = op == FORM_LOT_OPEN;
 
     if(purchase) {
         lv_label_set_text(form_place_cap, "Место или входящие / Place or inbox");
+    }
+    else if(unit_move) {
+        lv_label_set_text(form_place_cap, "Куда / To");
     }
     else {
         lv_label_set_text(form_place_cap,
             move ? "Откуда / From" : "Код места / Place code");
     }
+    if(unit_move) {
+        lv_label_set_text(form_lot_cap,
+            "Единица (серийный №) / Unit (serial or id)");
+    }
+    else if(lot_open) {
+        lv_label_set_text(form_lot_cap, "Лот (партия или id) / Lot (batch or id)");
+    }
+    else {
+        lv_label_set_text(form_lot_cap, "Лот (не обязательно) / Lot (optional)");
+    }
+    lv_obj_set_hidden(form_place_cap, lot_open);
+    lv_obj_set_hidden(form_place_ta, lot_open);
     lv_obj_set_hidden(form_to_cap, !move);
     lv_obj_set_hidden(form_to_ta, !move);
+    lv_obj_set_hidden(form_qty_cap, unit_move || lot_open);
+    lv_obj_set_hidden(form_qty_ta, unit_move || lot_open);
+    lv_obj_set_hidden(form_lot_cap, purchase);
+    lv_obj_set_hidden(form_lot_ta, purchase);
     lv_obj_set_hidden(form_reason_cap, !(in || out));
     lv_obj_set_hidden(form_reason_dd, !(in || out));
     lv_obj_set_hidden(form_price_cap, !purchase);
@@ -654,17 +678,21 @@ static void save_clicked_cb(lv_event_t * e)
     (void)e;
     const uint32_t op = lv_dropdown_get_selected(form_op_dd);
     const bool purchase = op == FORM_PURCHASE;
+    const bool unit_move = op == FORM_UNIT_MOVE;
+    const bool lot_open = op == FORM_LOT_OPEN;
+    const bool uses_qty = !(unit_move || lot_open);
     char kind_text[128], place_text[128], to_text[128], qty_text[32];
-    char price_text[32], pay_text[128], expense_text[128];
+    char lot_text[128], price_text[32], pay_text[128], expense_text[128];
     char kind_id[64], loc_id[64], to_id[64], pay_id[64], expense_id[64];
-    char date[11], err[256];
+    char lot_id[64], date[11], err[256];
     const char * done = "Отсчёт записан / Count recorded";
-    long long price_minor = 0, exponent = 0;
-    bool ok;
+    long long price_minor = 0, exponent = 0, qty = 0;
+    bool ok, missing;
 
     (void)trim_copy(lv_textarea_get_text(form_kind_ta), kind_text, sizeof(kind_text));
     (void)trim_copy(lv_textarea_get_text(form_place_ta), place_text, sizeof(place_text));
     (void)trim_copy(lv_textarea_get_text(form_qty_ta), qty_text, sizeof(qty_text));
+    (void)trim_copy(lv_textarea_get_text(form_lot_ta), lot_text, sizeof(lot_text));
     to_text[0] = '\0';
     price_text[0] = '\0';
     pay_text[0] = '\0';
@@ -678,23 +706,30 @@ static void save_clicked_cb(lv_event_t * e)
         (void)trim_copy(lv_textarea_get_text(form_expense_ta), expense_text,
             sizeof(expense_text));
     }
-    if(kind_text[0] == '\0' || qty_text[0] == '\0'
-        || (!purchase && place_text[0] == '\0')
-        || (op == FORM_MOVE && to_text[0] == '\0')
-        || (purchase && (price_text[0] == '\0' || pay_text[0] == '\0'
-            || expense_text[0] == '\0'))) {
+    missing = kind_text[0] == '\0';
+    if(uses_qty && qty_text[0] == '\0') missing = true;
+    if(!lot_open && !purchase && place_text[0] == '\0') missing = true;
+    if(op == FORM_MOVE && to_text[0] == '\0') missing = true;
+    if((unit_move || lot_open) && lot_text[0] == '\0') missing = true;
+    if(purchase && (price_text[0] == '\0' || pay_text[0] == '\0'
+        || expense_text[0] == '\0')) {
+        missing = true;
+    }
+    if(missing) {
         form_set_status("Заполните все поля / Fill in all fields");
         return;
     }
-    char * end = NULL;
-    errno = 0;
-    long long qty = strtoll(qty_text, &end, 10);
-    if(errno != 0 || end == qty_text || *end != '\0' || qty < 0
-        || (op != FORM_COUNT && qty == 0)) {
-        form_set_status(op == FORM_COUNT
-            ? "Количество должно быть целым числом / Enter a whole count"
-            : "Количество должно быть больше нуля / Enter a positive quantity");
-        return;
+    if(uses_qty) {
+        char * end = NULL;
+        errno = 0;
+        qty = strtoll(qty_text, &end, 10);
+        if(errno != 0 || end == qty_text || *end != '\0' || qty < 0
+            || (op != FORM_COUNT && qty == 0)) {
+            form_set_status(op == FORM_COUNT
+                ? "Количество должно быть целым числом / Enter a whole count"
+                : "Количество должно быть больше нуля / Enter a positive quantity");
+            return;
+        }
     }
     hc_view_query q;
     stock_query_init(&q, 0, 1);
@@ -702,7 +737,17 @@ static void save_clicked_cb(lv_event_t * e)
         form_set_status("Вид не найден / Kind not found");
         return;
     }
-    if(purchase && place_text[0] == '\0') {
+    lot_id[0] = '\0';
+    if(!purchase && !unit_move && !lot_open && lot_text[0] != '\0') {
+        if(!net_view_find_lot(kind_id, lot_text, lot_id, sizeof(lot_id))) {
+            form_set_status("Лот не найден / Lot not found");
+            return;
+        }
+    }
+    if(lot_open) {
+        loc_id[0] = '\0';
+    }
+    else if(purchase && place_text[0] == '\0') {
         if(!net_view_inbox(loc_id, sizeof(loc_id))) {
             form_set_status("Входящие не найдены / Inbox not found");
             return;
@@ -712,17 +757,19 @@ static void save_clicked_cb(lv_event_t * e)
         "Место не найдено / Place not found")) {
         return;
     }
+    const char * lot_arg = lot_id[0] != '\0' ? lot_id : NULL;
     if(op == FORM_COUNT) {
         plat_today(date);
-        ok = net_record_count(kind_id, loc_id, qty, date, err, sizeof(err));
+        ok = net_record_count(kind_id, lot_arg, loc_id, qty, date,
+            err, sizeof(err));
     }
     else if(op == FORM_IN) {
-        ok = net_record_stock_in(kind_id, loc_id, qty, form_reason(op),
+        ok = net_record_stock_in(kind_id, lot_arg, loc_id, qty, form_reason(op),
             err, sizeof(err));
         done = "Приход записан / Stock in recorded";
     }
     else if(op == FORM_OUT) {
-        ok = net_record_stock_out(kind_id, loc_id, qty, form_reason(op),
+        ok = net_record_stock_out(kind_id, lot_arg, loc_id, qty, form_reason(op),
             err, sizeof(err));
         done = "Расход записан / Stock out recorded";
     }
@@ -745,12 +792,31 @@ static void save_clicked_cb(lv_event_t * e)
             expense_id, loc_id, date, err, sizeof(err));
         done = "Покупка записана / Purchase recorded";
     }
+    else if(unit_move) {
+        char unit_id[64];
+        if(!net_view_find_unit(kind_id, lot_text, unit_id, sizeof(unit_id))) {
+            form_set_status("Единица не найдена / Unit not found");
+            return;
+        }
+        ok = net_record_unit_move(unit_id, loc_id, err, sizeof(err));
+        done = "Единица перемещена / Unit moved";
+    }
+    else if(lot_open) {
+        if(!net_view_find_lot(kind_id, lot_text, lot_id, sizeof(lot_id))) {
+            form_set_status("Лот не найден / Lot not found");
+            return;
+        }
+        plat_today(date);
+        ok = net_record_lot_open(lot_id, date, err, sizeof(err));
+        done = "Лот открыт / Lot opened";
+    }
     else {
         if(!resolve_location(to_text, to_id, sizeof(to_id),
             "Место назначения не найдено / Destination not found")) {
             return;
         }
-        ok = net_record_move(kind_id, loc_id, to_id, qty, err, sizeof(err));
+        ok = net_record_move(kind_id, lot_arg, loc_id, to_id, qty,
+            err, sizeof(err));
         done = "Перемещение записано / Move recorded";
     }
     if(ok) {
@@ -848,13 +914,17 @@ static void build_form(lv_obj_t * parent)
         "Приход / Stock in\n"
         "Расход / Stock out\n"
         "Перемещение / Move\n"
+        "Переместить единицу / Move unit\n"
+        "Открыть лот / Open lot\n"
         "Покупка / Purchase");
     lv_obj_add_event_cb(form_op_dd, form_op_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     form_kind_ta = add_field(col_form, "Название вида / Kind", false, NULL);
     form_place_ta = add_field(col_form, "Код места / Place code", false, &form_place_cap);
     form_to_ta = add_field(col_form, "Куда / To", false, &form_to_cap);
-    form_qty_ta = add_field(col_form, "Количество / Count", true, NULL);
+    form_qty_ta = add_field(col_form, "Количество / Count", true, &form_qty_cap);
+    form_lot_ta = add_field(col_form, "Лот (не обязательно) / Lot (optional)", false,
+        &form_lot_cap);
     form_price_ta = add_field(col_form, "Цена за ед. / Unit price", false,
         &form_price_cap);
     form_pay_ta = add_field(col_form, "Счёт оплаты / Paying account", false,

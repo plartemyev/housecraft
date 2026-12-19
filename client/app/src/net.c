@@ -1510,6 +1510,30 @@ bool net_view_inbox(char *id, size_t cap)
     return ok;
 }
 
+bool net_view_find_lot(const char *kind_id, const char *text,
+    char *id, size_t cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_find_lot(store, kind_id, text, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_find_unit(const char *kind_id, const char *text,
+    char *id, size_t cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_find_unit(store, kind_id, text, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {
@@ -1533,56 +1557,56 @@ bool net_view_find_location(const char *text, char *id, size_t cap)
     return ok;
 }
 
-bool net_record_count(const char *kind, const char *loc, long long qty,
-    const char *counted_on, char *err, size_t errsz)
+bool net_record_count(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *counted_on, char *err, size_t errsz)
 {
     bool ok;
 
     if(store == NULL) return false;
     session_store_lock();
-    ok = hc_action_count(store, plat_unix_ms(), kind, NULL, loc, qty,
+    ok = hc_action_count(store, plat_unix_ms(), kind, lot, loc, qty,
         counted_on, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;
 }
 
-bool net_record_stock_in(const char *kind, const char *loc, long long qty,
-    const char *reason, char *err, size_t errsz)
+bool net_record_stock_in(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *reason, char *err, size_t errsz)
 {
     bool ok;
 
     if(store == NULL) return false;
     session_store_lock();
-    ok = hc_action_stock_in(store, plat_unix_ms(), kind, NULL, loc, qty,
+    ok = hc_action_stock_in(store, plat_unix_ms(), kind, lot, loc, qty,
         reason, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;
 }
 
-bool net_record_stock_out(const char *kind, const char *loc, long long qty,
-    const char *reason, char *err, size_t errsz)
+bool net_record_stock_out(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *reason, char *err, size_t errsz)
 {
     bool ok;
 
     if(store == NULL) return false;
     session_store_lock();
-    ok = hc_action_stock_out(store, plat_unix_ms(), kind, NULL, loc, qty,
+    ok = hc_action_stock_out(store, plat_unix_ms(), kind, lot, loc, qty,
         reason, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;
 }
 
-bool net_record_move(const char *kind, const char *from, const char *to,
-    long long qty, char *err, size_t errsz)
+bool net_record_move(const char *kind, const char *lot, const char *from,
+    const char *to, long long qty, char *err, size_t errsz)
 {
     bool ok;
 
     if(store == NULL) return false;
     session_store_lock();
-    ok = hc_action_move(store, plat_unix_ms(), kind, NULL, from, to, qty,
+    ok = hc_action_move(store, plat_unix_ms(), kind, lot, from, to, qty,
         err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
@@ -1608,6 +1632,33 @@ bool net_record_purchase(const char *kind, long long qty,
     p.on = on;
     session_store_lock();
     ok = hc_action_purchase(store, plat_unix_ms(), &p, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_lot_open(const char *lot, const char *on,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_lot_open(store, plat_unix_ms(), lot, on, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_unit_move(const char *unit, const char *to,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_unit_move(store, plat_unix_ms(), unit, to, NULL, NULL,
+        err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;

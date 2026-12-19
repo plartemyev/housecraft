@@ -133,20 +133,28 @@ bool net_view_find_location(const char *text, char *id, size_t cap);
 bool net_view_find_account(const hc_view_query *q, const char *text,
     char *id, size_t cap, long long *exponent);
 bool net_view_inbox(char *id, size_t cap);
+bool net_view_find_lot(const char *kind_id, const char *text,
+    char *id, size_t cap);
+bool net_view_find_unit(const char *kind_id, const char *text,
+    char *id, size_t cap);
 
 /* Stock entries typed on the phone (../core/src/hc_action.h): the core
  * checks the references and emits the signed event. */
-bool net_record_count(const char *kind, const char *loc, long long qty,
-    const char *counted_on, char *err, size_t errsz);
-bool net_record_stock_in(const char *kind, const char *loc, long long qty,
-    const char *reason, char *err, size_t errsz);
-bool net_record_stock_out(const char *kind, const char *loc, long long qty,
-    const char *reason, char *err, size_t errsz);
-bool net_record_move(const char *kind, const char *from, const char *to,
-    long long qty, char *err, size_t errsz);
+bool net_record_count(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *counted_on, char *err, size_t errsz);
+bool net_record_stock_in(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *reason, char *err, size_t errsz);
+bool net_record_stock_out(const char *kind, const char *lot, const char *loc,
+    long long qty, const char *reason, char *err, size_t errsz);
+bool net_record_move(const char *kind, const char *lot, const char *from,
+    const char *to, long long qty, char *err, size_t errsz);
 bool net_record_purchase(const char *kind, long long qty,
     long long unit_price_minor, const char *paying_account,
     const char *expense_account, const char *inbox, const char *on,
+    char *err, size_t errsz);
+bool net_record_lot_open(const char *lot, const char *on,
+    char *err, size_t errsz);
+bool net_record_unit_move(const char *unit, const char *to,
     char *err, size_t errsz);
 
 void net_status(hc_net_status *st);
