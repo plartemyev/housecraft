@@ -92,8 +92,8 @@ minutes is refused and recoverable (D62), and transform lots and lot/unit
 lifecycles are explicit and soft-deleted (D63, D64). The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Entry
-tab records stock counts, receipts, write-offs and put-away moves as signed
-events through the core's actions.
+tab records stock counts, receipts, write-offs, put-away moves and
+one-item purchases as signed events through the core's actions.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

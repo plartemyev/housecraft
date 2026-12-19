@@ -929,17 +929,26 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      typed kind name, alias or place code ignoring ASCII and Cyrillic case.
      `hc_view_stock` answers where a kind is — its non-zero stock levels
      per lot and location with batch and expiry, and its live units with
-     serial and status, in location code order. `hc_action_count`,
+     serial and status, in location code order; open accounts come with
+     their type, currency and exponent, lookups resolve their names, and
+     the inbox is the first live inbox location. `hc_action_count`,
      `hc_action_stock_in`, `hc_action_stock_out` and `hc_action_move`
      check the kind, places, optional lot, reason and quantity and emit
-     one signed event. The client's Stock tab reads 64-row windows of
-     `hc_view_kinds` and reloads when the event count moves; tapping a row
-     shows that kind's places below the list. Its Entry tab resolves the
-     typed kind and places and records a count, a receipt, a write-off or
-     a put-away move, choosing the reason from the event's enum.
-     `test_view` covers the read side and all four actions; the host ran
-     the tabs on a store folded from the `tiny` profile (232 events), not
-     yet on the baseline device.
+     one signed event. `hc_action_purchase` writes a one-item purchase as
+     one group and one transaction: order, line, transaction and two
+     splits, payment link, delivery and line, the lot or unit the line
+     creates, and `stock.in` with reason `purchase` for a bulk or lot kind;
+     its checks refuse wrong or closed accounts, mixed currencies or a
+     mixed tracking field, and a failure rolls the group back. The
+     client's Stock tab reads 64-row windows of `hc_view_kinds` and
+     reloads when the event count moves; tapping a row shows that kind's
+     places below the list. Its Entry tab resolves the typed kind, places
+     and accounts and records a count, a receipt, a write-off, a put-away
+     move or a purchase, choosing the reason from the event's enum; a
+     purchase price is typed in major units and converted with the paying
+     account's currency exponent. `test_view` covers the read side, every
+     action and a purchase group; the host ran the tabs on a store folded
+     from the `tiny` profile (232 events), not yet on the baseline device.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and
