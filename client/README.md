@@ -32,12 +32,15 @@ into the app afterwards.
   its fold are now the core's, `../core/src/hc_store.h`, in `housecraft.db`
   of the state directory), `platform.c` (the clock, the directory, the log,
   the two Android locks), `jni.c` (the door the Java shims come through).
-- `java/org/housecraft/client/` — five small classes (D40): the exported
+- `java/org/housecraft/client/` — six small classes (D40): the exported
   `LauncherActivity` that starts the real activity without extras, the
-  `SDLActivity` subclass, `NetBridge` (the locks, the files directory and the
-  system time-settings screen the net thread calls), `ListenerService` (the
-  foreground service of type connectedDevice, the quarter-hour alarm, the
-  network callback), `BootReceiver`.
+  `SDLActivity` subclass, `NetBridge` (the locks, the files directory, the
+  share sheet, the scheduled-backup preferences and the system time-settings
+  screen the net thread calls), `BackupProvider` (a read-only content door
+  for a bundle offered to the share sheet, since a target-31 app cannot send
+  `file://` URIs), `ListenerService` (the foreground service of type
+  connectedDevice, the quarter-hour alarm, the network callback, the daily
+  scheduled export when enabled), `BootReceiver`.
 - `android/` — manifest (the permissions of spike 2, the service, the
   receiver), resources, assets (the placeholder photo and the DejaVu font
   with its licence).
@@ -495,8 +498,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   Export and Import buttons calling the net thread's bundle path; the
   passphrase field clears after the request and the result lands in the
   log. A bare name goes to the state directory and a name with a slash is
-  taken as it is; choosing a place outside the application still waits on
-  the share sheet shim.
+  taken as it is. A successful manual export on Android opens the share
+  sheet with a `content://` URI of the file (`BackupProvider`, read grant
+  only) so the user chooses a place outside the application. The Daily
+  backup button stores the passphrase in the app's private preferences and
+  the listener's alarm writes `backup-YYYY-MM-DD.hcb` into the app's
+  external files folder once a day (no storage permission needed); the host
+  refuses to enable it.
 - **The interface reads the store (14 §6).** The Money tab shows the open
   accounts and their balances from `hc_view_accounts`, the newest
   transactions from `hc_view_transactions` and the newest orders from

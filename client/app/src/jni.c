@@ -78,3 +78,18 @@ Java_org_housecraft_client_NetBridge_answer(JNIEnv *env, jclass type, jboolean m
     (void)type;
     net_pair_answer(match == JNI_TRUE);
 }
+
+JNIEXPORT void JNICALL
+Java_org_housecraft_client_NetBridge_scheduledBackup(JNIEnv *env, jclass type,
+    jstring path, jstring passphrase)
+{
+    (void)type;
+    if(path == NULL || passphrase == NULL) return;
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    const char *s = (*env)->GetStringUTFChars(env, passphrase, NULL);
+    if(p != NULL && s != NULL) {
+        net_bundle_export(p, s);
+    }
+    if(p != NULL) (*env)->ReleaseStringUTFChars(env, path, p);
+    if(s != NULL) (*env)->ReleaseStringUTFChars(env, passphrase, s);
+}

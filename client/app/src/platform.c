@@ -129,6 +129,7 @@ size_t plat_log_text(char *out, size_t cap)
 static JavaVM *vm;
 static jobject bridge;      /* a global reference, never released: one bridge per process */
 static jmethodID mid_wake, mid_mcast, mid_dir, mid_exempt, mid_time;
+static jmethodID mid_share, mid_sched_set, mid_sched_on;
 
 /* The JNIEnv of the calling thread: threads Android did not create attach
  * for the call and detach after it. */
@@ -164,6 +165,9 @@ void plat_attach(void *java_vm, void *obj)
     mid_dir = (*env)->GetMethodID(env, cls, "filesDir", "()Ljava/lang/String;");
     mid_exempt = (*env)->GetMethodID(env, cls, "batteryExempt", "()Z");
     mid_time = (*env)->GetMethodID(env, cls, "openTimeSettings", "()V");
+    mid_share = (*env)->GetMethodID(env, cls, "shareFile", "(Ljava/lang/String;)V");
+    mid_sched_set = (*env)->GetMethodID(env, cls, "setScheduledBackup", "(Ljava/lang/String;Z)Z");
+    mid_sched_on = (*env)->GetMethodID(env, cls, "scheduledBackupEnabled", "()Z");
     (*env)->DeleteLocalRef(env, cls);
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
 }
@@ -249,6 +253,65 @@ void plat_open_time_settings(void)
     if(attached) (void)(*vm)->DetachCurrentThread(vm);
 }
 
+void plat_share_file(const char *path)
+{
+    JNIEnv *env = NULL;
+    bool attached = false;
+    if(path == NULL || vm == NULL || bridge == NULL || mid_share == NULL
+        || !thread_env(&env, &attached)) {
+        return;
+    }
+    jstring jpath = (*env)->NewStringUTF(env, path);
+    if(jpath != NULL) {
+        (*env)->CallVoidMethod(env, bridge, mid_share, jpath);
+        if((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        }
+        (*env)->DeleteLocalRef(env, jpath);
+    }
+    if(attached) (void)(*vm)->DetachCurrentThread(vm);
+}
+
+bool plat_backup_schedule_set(const char *passphrase, bool on)
+{
+    JNIEnv *env = NULL;
+    bool attached = false;
+    jboolean ok = JNI_FALSE;
+    if(vm == NULL || bridge == NULL || mid_sched_set == NULL
+        || !thread_env(&env, &attached)) {
+        return false;
+    }
+    jstring jpass = (passphrase != NULL)
+        ? (*env)->NewStringUTF(env, passphrase) : NULL;
+    ok = (*env)->CallBooleanMethod(env, bridge, mid_sched_set, jpass,
+        (jboolean)(on ? JNI_TRUE : JNI_FALSE));
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        ok = JNI_FALSE;
+    }
+    if(jpass != NULL) (*env)->DeleteLocalRef(env, jpass);
+    if(attached) (void)(*vm)->DetachCurrentThread(vm);
+    return ok == JNI_TRUE;
+}
+
+bool plat_backup_schedule_enabled(void)
+{
+    JNIEnv *env = NULL;
+    bool attached = false;
+    jboolean on = JNI_FALSE;
+    if(vm == NULL || bridge == NULL || mid_sched_on == NULL
+        || !thread_env(&env, &attached)) {
+        return false;
+    }
+    on = (*env)->CallBooleanMethod(env, bridge, mid_sched_on);
+    if((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        on = JNI_FALSE;
+    }
+    if(attached) (void)(*vm)->DetachCurrentThread(vm);
+    return on == JNI_TRUE;
+}
+
 #else /* host */
 
 void plat_wake_lock(uint32_t ms) { (void)ms; }
@@ -256,5 +319,14 @@ void plat_wake_release(void) {}
 void plat_multicast_lock(bool on) { (void)on; }
 bool plat_battery_exempt(void) { return true; }
 void plat_open_time_settings(void) { (void)plat_log("time: open time settings is Android-only"); }
+void plat_share_file(const char *path) { (void)plat_log("share: Android-only, file %s", path ? path : ""); }
+bool plat_backup_schedule_set(const char *passphrase, bool on)
+{
+    (void)passphrase;
+    (void)on;
+    (void)plat_log("backup schedule: Android-only");
+    return false;
+}
+bool plat_backup_schedule_enabled(void) { return false; }
 
 #endif

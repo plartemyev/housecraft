@@ -55,6 +55,13 @@
             android:launchMode="singleInstance"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:screenOrientation="fullSensor" />
+        <!-- The content door for a bundle offered to the share sheet
+             (13 §4): not exported, read access only by the chooser's grant. -->
+        <provider
+            android:name="org.housecraft.client.BackupProvider"
+            android:authorities="org.housecraft.client.backups"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- The listener (12 §7.3, D45): keeps the sockets while holding
              nothing; the type lets it start at boot on Android 15 too. -->
         <service

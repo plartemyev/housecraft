@@ -96,7 +96,15 @@ void net_wipe(void);
  * the listener service may start the thread before the activity has handed
  * it anything. */
 void net_bundle_export(const char *file, const char *passphrase);
+/* The manual Export of the Sync tab: after a successful export the platform
+ * offers the file to the share sheet to choose a place outside the app. */
+void net_bundle_export_share(const char *file, const char *passphrase);
 void net_bundle_import(const char *file, const char *passphrase);
+/* Daily scheduled backup (13 §4): on Android the private preferences keep
+ * the passphrase and the listener's alarm exports into the app's external
+ * folder when a day has passed; elsewhere the calls fail. */
+bool net_backup_schedule_set(bool on, const char *passphrase);
+bool net_backup_schedule_enabled(void);
 
 /* Pairing (12 §7.6). An offer stands for five minutes, and for one device:
  * net_pair_offer writes the code the screen shows. While a request is

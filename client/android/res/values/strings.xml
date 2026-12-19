@@ -3,4 +3,5 @@
     <string name="listener_channel">Listener</string>
     <string name="listener_title">housecraft</string>
     <string name="listener_text">Listening for the other phones</string>
+    <string name="backup_share_title">Housecraft backup</string>
 </resources>

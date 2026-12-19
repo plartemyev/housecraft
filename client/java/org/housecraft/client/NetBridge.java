@@ -3,9 +3,15 @@ package org.housecraft.client;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+
+import java.io.File;
 
 /**
  * The Java side of the net thread (12 §7.3): its directory and the two
@@ -97,7 +103,61 @@ public class NetBridge extends ContextWrapper {
         }
     }
 
+    /** Offer an exported bundle to the share sheet (12 §7.3, 13 §4). */
+    public void shareFile(final String path) {
+        if (path == null) return;
+        final File file = new File(path);
+        if (!file.isFile()) return;
+        final Uri uri = BackupProvider.uriFor(path);
+        final Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("application/octet-stream");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, file.getName());
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        final Intent chooser = Intent.createChooser(send,
+            getString(R.string.backup_share_title));
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(chooser);
+                } catch (RuntimeException e) {
+                    /* no share target on this device */
+                }
+            }
+        });
+    }
+
+    /** The daily scheduled backup settings, kept in the application's private
+     * preferences: the passphrase never leaves the app's sandbox (it is the
+     * same place the device key lives). Enabling starts the listener service
+     * whose alarm performs the export when a day has passed. */
+    public synchronized boolean setScheduledBackup(String passphrase, boolean on) {
+        SharedPreferences prefs = getSharedPreferences("backup", MODE_PRIVATE);
+        if (on) {
+            if (passphrase == null || passphrase.isEmpty()) {
+                return false;
+            }
+            prefs.edit().putBoolean("scheduled", true)
+                .putString("passphrase", passphrase).putLong("last_ms", 0L).commit();
+            ListenerService.start(this);
+        } else {
+            prefs.edit().putBoolean("scheduled", false)
+                .remove("passphrase").remove("last_ms").commit();
+        }
+        return true;
+    }
+
+    public boolean scheduledBackupEnabled() {
+        return getSharedPreferences("backup", MODE_PRIVATE)
+            .getBoolean("scheduled", false);
+    }
+
     public static native void nativeStart(NetBridge bridge, String passphrase, boolean wipe);
+    /** The listener's alarm calls this when the daily export is due. */
+    public static native void scheduledBackup(String path, String passphrase);
     public static native void knock();
     public static native void search();
     public static native void foreground(boolean on);

@@ -439,8 +439,8 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"sync.asked", "ru", "", "{n} опрошено"},
 	{"sync.backup", "en", "", "Backup"},
 	{"sync.backup", "ru", "", "Резервная копия"},
-	{"sync.backup_note", "en", "", "The copy goes to the app's directory"},
-	{"sync.backup_note", "ru", "", "Копия пишется в каталог приложения"},
+	{"sync.backup_note", "en", "", "Export opens the share sheet; the daily copy goes to the app's folder"},
+	{"sync.backup_note", "ru", "", "Экспорт открывает меню «Поделиться»; ежедневная копия пишется в папку приложения"},
 	{"sync.battery", "en", "", "Battery"},
 	{"sync.battery", "ru", "", "Батарея"},
 	{"sync.battery_exempt", "en", "", "exempt from optimisation"},
@@ -513,6 +513,16 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"sync.peers", "ru", "", "Устройства"},
 	{"sync.repair", "en", "", "Repair"},
 	{"sync.repair", "ru", "", "Исправить"},
+	{"sync.schedule_off", "en", "", "Daily backup: off"},
+	{"sync.schedule_off", "ru", "", "Ежедневная копия: выкл"},
+	{"sync.schedule_on", "en", "", "Daily backup: on"},
+	{"sync.schedule_on", "ru", "", "Ежедневная копия: вкл"},
+	{"sync.schedule_started", "en", "", "Daily backup enabled; it writes into the app's folder"},
+	{"sync.schedule_started", "ru", "", "Ежедневная копия включена; она пишется в папку приложения"},
+	{"sync.schedule_stopped", "en", "", "Daily backup disabled"},
+	{"sync.schedule_stopped", "ru", "", "Ежедневная копия выключена"},
+	{"sync.schedule_unavailable", "en", "", "Scheduled backup is available on the phone only"},
+	{"sync.schedule_unavailable", "ru", "", "Плановая копия доступна только на телефоне"},
 	{"sync.search", "en", "", "Search"},
 	{"sync.search", "ru", "", "Поиск"},
 	{"sync.sessions", "en", "", "Sessions"},
@@ -598,7 +608,7 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"wishes.qty", "en", "", "Quantity"},
 	{"wishes.qty", "ru", "", "Количество"},
 };
-const size_t hc_catalog_entries_n = 588;
+const size_t hc_catalog_entries_n = 598;
 
 const char *const hc_catalog_keys[] = {
 	"basket.bad_price",
@@ -851,6 +861,11 @@ const char *const hc_catalog_keys[] = {
 	"sync.passphrase",
 	"sync.peers",
 	"sync.repair",
+	"sync.schedule_off",
+	"sync.schedule_on",
+	"sync.schedule_started",
+	"sync.schedule_stopped",
+	"sync.schedule_unavailable",
 	"sync.search",
 	"sync.sessions",
 	"sync.time_settings",
@@ -894,4 +909,4 @@ const char *const hc_catalog_keys[] = {
 	"wishes.needed_by",
 	"wishes.qty",
 };
-const size_t hc_catalog_keys_n = 292;
+const size_t hc_catalog_keys_n = 297;

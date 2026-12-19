@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -15,6 +16,11 @@ import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * The listener of 12 §7.3 (D45): a foreground service of type
@@ -27,8 +33,10 @@ public class ListenerService extends Service {
     static final String ACTION_KNOCK = "org.housecraft.client.KNOCK";
     private static final String CHANNEL = "listener";
     private static final int NOTICE = 1;
-    /** D51: the quarter of an hour between knocks. */
+    /** D51: the quarter of the hour between knocks. */
     private static final long KNOCK_PERIOD_MS = 15L * 60L * 1000L;
+    /** 13 §4: the scheduled backup is made at most once a day. */
+    private static final long BACKUP_PERIOD_MS = 24L * 60L * 60L * 1000L;
     /** Short bridge lease while the net thread posts its own, only when it
      * actually has a peer to ask; no peer leaves the lock to expire at once. */
     private static final int KNOCK_HOLD_MS = 2000;
@@ -56,6 +64,7 @@ public class ListenerService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         notice();
+        scheduledBackup();
         if (intent != null && ACTION_KNOCK.equals(intent.getAction())) {
             /* the alarm's own hold ends when this returns: take ours before the knock */
             NetBridge bridge = NetBridge.get();
@@ -97,6 +106,32 @@ public class ListenerService extends Service {
         } else {
             alarms.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, KNOCK_PERIOD_MS, fire);
         }
+    }
+
+    /** 13 §4: the daily copy into the app's external folder (no permission
+     * needed); the net thread writes the bundle when this device's alarm
+     * fires after a day has passed since the last one. */
+    private void scheduledBackup() {
+        SharedPreferences prefs = getSharedPreferences("backup", MODE_PRIVATE);
+        if (!prefs.getBoolean("scheduled", false)) {
+            return;
+        }
+        if (System.currentTimeMillis() - prefs.getLong("last_ms", 0L) < BACKUP_PERIOD_MS) {
+            return;
+        }
+        String pass = prefs.getString("passphrase", "");
+        if (pass == null || pass.isEmpty()) {
+            return;
+        }
+        File dir = getExternalFilesDir(null);
+        if (dir == null) {
+            dir = getFilesDir();
+        }
+        String name = "backup-"
+            + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".hcb";
+        File out = new File(dir, name);
+        prefs.edit().putLong("last_ms", System.currentTimeMillis()).commit();
+        NetBridge.scheduledBackup(out.getAbsolutePath(), pass);
     }
 
     /** D51: when a network or a VPN interface appears, knock without waiting. */

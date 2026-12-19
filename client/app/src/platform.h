@@ -53,6 +53,16 @@ bool plat_battery_exempt(void);
  * the wall clock itself. On the host this is just a log line. */
 void plat_open_time_settings(void);
 
+/* Offer an exported bundle to the share sheet (12 §7.3, 13 §4): Android
+ * opens the chooser with a content URI for the file; the host logs it. */
+void plat_share_file(const char *path);
+
+/* The daily scheduled backup: Android stores the passphrase in the app's
+ * private preferences and the listener's alarm asks the net thread to export
+ * into the external folder once a day; the host refuses to enable it. */
+bool plat_backup_schedule_set(const char *passphrase, bool on);
+bool plat_backup_schedule_enabled(void);
+
 #ifdef __ANDROID__
 /* The Java side: called once by NetBridge.start() with the virtual machine
  * and the bridge object. */

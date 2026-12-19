@@ -2772,6 +2772,7 @@ static lv_obj_t *sync_status, *sync_peers, *sync_log;
 static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
 static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
 static lv_obj_t *backup_file_ta, *backup_pass_ta, *backup_status_lbl;
+static lv_obj_t *backup_schedule_btn, *backup_schedule_lbl;
 static lv_obj_t *conflict_lbl, *conflict_status_lbl;
 static char conflict_first_id[64];
 static uint64_t conflict_seen_events;
@@ -2879,7 +2880,7 @@ static void backup_clicked_cb(lv_event_t * e)
         return;
     }
     if(which == 0) {
-        net_bundle_export(file, pass);
+        net_bundle_export_share(file, pass);
     }
     else {
         net_bundle_import(file, pass);
@@ -2887,6 +2888,42 @@ static void backup_clicked_cb(lv_event_t * e)
     lv_textarea_set_text(backup_pass_ta, "");
     lv_label_set_text(backup_status_lbl, which == 0
         ? T("sync.export_requested") : T("sync.import_requested"));
+}
+
+static void backup_schedule_refresh(void)
+{
+    if(backup_schedule_lbl == NULL) return;
+    lv_label_set_text(backup_schedule_lbl,
+        T(net_backup_schedule_enabled() ? "sync.schedule_on" : "sync.schedule_off"));
+}
+
+static void backup_schedule_cb(lv_event_t * e)
+{
+    (void)e;
+    if(net_backup_schedule_enabled()) {
+        if(net_backup_schedule_set(false, NULL)) {
+            backup_schedule_refresh();
+            lv_label_set_text(backup_status_lbl, T("sync.schedule_stopped"));
+        }
+        else {
+            lv_label_set_text(backup_status_lbl, T("sync.schedule_unavailable"));
+        }
+        return;
+    }
+    char pass[64];
+    (void)trim_copy(lv_textarea_get_text(backup_pass_ta), pass, sizeof(pass));
+    if(pass[0] == '\0') {
+        lv_label_set_text(backup_status_lbl, T("sync.enter_pass"));
+        return;
+    }
+    if(net_backup_schedule_set(true, pass)) {
+        lv_textarea_set_text(backup_pass_ta, "");
+        backup_schedule_refresh();
+        lv_label_set_text(backup_status_lbl, T("sync.schedule_started"));
+    }
+    else {
+        lv_label_set_text(backup_status_lbl, T("sync.schedule_unavailable"));
+    }
 }
 
 static lv_obj_t * backup_button(lv_obj_t * parent, const char * text,
@@ -3169,6 +3206,13 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_t * brow = sync_row(parent);
     (void)backup_button(brow, T("sync.export"), 0);
     (void)backup_button(brow, T("sync.import"), 1);
+    backup_schedule_btn = lv_button_create(parent);
+    lv_obj_set_size(backup_schedule_btn, LV_PCT(100), 48);
+    backup_schedule_lbl = lv_label_create(backup_schedule_btn);
+    lv_obj_center(backup_schedule_lbl);
+    lv_obj_add_event_cb(backup_schedule_btn, backup_schedule_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(backup_schedule_btn);
+    backup_schedule_refresh();
     backup_status_lbl = lv_label_create(parent);
     lv_obj_set_width(backup_status_lbl, LV_PCT(100));
     lv_label_set_long_mode(backup_status_lbl, LV_LABEL_LONG_WRAP);

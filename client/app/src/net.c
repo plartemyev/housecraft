@@ -82,6 +82,7 @@ static bool wipe_wanted; /* the store is emptied before it opens */
 static uint32_t pending_skip[SKIP_MAX];
 static size_t pending_skip_n;
 static bool bundle_wanted[2]; /* an export, an import: asked for before the thread existed */
+static bool bundle_share[2];  /* offer a successful export to the share sheet */
 static char bundle_name[2][HC_BUNDLE_NAME_MAX];
 static char bundle_pass[2][HC_LAB_PASS_MAX];
 static uint64_t floor_kept; /* the device's own sequence as last kept on disk */
@@ -524,10 +525,13 @@ static void do_bundle(uint32_t which)
     hc_bundle_info info;
     hc_store_stats st;
     bool ok;
+    bool share;
     int n;
 
     if(store == NULL) return;
     if(bundle_name[which][0] == '\0') return;
+    share = bundle_share[which];
+    bundle_share[which] = false;
     /* a bare name goes to the state directory; a path is taken as it is */
     if(strchr(bundle_name[which], '/') != NULL) {
         n = (int)snprintf(path, sizeof(path), "%s", bundle_name[which]);
@@ -570,6 +574,7 @@ static void do_bundle(uint32_t which)
         plat_log("bundle: %s %s, %zu events, %u ms; the store holds %zu, own sequence %llu",
             (which == 0) ? "written to" : "read from", path, info.events, ms, st.events,
             (unsigned long long)own_seq);
+        if(which == 0 && share) plat_share_file(path);
     }
     else {
         plat_log("bundle: not %s: %s", (which == 0) ? "written" : "read", err);
@@ -1316,13 +1321,15 @@ void net_wipe(void)
     pthread_mutex_unlock(&pre_mu);
 }
 
-static void bundle_ask(uint32_t which, const char *file, const char *passphrase)
+static void bundle_ask(uint32_t which, const char *file, const char *passphrase,
+    bool share)
 {
     if(file == NULL || passphrase == NULL || file[0] == '\0') return;
     if(strlen(file) + 1u > HC_BUNDLE_NAME_MAX || strlen(passphrase) + 1u > HC_LAB_PASS_MAX) return;
     pthread_mutex_lock(&pre_mu);
     (void)snprintf(bundle_name[which], HC_BUNDLE_NAME_MAX, "%s", file);
     (void)snprintf(bundle_pass[which], HC_LAB_PASS_MAX, "%s", passphrase);
+    bundle_share[which] = share && which == 0;
     bool ready = wake_pipe[1] >= 0;
     if(!ready) bundle_wanted[which] = true;
     pthread_mutex_unlock(&pre_mu);
@@ -1331,12 +1338,27 @@ static void bundle_ask(uint32_t which, const char *file, const char *passphrase)
 
 void net_bundle_export(const char *file, const char *passphrase)
 {
-    bundle_ask(0, file, passphrase);
+    bundle_ask(0, file, passphrase, false);
+}
+
+void net_bundle_export_share(const char *file, const char *passphrase)
+{
+    bundle_ask(0, file, passphrase, true);
 }
 
 void net_bundle_import(const char *file, const char *passphrase)
 {
-    bundle_ask(1, file, passphrase);
+    bundle_ask(1, file, passphrase, false);
+}
+
+bool net_backup_schedule_set(bool on, const char *passphrase)
+{
+    return plat_backup_schedule_set(on ? passphrase : NULL, on);
+}
+
+bool net_backup_schedule_enabled(void)
+{
+    return plat_backup_schedule_enabled();
 }
 
 void net_skip(const char *ip)

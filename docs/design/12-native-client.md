@@ -992,14 +992,19 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
    - **Backup controls:** the Sync tab's Backup section exports or imports a
      bundle from the state directory (or a typed path), with a file name
      defaulting to `backup-YYYY-MM-DD.hcb` and a masked passphrase cleared
-     after the request; the result is in the log. A share sheet to choose a
-     place outside the application is still not written.
-   - **Not exercised:** a bundle leaving the phone (it stays in the
-     application's own directory: the place the user chooses is the share
-     sheet, a shim not written), the scheduled export, and a bundle between
-     two different installations; a third device joining through one of the
-     two; a revocation by a real event (the test's only); a man in the
-     middle on the wire.
+     after the request; the result is in the log. A successful manual export
+     on Android opens the share sheet with a `content://` URI from the app's
+     own read-only `BackupProvider` (a target-31 app cannot hand out
+     `file://` URIs), so the user chooses a place outside the application.
+     The Daily backup button keeps the passphrase in the app's private
+     preferences; the listener's alarm exports `backup-YYYY-MM-DD.hcb` into
+     the app's external files folder once a day (no storage permission).
+     The host refuses to enable the schedule.
+   - **Not exercised:** the share sheet and scheduled export on a device (the
+     host builds and logs the requests), and a bundle between two different
+     installations; a third device joining through one of the two; a
+     revocation by a real event (the test's only); a man in the middle on
+     the wire.
 4. **A receipt on the device.** Parked with D42.
 
 ## 14. Sources
