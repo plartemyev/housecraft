@@ -872,6 +872,7 @@ static bool account_fill(account_ctx *c, hc_stmt *st, hc_view_account *r)
 	r->type = dup_text(c->a, type);
 	r->currency = dup_text(c->a, currency);
 	r->exponent = hc_stmt_int(st, 3);
+	r->balance_minor = hc_stmt_int(st, 4);
 	if(r->id == NULL || r->type == NULL || r->currency == NULL
 		|| !lookup_name(c->s, c->q, c->a, "account", id_buf,
 			&r->name, &r->name_lang)) {
@@ -901,7 +902,9 @@ static bool account_page_sql(char *sql, size_t cap, const hc_view_query *q,
 	size_t used = 0, n = 0;
 
 	bool ok = catf(sql, cap, &used,
-		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0)"
+		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0),"
+		" COALESCE((SELECT SUM(s.amount_minor) FROM split s"
+		" WHERE s.account_id = a.id AND s.deleted_at IS NULL), 0)"
 		" FROM account a LEFT JOIN currency c ON c.code = a.currency"
 		" WHERE a.deleted_at IS NULL AND a.closed_on IS NULL ORDER BY COALESCE(");
 	for(size_t i = 0; ok && i < q->n_langs && i < HC_VIEW_LANGS_MAX; i++) {
@@ -1030,7 +1033,9 @@ bool hc_view_find_account(hc_store *s, const hc_view_query *q, hc_arena *a,
 		"SELECT id FROM account"
 		" WHERE deleted_at IS NULL AND closed_on IS NULL ORDER BY id";
 	static const char ONE_SQL[] =
-		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0)"
+		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0),"
+		" COALESCE((SELECT SUM(s.amount_minor) FROM split s"
+		" WHERE s.account_id = a.id AND s.deleted_at IS NULL), 0)"
 		" FROM account a LEFT JOIN currency c ON c.code = a.currency"
 		" WHERE a.id = ?1 AND a.deleted_at IS NULL AND a.closed_on IS NULL";
 	find_ctx f;
@@ -1108,4 +1113,122 @@ bool hc_view_inbox(hc_store *s, char *id, size_t cap)
 		return false;
 	}
 	return c.found && !c.failed;
+}
+
+/* ─────────────────────────── ledger transactions ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_transaction *rows;
+	size_t n, limit;
+	bool failed;
+} txn_ctx;
+
+static bool txn_row(void *v, hc_stmt *st)
+{
+	txn_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *on = hc_stmt_text(st, 1);
+	const char *currency = hc_stmt_text(st, 2);
+	const char *payee = hc_stmt_text(st, 3);
+	const char *origin = hc_stmt_text(st, 4);
+	char payee_buf[HC_ID_TEXT];
+
+	if(id == NULL || on == NULL || currency == NULL || payee == NULL
+		|| origin == NULL || c->n >= c->limit) {
+		if(c->n < c->limit) {
+			c->failed = true;
+			return false;
+		}
+		return true;
+	}
+	hc_view_transaction *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, id);
+	r->on = dup_text(c->a, on);
+	r->currency = dup_text(c->a, currency);
+	r->payee_id = dup_text(c->a, payee);
+	r->origin = dup_text(c->a, origin);
+	r->exponent = hc_stmt_int(st, 5);
+	r->amount_minor = hc_stmt_int(st, 6);
+	if(r->id == NULL || r->on == NULL || r->currency == NULL
+		|| r->payee_id == NULL || r->origin == NULL) {
+		c->failed = true;
+		return false;
+	}
+	if(payee[0] != '\0') {
+		if(!copy_str(payee_buf, sizeof(payee_buf), payee)
+			|| !lookup_name(c->s, c->q, c->a, "supplier", payee_buf,
+				&r->payee_name, &r->payee_name_lang)) {
+			c->failed = true;
+			return false;
+		}
+	}
+	else {
+		r->payee_name = dup_text(c->a, "");
+		r->payee_name_lang = dup_text(c->a, "");
+		if(r->payee_name == NULL || r->payee_name_lang == NULL) {
+			c->failed = true;
+			return false;
+		}
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_transactions(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_transaction **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] = "SELECT count(*) FROM \"transaction\"";
+	static const char PAGE_SQL[] =
+		"SELECT t.id, t.\"on\", t.currency, COALESCE(t.payee, ''),"
+		" COALESCE(t.origin, ''), COALESCE(c.exponent, 0),"
+		" COALESCE((SELECT SUM(s.amount_minor) FROM split s"
+		" WHERE s.transaction_id = t.id AND s.deleted_at IS NULL"
+		" AND s.amount_minor > 0), 0)"
+		" FROM \"transaction\" t"
+		" LEFT JOIN currency c ON c.code = t.currency"
+		" ORDER BY t.\"on\" DESC, t.id DESC LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[768];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_transaction *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	txn_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, txn_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
 }

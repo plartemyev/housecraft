@@ -71,8 +71,8 @@ the bundle — and the mock data generator (14).
   the store, below), `test_bundle` (the bundle, below), `test_mock` (the
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
-  actions, accounts, lots, units and a purchase group, below);
-  `state_text.h` is what two replicas must hold the same.
+  actions, accounts, balances, transactions, lots, units and a purchase
+  group, below); `state_text.h` is what two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -237,11 +237,14 @@ live locations in code order with code, name and the inbox mark; and a
 kind's places in pages — its non-zero stock levels per lot and location
 (batch and expiry when the lot has them) and its live units (serial and
 status, or unplaced) — ordered by location code, then lot and unit id.
-Open accounts come in localized-name pages with type, currency and
-minor-unit exponent; `hc_view_find_account` resolves a typed name or id
-alike; `hc_view_inbox` names the first live inbox location;
-`hc_view_find_lot` and `hc_view_find_unit` resolve a batch code or serial
-(or id) within a kind. The rows and strings live in the caller's arena.
+Open accounts come in localized-name pages with type, currency, minor-unit
+exponent and balance (the sum of their live splits); transactions come
+newest first with date, payee's localized name or origin, currency exponent
+and the positive total of their splits; `hc_view_find_account` resolves a
+typed name or id alike; `hc_view_inbox` names the first live inbox
+location; `hc_view_find_lot` and `hc_view_find_unit` resolve a batch code
+or serial (or id) within a kind. The rows and strings live in the caller's
+arena.
 `hc_view_find_kind`, `hc_view_find_location`, `hc_view_find_account`,
 `hc_view_find_lot` and `hc_view_find_unit` resolve typed text to an id,
 ignoring case for ASCII and Cyrillic (full Unicode folding comes with
@@ -270,10 +273,11 @@ supplier, and lot/unit fields that do not fit the kind's tracking; a
 failure rolls the whole group back. The client's Stock tab reads
 `hc_view_kinds` a window of 64 rows at a time and refreshes when the event
 count moves; tapping a kind reads `hc_view_stock` and shows its places,
-lots and units below the list. Its Entry tab looks up the typed kind,
-places, accounts, lots and units and records a count, a receipt, a
-write-off, a put-away move, a unit move, a lot opening or a purchase,
-choosing the reason from the event's enum.
+lots and units below the list; its Money tab shows account balances and the
+newest transactions, formatted in each currency's exponent. Its Entry tab
+looks up the typed kind, places, accounts, lots and units and records a
+count, a receipt, a write-off, a put-away move, a unit move, a lot opening
+or a purchase, choosing the reason from the event's enum.
 
 ## The mock data generator (14)
 

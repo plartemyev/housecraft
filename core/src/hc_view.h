@@ -50,7 +50,8 @@ typedef struct {
 	bool is_inbox;
 } hc_view_location;
 
-/* A live, open account with its localized name and minor-unit exponent. */
+/* A live, open account with its localized name, minor-unit exponent and
+ * current balance (the sum of its splits, positive increasing the account). */
 typedef struct {
 	const char *id;
 	const char *name;
@@ -58,7 +59,22 @@ typedef struct {
 	const char *type;
 	const char *currency;
 	long long exponent;
+	long long balance_minor;
 } hc_view_account;
+
+/* One transaction, newest first: its payee's localized supplier name when
+ * it names one, its origin, and the positive total of its splits. */
+typedef struct {
+	const char *id;
+	const char *on;
+	const char *currency;
+	const char *payee_id;
+	const char *payee_name;
+	const char *payee_name_lang;
+	const char *origin;
+	long long exponent;
+	long long amount_minor;
+} hc_view_transaction;
 
 /* One place a kind is: a stock level (lot_id set for a lot key, empty for
  * bulk) or a live unit (unit_id set, qty 1). Unplaced units have an empty
@@ -102,6 +118,11 @@ bool hc_view_find_account(hc_store *s, const hc_view_query *q, hc_arena *a,
 
 /* The first live inbox location by code, into id (a buffer of cap bytes). */
 bool hc_view_inbox(hc_store *s, char *id, size_t cap);
+
+/* A page of transactions, newest first (business date, then id), and the
+ * total. */
+bool hc_view_transactions(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_transaction **rows, size_t *n, size_t *total);
 
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties

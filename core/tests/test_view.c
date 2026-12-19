@@ -3,8 +3,8 @@
  * kind stock levels and unit counts, pages and totals, lookup by name,
  * alias and code, counts, receipts, write-offs and moves that check their
  * references and fold, where a kind is (stock levels, lots and units),
- * accounts, the inbox, a one-item purchase written as one group, and the
- * lookup, opening and moving of lots and units.
+ * accounts and balances, the inbox, a one-item purchase written as one
+ * group, transactions, and the lookup, opening and moving of lots and units.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -803,6 +803,42 @@ static void test_purchase(hc_store *s)
 	expect(k != NULL && k->on_hand == 2 && k->places == 1u,
 		"the bought unit joins the kind", "wrong count or places");
 	hc_arena_free(&a);
+
+	const hc_view_transaction *txns = NULL;
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_transactions(s, &q, &a, &txns, &n, &total),
+		"hc_view_transactions", hc_store_error(s));
+	expect(n == 3u && total == 3u, "three purchase transactions",
+		"wrong count");
+	if(n == 3u) {
+		expect(txns[0].amount_minor == 9900 && txns[1].amount_minor == 1500
+			&& txns[2].amount_minor == 250, "newest transactions first",
+			"wrong order or totals");
+		expect(strcmp(txns[0].on, "2026-12-19") == 0
+			&& strcmp(txns[0].currency, "EUR") == 0
+			&& txns[0].exponent == 2
+			&& strcmp(txns[0].payee_id, SUP0) == 0
+			&& strcmp(txns[0].payee_name, "Магазин у дома") == 0
+			&& strcmp(txns[0].payee_name_lang, "ru") == 0
+			&& strcmp(txns[0].origin, "order") == 0,
+			"purchase transaction fields", "wrong fields");
+	}
+	hc_arena_free(&a);
+
+	const hc_view_account *accounts = NULL;
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_accounts(s, &q, &a, &accounts, &n, &total),
+		"accounts after purchases", hc_store_error(s));
+	const hc_view_account *acc = find_account_row(accounts, n, ACC0);
+	expect(acc != NULL && acc->balance_minor == -11650,
+		"the paying account balance", "not -11650");
+	acc = find_account_row(accounts, n, ACC1);
+	expect(acc != NULL && acc->balance_minor == 11650,
+		"the expense account balance", "not 11650");
+	acc = find_account_row(accounts, n, ACC2);
+	expect(acc != NULL && acc->balance_minor == 0,
+		"an untouched account balance", "not zero");
+	hc_arena_free(&a);
 }
 
 static void test_lot_unit_actions(hc_store *s)
@@ -901,7 +937,7 @@ int main(void)
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, pages, lookup, actions, places, purchases, lots and units — all pass\n");
+		(void)printf("view: names, lookup, actions, places, purchases, lots, units and money — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);
