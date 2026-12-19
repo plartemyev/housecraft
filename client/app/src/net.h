@@ -141,6 +141,8 @@ bool net_view_transactions(const hc_view_query *q, hc_arena *a,
     const hc_view_transaction **rows, size_t *n, size_t *total);
 bool net_view_accounts(const hc_view_query *q, hc_arena *a,
     const hc_view_account **rows, size_t *n, size_t *total);
+bool net_view_wishes(const hc_view_query *q, hc_arena *a,
+    const hc_view_wish **rows, size_t *n, size_t *total);
 
 /* Stock entries typed on the phone (../core/src/hc_action.h): the core
  * checks the references and emits the signed event. */
@@ -160,6 +162,8 @@ bool net_record_lot_open(const char *lot, const char *on,
     char *err, size_t errsz);
 bool net_record_unit_move(const char *unit, const char *to,
     char *err, size_t errsz);
+bool net_record_wish_add(const char *kind, long long qty,
+    const char *needed_by, char *err, size_t errsz);
 
 void net_status(hc_net_status *st);
 

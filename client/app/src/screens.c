@@ -7,10 +7,11 @@
  *      through the store and whose save emits a signed event or purchase
  *      group (hc_action.h);
  *   3. Money: account balances and the newest transactions;
- *   4. the photograph of the interface spike, full width;
- *   5. the synchronisation of spike 2: what the net thread does, and
+ *   4. Wishes: the wish list and an add form;
+ *   5. the photograph of the interface spike, full width;
+ *   6. the synchronisation of spike 2: what the net thread does, and
  *      the commands that can be given to it;
- *   6. pairing.
+ *   7. pairing.
  *
  * All names here are generic inventory words, nothing from private/.
  */
@@ -32,7 +33,7 @@
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
-#define TAB_COUNT 6U
+#define TAB_COUNT 7U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -1078,6 +1079,160 @@ static void build_money(lv_obj_t * parent)
     money_refresh_cb(NULL);
 }
 
+/* ---------------- wishes ---------------- */
+
+static lv_obj_t *wish_kind_ta, *wish_qty_ta, *wish_needed_ta;
+static lv_obj_t *wish_status_lbl, *wish_list_lbl;
+static bool wishes_seen_valid;
+static uint64_t wishes_seen_events;
+
+static const char *wish_status_text(const char *s)
+{
+    if(strcmp(s, "wanted") == 0) return "нужно/wanted";
+    if(strcmp(s, "ordered") == 0) return "заказано/ordered";
+    if(strcmp(s, "received") == 0) return "получено/received";
+    if(strcmp(s, "cancelled") == 0) return "отменено/cancelled";
+    return s;
+}
+
+static void wish_render(void)
+{
+    char text[1800];
+    size_t used = 0;
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_wish *rows = NULL;
+    size_t n = 0, total = 0;
+
+    if(wish_list_lbl == NULL) return;
+    stock_query_init(&q, 0, 40);
+    (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+    if(!net_view_wishes(&q, &a, &rows, &n, &total)) {
+        lv_label_set_text(wish_list_lbl, "Нет данных / No data");
+        hc_arena_free(&a);
+        return;
+    }
+    if(total == 0) {
+        lv_label_set_text(wish_list_lbl, "Список пуст / The list is empty");
+        hc_arena_free(&a);
+        return;
+    }
+    text[0] = '\0';
+    for(size_t i = 0; i < n; i++) {
+        const char *st = wish_status_text(rows[i].status);
+        if(rows[i].needed_by[0] != '\0') {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "[%s] %s — %lld до/by %s\n", st, rows[i].kind_name,
+                    (long long)rows[i].qty, rows[i].needed_by));
+        }
+        else {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "[%s] %s — %lld\n", st, rows[i].kind_name,
+                    (long long)rows[i].qty));
+        }
+    }
+    if(total > n) {
+        (void)text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "… ещё %zu / %zu more", total - n, total - n));
+    }
+    hc_arena_free(&a);
+    lv_label_set_text(wish_list_lbl, text);
+}
+
+static void wishes_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+
+    net_status(&st);
+    if(wishes_seen_valid && st.events == wishes_seen_events) return;
+    wishes_seen_events = st.events;
+    wishes_seen_valid = true;
+    wish_render();
+}
+
+static void wish_add_clicked_cb(lv_event_t * e)
+{
+    (void)e;
+    char kind_text[128], qty_text[32], needed_text[32], kind_id[64], err[256];
+
+    (void)trim_copy(lv_textarea_get_text(wish_kind_ta), kind_text, sizeof(kind_text));
+    (void)trim_copy(lv_textarea_get_text(wish_qty_ta), qty_text, sizeof(qty_text));
+    (void)trim_copy(lv_textarea_get_text(wish_needed_ta), needed_text,
+        sizeof(needed_text));
+    if(kind_text[0] == '\0' || qty_text[0] == '\0') {
+        lv_label_set_text(wish_status_lbl,
+            "Введите вид и количество / Enter a kind and a quantity");
+        return;
+    }
+    char * end = NULL;
+    errno = 0;
+    long long qty = strtoll(qty_text, &end, 10);
+    if(errno != 0 || end == qty_text || *end != '\0' || qty <= 0) {
+        lv_label_set_text(wish_status_lbl,
+            "Количество должно быть больше нуля / Enter a positive quantity");
+        return;
+    }
+    hc_view_query q;
+    stock_query_init(&q, 0, 1);
+    if(!net_view_find_kind(&q, kind_text, kind_id, sizeof(kind_id))) {
+        lv_label_set_text(wish_status_lbl, "Вид не найден / Kind not found");
+        return;
+    }
+    if(net_record_wish_add(kind_id, qty,
+        needed_text[0] != '\0' ? needed_text : NULL, err, sizeof(err))) {
+        lv_label_set_text(wish_status_lbl,
+            "Пожелание добавлено / Wish added");
+        lv_textarea_set_text(wish_kind_ta, "");
+        lv_textarea_set_text(wish_qty_ta, "");
+        lv_textarea_set_text(wish_needed_ta, "");
+        wish_render();
+    }
+    else {
+        char why[384];
+        (void)SDL_snprintf(why, sizeof(why), "Не записано / Not recorded: %s", err);
+        lv_label_set_text(wish_status_lbl, why);
+    }
+}
+
+static void build_wishes(lv_obj_t * parent)
+{
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+
+    wish_kind_ta = add_field(parent, "Название вида / Kind", false, NULL);
+    wish_qty_ta = add_field(parent, "Количество / Quantity", true, NULL);
+    wish_needed_ta = add_field(parent, "Нужно к дате / Needed by (YYYY-MM-DD)",
+        false, NULL);
+    lv_obj_t * add = lv_button_create(parent);
+    lv_obj_set_width(add, LV_PCT(100));
+    lv_obj_t * add_label = lv_label_create(add);
+    lv_label_set_text(add_label, "Добавить / Add");
+    lv_obj_center(add_label);
+    lv_obj_add_event_cb(add, wish_add_clicked_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(add);
+    wish_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(wish_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(wish_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(wish_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_label_set_text(wish_status_lbl,
+        "Введите вид, количество и дату / Enter a kind, a quantity and a date");
+    lv_obj_t * cap = lv_label_create(parent);
+    lv_label_set_text(cap, "Список / List");
+    lv_obj_set_style_text_color(cap, lv_palette_main(LV_PALETTE_GREY), 0);
+    wish_list_lbl = lv_label_create(parent);
+    lv_obj_set_width(wish_list_lbl, LV_PCT(100));
+    lv_label_set_long_mode(wish_list_lbl, LV_LABEL_LONG_WRAP);
+    lv_timer_create(wishes_refresh_cb, 500, NULL);
+    wishes_refresh_cb(NULL);
+}
+
 /* ---------------- photo ---------------- */
 
 static void build_photo(lv_obj_t * parent)
@@ -1668,6 +1823,9 @@ void screens_build(void)
     t0 = (uint32_t)SDL_GetTicks();
     build_money(lv_tabview_add_tab(tv, "Деньги / Money"));
     SDL_Log("build_money %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
+    build_wishes(lv_tabview_add_tab(tv, "Нужно / Wishes"));
+    SDL_Log("build_wishes %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
     build_photo(lv_tabview_add_tab(tv, "Фото / Photo"));
     SDL_Log("build_photo %u ms", (uint32_t)SDL_GetTicks() - t0);

@@ -1558,6 +1558,18 @@ bool net_view_accounts(const hc_view_query *q, hc_arena *a,
     return ok;
 }
 
+bool net_view_wishes(const hc_view_query *q, hc_arena *a,
+    const hc_view_wish **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_wishes(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {
@@ -1682,6 +1694,20 @@ bool net_record_unit_move(const char *unit, const char *to,
     if(store == NULL) return false;
     session_store_lock();
     ok = hc_action_unit_move(store, plat_unix_ms(), unit, to, NULL, NULL,
+        err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_wish_add(const char *kind, long long qty,
+    const char *needed_by, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_wish_add(store, plat_unix_ms(), kind, qty, needed_by,
         err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();

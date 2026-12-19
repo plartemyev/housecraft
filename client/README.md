@@ -465,7 +465,10 @@ Re-apply it after `third_party/update.sh SDL …`.
 - **The interface reads the store (14 §6).** The Money tab shows the open
   accounts and their balances from `hc_view_accounts`, and the newest
   transactions from `hc_view_transactions`, formatted in each currency's
-  exponent and refreshed when the event count moves. The Stock tab's placeholder
+  exponent and refreshed when the event count moves. The Wishes tab takes a
+  kind, a quantity and an optional needed-by date and adds a wanted item
+  through `hc_action_wish_add`, listing the wishes from `hc_view_wishes`
+  with status, kind name and date. The Stock tab's placeholder
   rows are gone: it shows the live kinds from `hc_view_kinds` (Russian name
   with English fallback, base unit, stock on hand summed over locations;
   units counted for unit-tracked kinds), a window of 64 rows at a time,
