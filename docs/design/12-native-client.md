@@ -932,8 +932,10 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      serial and status, in location code order; open accounts come with
      their type, currency, exponent and balance (their live splits sum),
      transactions come newest first with date, payee or origin and positive
-     total, wishes list kind names in wanted/ordered/received/cancelled
-     order, lookups resolve account names, lots by batch code or id and
+     total, orders come newest first with status, supplier, ordered and
+     received totals and line count, wishes list kind names in
+     wanted/ordered/received/cancelled order, lookups resolve account names,
+     lots by batch code or id and
      units by serial or id, and the inbox is the first live inbox
      location. `hc_action_count`,
      `hc_action_stock_in`, `hc_action_stock_out` and `hc_action_move`
@@ -952,9 +954,9 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      a mixed tracking field, and a failure rolls the group back. The
      client's Stock tab reads 64-row windows of `hc_view_kinds` and
      reloads when the event count moves; tapping a row shows that kind's
-     places below the list; its Money tab shows the account balances and
-     the newest transactions in each currency's exponent; its Wishes tab
-     adds wanted items and lists them. Its Entry tab resolves the typed
+     places below the list; its Money tab shows the account balances, the
+     newest transactions and orders in each currency's exponent; its Wishes
+     tab adds wanted items and lists them. Its Entry tab resolves the typed
      kind, places, accounts, lots and units and records a count, a receipt,
      a write-off, a put-away move, a unit move, a lot opening, a purchase
      or a transform, choosing the reason from the event's enum; a purchase

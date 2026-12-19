@@ -92,7 +92,7 @@ minutes is refused and recoverable (D62), and transform lots and lot/unit
 lifecycles are explicit and soft-deleted (D63, D64). The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
-tab shows account balances and the newest transactions; the Wishes tab
+tab shows account balances, the newest transactions and orders; the Wishes tab
 lists wanted items and adds them; the Entry tab records stock counts,
 receipts, write-offs, put-away moves, unit moves, lot openings, one-item
 purchases and stock transforms as signed events through the core's
