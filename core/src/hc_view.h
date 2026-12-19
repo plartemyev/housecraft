@@ -50,6 +50,16 @@ typedef struct {
 	bool is_inbox;
 } hc_view_location;
 
+/* A live, open account with its localized name and minor-unit exponent. */
+typedef struct {
+	const char *id;
+	const char *name;
+	const char *name_lang;
+	const char *type;
+	const char *currency;
+	long long exponent;
+} hc_view_account;
+
 /* One place a kind is: a stock level (lot_id set for a lot key, empty for
  * bulk) or a live unit (unit_id set, qty 1). Unplaced units have an empty
  * location id and code. */
@@ -80,6 +90,18 @@ bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
  * in location code order, then lot and unit id, and the total rows. */
 bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 	hc_arena *a, const hc_view_stock_row **rows, size_t *n, size_t *total);
+
+/* Live, open accounts in pages ordered by the localized name, then id. */
+bool hc_view_accounts(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_account **rows, size_t *n, size_t *total);
+
+/* Find a live, open account by id or by its name in any language, ignoring
+ * case for ASCII and Cyrillic; the strings live in a. */
+bool hc_view_find_account(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *text, hc_view_account *out);
+
+/* The first live inbox location by code, into id (a buffer of cap bytes). */
+bool hc_view_inbox(hc_store *s, char *id, size_t cap);
 
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties

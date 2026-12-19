@@ -38,4 +38,31 @@ bool hc_action_move(hc_store *s, uint64_t now_ms, const char *kind,
 	const char *lot, const char *from, const char *to, long long qty,
 	char *err, size_t errsz);
 
+/* One thing bought over the counter, paid and delivered in one group of
+ * events (02 §7.2, 07 §2–3): the order, its line, the payment transaction
+ * and two splits (expense and paying account, in the paying account's
+ * currency), the delivery and its line, and the stock.in of a bulk or lot
+ * kind into inbox. A lot kind gets a lot (optional batch_code and
+ * expires_on); a unit kind gets one unit (optional serial; qty must be 1);
+ * a lot+unit kind gets both. Optional fields may be NULL or empty. The
+ * check fails before writing when an account is not live and open, has the
+ * wrong type, or differs in currency; a supplier is named only if it is
+ * live. err (errsz bytes, or NULL) says why when false. */
+typedef struct {
+	const char *kind;
+	long long qty;
+	long long unit_price_minor;
+	const char *paying_account;
+	const char *expense_account;
+	const char *supplier;   /* optional */
+	const char *inbox;      /* where the delivery lands */
+	const char *on;         /* YYYY-MM-DD */
+	const char *batch_code; /* optional, lot-tracked kinds */
+	const char *expires_on; /* optional, lot-tracked kinds */
+	const char *serial;     /* optional, unit-tracked kinds */
+} hc_action_purchase_t;
+
+bool hc_action_purchase(hc_store *s, uint64_t now_ms,
+	const hc_action_purchase_t *p, char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

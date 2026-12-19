@@ -3,6 +3,7 @@
 #include "hc_action.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 #include "hc_buf.h"
 #include "hc_events.h"
 #include "hc_id.h"
+#include "hc_valid.h"
 
 static void set_err(char *err, size_t cap, const char *fmt, ...)
 {
@@ -105,6 +107,16 @@ static bool reason_ok(const char *reason, const char *const *allowed, size_t n)
 	return false;
 }
 
+static bool emit_in_group(hc_store *s, uint64_t now_ms, const char *grp,
+	const char *type, hc_buf *pay, char *err, size_t errsz)
+{
+	if(!hc_store_emit(s, now_ms, grp, type, 1, pay->data, pay->len)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	return true;
+}
+
 static bool emit_group(hc_store *s, uint64_t now_ms, const char *type,
 	hc_buf *pay, char *err, size_t errsz)
 {
@@ -114,11 +126,7 @@ static bool emit_group(hc_store *s, uint64_t now_ms, const char *type,
 		set_err(err, errsz, "cannot make a group id");
 		return false;
 	}
-	if(!hc_store_emit(s, now_ms, grp, type, 1, pay->data, pay->len)) {
-		set_err(err, errsz, "%s", hc_store_error(s));
-		return false;
-	}
-	return true;
+	return emit_in_group(s, now_ms, grp, type, pay, err, errsz);
 }
 
 bool hc_action_count(hc_store *s, uint64_t now_ms, const char *kind,
@@ -308,4 +316,560 @@ bool hc_action_move(hc_store *s, uint64_t now_ms, const char *kind,
 	}
 	hc_buf_free(&pay);
 	return ok;
+}
+
+/* ─────────────────────────── a purchase ─────────────────────────── */
+
+static const char *optional(const char *text)
+{
+	return (text != NULL && text[0] != '\0') ? text : NULL;
+}
+
+static bool copy_field(char *dst, size_t cap, const char *src)
+{
+	const size_t len = strlen(src);
+
+	if(len + 1u > cap) {
+		return false;
+	}
+	memcpy(dst, src, len + 1u);
+	return true;
+}
+
+typedef struct {
+	char value[64];
+	bool found;
+} one_text;
+
+static bool one_text_row(void *v, hc_stmt *st)
+{
+	one_text *c = v;
+	const char *text = hc_stmt_text(st, 0);
+
+	if(text != NULL && copy_field(c->value, sizeof(c->value), text)) {
+		c->found = true;
+	}
+	return true;
+}
+
+static bool read_one_text(hc_store *s, const char *sql, const char *arg,
+	char out[64])
+{
+	one_text c;
+	const char *args[1] = { arg };
+
+	memset(&c, 0, sizeof(c));
+	if(!hc_store_read(s, sql, args, 1, one_text_row, &c) || !c.found) {
+		return false;
+	}
+	memcpy(out, c.value, sizeof(c.value));
+	return true;
+}
+
+static bool check_kind_tracking(hc_store *s, const char *kind, char tracking[64],
+	char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"SELECT tracking FROM kind WHERE id = ?1 AND deleted_at IS NULL";
+
+	if(!read_one_text(s, SQL, kind, tracking)) {
+		set_err(err, errsz, "the kind is not in the catalog");
+		return false;
+	}
+	return true;
+}
+
+typedef struct {
+	char type[32];
+	char currency[64];
+	bool found;
+} account_info;
+
+static bool account_info_row(void *v, hc_stmt *st)
+{
+	account_info *c = v;
+	const char *type = hc_stmt_text(st, 0);
+	const char *currency = hc_stmt_text(st, 1);
+
+	if(type != NULL && currency != NULL
+		&& copy_field(c->type, sizeof(c->type), type)
+		&& copy_field(c->currency, sizeof(c->currency), currency)) {
+		c->found = true;
+	}
+	return true;
+}
+
+static bool check_purchase_account(hc_store *s, const char *id, bool expense,
+	char currency[64], char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"SELECT type, currency FROM account"
+		" WHERE id = ?1 AND deleted_at IS NULL AND closed_on IS NULL";
+	account_info info;
+	const char *args[1] = { id };
+
+	memset(&info, 0, sizeof(info));
+	if(!hc_store_read(s, SQL, args, 1, account_info_row, &info) || !info.found) {
+		set_err(err, errsz, "the %s account is not live and open",
+			expense ? "expense" : "paying");
+		return false;
+	}
+	if(expense && strcmp(info.type, "expense") != 0) {
+		set_err(err, errsz, "the expense account is not an expense account");
+		return false;
+	}
+	if(!expense && strcmp(info.type, "asset") != 0
+		&& strcmp(info.type, "liability") != 0) {
+		set_err(err, errsz, "the paying account is not an asset or liability account");
+		return false;
+	}
+	memcpy(currency, info.currency, sizeof(info.currency));
+	return true;
+}
+
+enum {
+	PID_GRP = 0,
+	PID_ORDER,
+	PID_LINE,
+	PID_TXN,
+	PID_DELIVERY,
+	PID_DLINE,
+	PID_SPLIT_EXP,
+	PID_SPLIT_PAY,
+	PID_LOT,
+	PID_UNIT,
+	PID_COUNT
+};
+
+typedef struct {
+	hc_store *s;
+	uint64_t now_ms;
+	const hc_action_purchase_t *p;
+	const char *supplier;
+	const char *batch;
+	const char *expires;
+	const char *serial;
+	bool lot_tracked;
+	bool unit_tracked;
+	char tracking[64];
+	char currency[64];
+	char ids[PID_COUNT][HC_ID_TEXT];
+	long long total;
+} purchase_ctx;
+
+static bool purchase_check_amounts(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+
+	if(p->qty <= 0) {
+		set_err(err, errsz, "the quantity must be positive");
+		return false;
+	}
+	if(p->unit_price_minor < 0) {
+		set_err(err, errsz, "the price cannot be negative");
+		return false;
+	}
+	if(p->unit_price_minor > 0
+		&& p->qty > LLONG_MAX / p->unit_price_minor) {
+		set_err(err, errsz, "the total is too large");
+		return false;
+	}
+	c->total = p->unit_price_minor * p->qty;
+	if(!hc_valid_date(p->on)) {
+		set_err(err, errsz, "the date is not a valid date");
+		return false;
+	}
+	if(c->expires != NULL && !hc_valid_date(c->expires)) {
+		set_err(err, errsz, "the expiry date is not a valid date");
+		return false;
+	}
+	return true;
+}
+
+static bool purchase_check_tracking(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+
+	if(!check_kind_tracking(c->s, p->kind, c->tracking, err, errsz)) {
+		return false;
+	}
+	const bool lot = strcmp(c->tracking, "lot") == 0;
+	const bool unit = strcmp(c->tracking, "unit") == 0;
+	const bool both = strcmp(c->tracking, "lot+unit") == 0;
+	if(!lot && !unit && !both && strcmp(c->tracking, "bulk") != 0) {
+		set_err(err, errsz, "the kind's tracking is not known");
+		return false;
+	}
+	c->lot_tracked = lot || both;
+	c->unit_tracked = unit || both;
+	if(!c->lot_tracked && (c->batch != NULL || c->expires != NULL)) {
+		set_err(err, errsz, "the kind is not tracked by lot");
+		return false;
+	}
+	if(!c->unit_tracked && c->serial != NULL) {
+		set_err(err, errsz, "the kind is not tracked by unit");
+		return false;
+	}
+	if(c->unit_tracked && p->qty != 1) {
+		set_err(err, errsz, "a unit-tracked kind takes one unit at a time");
+		return false;
+	}
+	return true;
+}
+
+static bool purchase_check_refs(purchase_ctx *c, char *err, size_t errsz)
+{
+	static const char SUPPLIER_SQL[] =
+		"SELECT count(*) FROM supplier"
+		" WHERE id = ?1 AND deleted_at IS NULL";
+	const hc_action_purchase_t *p = c->p;
+	char expense_currency[64];
+
+	if(!purchase_check_tracking(c, err, errsz)) {
+		return false;
+	}
+	if(!check_location(c->s, p->inbox, err, errsz)) {
+		return false;
+	}
+	if(!check_purchase_account(c->s, p->paying_account, false, c->currency,
+		err, errsz)) {
+		return false;
+	}
+	if(!check_purchase_account(c->s, p->expense_account, true,
+		expense_currency, err, errsz)) {
+		return false;
+	}
+	if(strcmp(c->currency, expense_currency) != 0) {
+		set_err(err, errsz, "the accounts are in different currencies");
+		return false;
+	}
+	if(c->supplier != NULL) {
+		const char *args[1] = { c->supplier };
+		if(!row_exists(c->s, SUPPLIER_SQL, args, 1u)) {
+			set_err(err, errsz, "the supplier is not in the list");
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool purchase_ids(purchase_ctx *c, char *err, size_t errsz)
+{
+	for(size_t i = 0; i < (size_t)PID_COUNT; i++) {
+		if(!hc_id_uuid7(c->now_ms, c->ids[i])) {
+			set_err(err, errsz, "cannot make ids");
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool emit_order_create(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_order_create_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = c->ids[PID_ORDER];
+	ev.on = p->on;
+	ev.supplier = c->supplier;
+	ev.status = "delivered";
+	ev.currency = c->currency;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_order_create(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the order.create payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "order.create",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_order_line(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_order_line_upsert_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = c->ids[PID_LINE];
+	ev.order_id = c->ids[PID_ORDER];
+	ev.kind_id = p->kind;
+	ev.qty = p->qty;
+	ev.unit_price_minor = p->unit_price_minor;
+	ev.currency = c->currency;
+	ev.expense_account_id = p->expense_account;
+	ev.has_expense_account_id = true;
+	ev.received_qty = p->qty;
+	ev.has_received_qty = true;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_order_line_upsert(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the order_line.upsert payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "order_line.upsert",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_txn_post(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_txn_post_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = c->ids[PID_TXN];
+	ev.on = p->on;
+	ev.currency = c->currency;
+	ev.payee = c->supplier;
+	ev.has_payee = (c->supplier != NULL);
+	ev.origin = "order";
+	ev.has_origin = true;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_txn_post(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the txn.post payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "txn.post",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_order_payment(purchase_ctx *c, char *err, size_t errsz)
+{
+	hc_ev_order_payment_upsert_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.order_id = c->ids[PID_ORDER];
+	ev.transaction_id = c->ids[PID_TXN];
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_order_payment_upsert(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the order_payment.upsert payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP],
+			"order_payment.upsert", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_split(purchase_ctx *c, size_t id_index, const char *account,
+	long long amount, bool with_meaning, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_split_upsert_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = c->ids[id_index];
+	ev.transaction_id = c->ids[PID_TXN];
+	ev.account_id = account;
+	ev.amount_minor = amount;
+	if(with_meaning) {
+		ev.kind_id = p->kind;
+		ev.has_kind_id = true;
+		ev.location_id = p->inbox;
+		ev.has_location_id = true;
+	}
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_split_upsert(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the split.upsert payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "split.upsert",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_delivery(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_delivery_record_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = c->ids[PID_DELIVERY];
+	ev.on = p->on;
+	ev.order = c->ids[PID_ORDER];
+	ev.inbox = p->inbox;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_delivery_record(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the delivery.record payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "delivery.record",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_delivery_line(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_delivery_line_upsert_t ev;
+	hc_ev_delivery_line_upsert_lot_t lot;
+	hc_ev_delivery_line_upsert_unit_t unit;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	memset(&lot, 0, sizeof(lot));
+	memset(&unit, 0, sizeof(unit));
+	ev.id = c->ids[PID_DLINE];
+	ev.delivery_id = c->ids[PID_DELIVERY];
+	ev.order_line_id = c->ids[PID_LINE];
+	ev.has_order_line_id = true;
+	ev.kind_id = p->kind;
+	ev.qty = p->qty;
+	if(c->lot_tracked) {
+		lot.id = c->ids[PID_LOT];
+		lot.expires_on = c->expires;
+		lot.batch_code = c->batch;
+		lot.unit_cost_minor = p->unit_price_minor;
+		lot.has_unit_cost_minor = true;
+		lot.currency = c->currency;
+		ev.lot = &lot;
+	}
+	if(c->unit_tracked) {
+		unit.id = c->ids[PID_UNIT];
+		unit.serial = c->serial;
+		unit.price_minor = p->unit_price_minor;
+		unit.has_price_minor = true;
+		unit.currency = c->currency;
+		ev.unit = &unit;
+	}
+	if(!hc_buf_init(&pay, 512u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_delivery_line_upsert(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the delivery_line.upsert payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP],
+			"delivery_line.upsert", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_purchase_stock_in(purchase_ctx *c, char *err, size_t errsz)
+{
+	const hc_action_purchase_t *p = c->p;
+	hc_ev_stock_in_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.kind = p->kind;
+	ev.lot = c->lot_tracked ? c->ids[PID_LOT] : NULL;
+	ev.loc = p->inbox;
+	ev.qty = p->qty;
+	ev.reason = "purchase";
+	ev.ref = c->ids[PID_LINE];
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_stock_in(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the stock.in payload did not encode");
+	}
+	else {
+		ok = emit_in_group(c->s, c->now_ms, c->ids[PID_GRP], "stock.in",
+			&pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_purchase(hc_store *s, uint64_t now_ms,
+	const hc_action_purchase_t *p, char *err, size_t errsz)
+{
+	purchase_ctx c;
+
+	assert(s != NULL);
+	assert(p != NULL);
+	assert(p->kind != NULL);
+	assert(p->paying_account != NULL);
+	assert(p->expense_account != NULL);
+	assert(p->inbox != NULL);
+	assert(p->on != NULL);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.now_ms = now_ms;
+	c.p = p;
+	c.supplier = optional(p->supplier);
+	c.batch = optional(p->batch_code);
+	c.expires = optional(p->expires_on);
+	c.serial = optional(p->serial);
+	if(!purchase_check_amounts(&c, err, errsz)
+		|| !purchase_check_refs(&c, err, errsz)
+		|| !purchase_ids(&c, err, errsz)) {
+		return false;
+	}
+	if(!hc_store_tx_begin(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	bool ok = emit_order_create(&c, err, errsz)
+		&& emit_order_line(&c, err, errsz)
+		&& emit_txn_post(&c, err, errsz)
+		&& emit_order_payment(&c, err, errsz)
+		&& emit_split(&c, PID_SPLIT_EXP, p->expense_account, c.total, true,
+			err, errsz)
+		&& emit_split(&c, PID_SPLIT_PAY, p->paying_account, -c.total, false,
+			err, errsz)
+		&& emit_delivery(&c, err, errsz)
+		&& emit_delivery_line(&c, err, errsz)
+		&& (c.unit_tracked || emit_purchase_stock_in(&c, err, errsz));
+	if(!ok) {
+		hc_store_tx_rollback(s);
+		return false;
+	}
+	if(!hc_store_tx_commit(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	return true;
 }

@@ -763,3 +763,269 @@ bool hc_view_find_location(hc_store *s, const char *text, char *id, size_t cap)
 	}
 	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
 }
+
+/* ─────────────────────────── accounts and the inbox ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_account *rows;
+	size_t n, limit;
+	bool failed;
+} account_ctx;
+
+static bool account_fill(account_ctx *c, hc_stmt *st, hc_view_account *r)
+{
+	const char *id = hc_stmt_text(st, 0);
+	const char *type = hc_stmt_text(st, 1);
+	const char *currency = hc_stmt_text(st, 2);
+	char id_buf[HC_ID_TEXT];
+
+	if(id == NULL || type == NULL || currency == NULL
+		|| !copy_str(id_buf, sizeof(id_buf), id)) {
+		c->failed = true;
+		return false;
+	}
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, id);
+	r->type = dup_text(c->a, type);
+	r->currency = dup_text(c->a, currency);
+	r->exponent = hc_stmt_int(st, 3);
+	if(r->id == NULL || r->type == NULL || r->currency == NULL
+		|| !lookup_name(c->s, c->q, c->a, "account", id_buf,
+			&r->name, &r->name_lang)) {
+		c->failed = true;
+		return false;
+	}
+	return true;
+}
+
+static bool account_row(void *v, hc_stmt *st)
+{
+	account_ctx *c = v;
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	if(!account_fill(c, st, &c->rows[c->n])) {
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+static bool account_page_sql(char *sql, size_t cap, const hc_view_query *q,
+	const char **args, size_t *n_args, size_t limit, size_t offset)
+{
+	size_t used = 0, n = 0;
+
+	bool ok = catf(sql, cap, &used,
+		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0)"
+		" FROM account a LEFT JOIN currency c ON c.code = a.currency"
+		" WHERE a.deleted_at IS NULL AND a.closed_on IS NULL ORDER BY COALESCE(");
+	for(size_t i = 0; ok && i < q->n_langs && i < HC_VIEW_LANGS_MAX; i++) {
+		ok = catf(sql, cap, &used, "%s(SELECT t.text FROM translation t"
+			" WHERE t.entity = 'account' AND t.entity_id = a.id"
+			" AND t.field = 'name' AND t.lang = ?%zu LIMIT 1)", (n > 0) ? "," : "",
+			n + 1u);
+		if(ok) {
+			args[n++] = q->langs[i];
+		}
+	}
+	ok = ok && catf(sql, cap, &used, "%s(SELECT t.text FROM translation t"
+		" WHERE t.entity = 'account' AND t.entity_id = a.id"
+		" AND t.field = 'name' AND t.lang = ?%zu LIMIT 1)", (n > 0) ? "," : "",
+		n + 1u);
+	if(ok) {
+		args[n++] = "en";
+	}
+	ok = ok && catf(sql, cap, &used, ",(SELECT t.text FROM translation t"
+		" WHERE t.entity = 'account' AND t.entity_id = a.id"
+		" AND t.field = 'name' ORDER BY t.lang LIMIT 1), a.id) COLLATE NOCASE,"
+		" a.id LIMIT %zu OFFSET %zu", limit, offset);
+	if(ok) {
+		*n_args = n;
+	}
+	return ok;
+}
+
+bool hc_view_accounts(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_account **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM account"
+		" WHERE deleted_at IS NULL AND closed_on IS NULL";
+	long long total_ll = 0;
+	char sql[4096];
+	const char *args[HC_VIEW_LANGS_MAX + 1u];
+	size_t n_args = 0;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_account *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	if(!account_page_sql(sql, sizeof(sql), q, args, &n_args, limit, q->offset)) {
+		return false;
+	}
+	account_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, args, n_args, account_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
+static bool find_account_name_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *lang = hc_stmt_text(st, 1);
+	const char *text = hc_stmt_text(st, 2);
+
+	if(id == NULL || lang == NULL || text == NULL
+		|| !fold_equal(text, c->qfold)) {
+		return true;
+	}
+	find_consider(c, id, lang_rank(c->q, lang));
+	return true;
+}
+
+static bool find_account_id_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+
+	if(id != NULL && fold_equal(id, c->qfold)) {
+		find_consider(c, id, 0);
+	}
+	return true;
+}
+
+typedef struct {
+	account_ctx *c;
+	bool found;
+} account_one;
+
+static bool account_one_row(void *v, hc_stmt *st)
+{
+	account_one *o = v;
+
+	o->found = true;
+	return account_fill(o->c, st, o->c->rows);
+}
+
+bool hc_view_find_account(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *text, hc_view_account *out)
+{
+	static const char NAME_SQL[] =
+		"SELECT t.entity_id, t.lang, t.text"
+		" FROM translation t JOIN account ac ON ac.id = t.entity_id"
+		" WHERE t.entity = 'account' AND t.field = 'name'"
+		" AND ac.deleted_at IS NULL AND ac.closed_on IS NULL"
+		" ORDER BY t.entity_id, t.lang";
+	static const char ID_SQL[] =
+		"SELECT id FROM account"
+		" WHERE deleted_at IS NULL AND closed_on IS NULL ORDER BY id";
+	static const char ONE_SQL[] =
+		"SELECT a.id, a.type, a.currency, COALESCE(c.exponent, 0)"
+		" FROM account a LEFT JOIN currency c ON c.code = a.currency"
+		" WHERE a.id = ?1 AND a.deleted_at IS NULL AND a.closed_on IS NULL";
+	find_ctx f;
+	account_ctx c;
+	account_one o;
+	const char *args[1];
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(text != NULL);
+	assert(out != NULL);
+	memset(&f, 0, sizeof(f));
+	memset(&c, 0, sizeof(c));
+	memset(&o, 0, sizeof(o));
+	f.q = q;
+	f.best_rank = VIEW_RANK_NONE;
+	if(!fold_utf8(text, f.qfold, sizeof(f.qfold))) {
+		return false;
+	}
+	if(!hc_store_read(s, NAME_SQL, NULL, 0, find_account_name_row, &f)
+		|| !hc_store_read(s, ID_SQL, NULL, 0, find_account_id_row, &f) || f.failed) {
+		return false;
+	}
+	if(f.best_id[0] == '\0') {
+		return false;
+	}
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = 1u;
+	args[0] = f.best_id;
+	o.c = &c;
+	if(!hc_store_read(s, ONE_SQL, args, 1u, account_one_row, &o) || c.failed) {
+		return false;
+	}
+	return o.found;
+}
+
+typedef struct {
+	char *id;
+	size_t cap;
+	bool found;
+	bool failed;
+} inbox_ctx;
+
+static bool inbox_row(void *v, hc_stmt *st)
+{
+	inbox_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+
+	if(id != NULL) {
+		c->found = true;
+		if(!copy_str(c->id, c->cap, id)) {
+			c->failed = true;
+		}
+	}
+	return true;
+}
+
+bool hc_view_inbox(hc_store *s, char *id, size_t cap)
+{
+	static const char SQL[] =
+		"SELECT id FROM location"
+		" WHERE deleted_at IS NULL AND is_inbox = 1 ORDER BY code LIMIT 1";
+	inbox_ctx c;
+
+	assert(s != NULL);
+	assert(id != NULL);
+	memset(&c, 0, sizeof(c));
+	c.id = id;
+	c.cap = cap;
+	if(!hc_store_read(s, SQL, NULL, 0, inbox_row, &c)) {
+		return false;
+	}
+	return c.found && !c.failed;
+}

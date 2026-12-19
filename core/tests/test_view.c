@@ -2,7 +2,8 @@
  * actions (hc_action.h): localized names with the fallback chain of 09 §4,
  * kind stock levels and unit counts, pages and totals, lookup by name,
  * alias and code, counts, receipts, write-offs and moves that check their
- * references and fold, and where a kind is (stock levels, lots and units).
+ * references and fold, where a kind is (stock levels, lots and units),
+ * accounts, the inbox, and a one-item purchase written as one group.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,12 @@
 #define DL0 U(3, 2)
 #define UNIT0 U(3, 3)
 #define ALIAS0 U(3, 4)
+#define ACC0 U(4, 0)
+#define ACC1 U(4, 1)
+#define ACC2 U(4, 2)
+#define ACC3 U(4, 3)
+#define ACC4 U(4, 4)
+#define SUP0 U(4, 5)
 
 static int failures;
 
@@ -141,6 +148,32 @@ static bool setup(hc_store *s)
 		"{\"id\":\"%s\",\"kind_id\":\"%s\",\"scheme\":\"gtin\","
 		"\"value\":\"4600000000001\"}", ALIAS0, K0);
 	emit(s, 2100u, "kind_alias.upsert", pay);
+
+	/* Money and a supplier for purchase entry: two currencies, open
+	 * accounts of both types, one closed account, and a named supplier. */
+	emit(s, 2200u, "currency.upsert", "{\"code\":\"EUR\",\"exponent\":2}");
+	emit(s, 2201u, "currency.upsert", "{\"code\":\"USD\",\"exponent\":2}");
+	static const struct {
+		const char *id, *type, *currency, *en, *ru;
+		bool closed;
+	} accounts[] = {
+		{ ACC0, "asset", "EUR", "Cash", "Наличные", false },
+		{ ACC1, "expense", "EUR", "Groceries", "Продукты", false },
+		{ ACC2, "asset", "USD", "Bank, dollars", "Банк, доллары", false },
+		{ ACC3, "expense", "USD", "Groceries, dollars", "Продукты, доллары", false },
+		{ ACC4, "asset", "EUR", "Old cash", "Старые наличные", true }
+	};
+	for(size_t i = 0; i < sizeof(accounts) / sizeof(accounts[0]); i++) {
+		(void)snprintf(pay, sizeof(pay),
+			"{\"id\":\"%s\",\"type\":\"%s\",\"currency\":\"%s\"%s}",
+			accounts[i].id, accounts[i].type, accounts[i].currency,
+			accounts[i].closed ? ",\"closed_on\":\"2026-01-01\"" : "");
+		emit(s, 2210u + i, "account.upsert", pay);
+		add_names(s, "account", accounts[i].id, accounts[i].en, accounts[i].ru);
+	}
+	(void)snprintf(pay, sizeof(pay), "{\"id\":\"%s\"}", SUP0);
+	emit(s, 2230u, "supplier.upsert", pay);
+	add_names(s, "supplier", SUP0, "The corner shop", "Магазин у дома");
 
 	/* K0: 1000 in at L0, 250 out, 500 in at L1 -> 1250 over two places. */
 	(void)snprintf(pay, sizeof(pay),
@@ -545,6 +578,228 @@ static void test_stock_view(hc_store *s)
 	hc_arena_free(&a);
 }
 
+static void expect_text(hc_store *s, const char *sql, const char *want,
+	const char *what)
+{
+	hc_buf out;
+	char seen[512];
+
+	if(!hc_buf_init(&out, 256u)) {
+		fail(what, "out of memory");
+		return;
+	}
+	const bool ok = hc_store_dump(s, sql, &out)
+		&& out.len == strlen(want) && memcmp(out.data, want, out.len) == 0;
+	if(!ok) {
+		size_t copy = out.len < sizeof(seen) - 1u ? out.len : sizeof(seen) - 1u;
+		if(out.data != NULL) {
+			memcpy(seen, out.data, copy);
+		}
+		seen[copy] = '\0';
+		char why[1024];
+		(void)snprintf(why, sizeof(why), "wanted '%s', got '%s'", want, seen);
+		fail(what, why);
+	}
+	hc_buf_free(&out);
+}
+
+static const hc_view_account *find_account_row(const hc_view_account *rows,
+	size_t n, const char *id)
+{
+	for(size_t i = 0; i < n; i++) {
+		if(strcmp(rows[i].id, id) == 0) {
+			return &rows[i];
+		}
+	}
+	return NULL;
+}
+
+static void test_accounts(hc_store *s)
+{
+	hc_arena a;
+	const hc_view_account *rows = NULL;
+	hc_view_account acc;
+	hc_view_query q = query_ru();
+	size_t n = 0, total = 0;
+	char id[64];
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 10;
+	expect(hc_view_accounts(s, &q, &a, &rows, &n, &total),
+		"hc_view_accounts", hc_store_error(s));
+	expect(n == 4u && total == 4u, "open accounts", "not four open accounts");
+	const hc_view_account *r = find_account_row(rows, n, ACC0);
+	expect(r != NULL && strcmp(r->name, "Наличные") == 0
+		&& strcmp(r->name_lang, "ru") == 0 && strcmp(r->type, "asset") == 0
+		&& strcmp(r->currency, "EUR") == 0 && r->exponent == 2,
+		"ACC0 row", "wrong fields");
+	r = find_account_row(rows, n, ACC3);
+	expect(r != NULL && strcmp(r->name, "Продукты, доллары") == 0
+		&& strcmp(r->type, "expense") == 0
+		&& strcmp(r->currency, "USD") == 0, "ACC3 row", "wrong fields");
+	expect(find_account_row(rows, n, ACC4) == NULL,
+		"a closed account is not listed", "ACC4 is in the page");
+	hc_arena_free(&a);
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_find_account(s, &q, &a, "наличные", &acc)
+		&& strcmp(acc.id, ACC0) == 0 && acc.exponent == 2,
+		"find an account by Russian name, any case", "did not find ACC0");
+	hc_arena_free(&a);
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_find_account(s, &q, &a, "bank, dollars", &acc)
+		&& strcmp(acc.id, ACC2) == 0 && strcmp(acc.currency, "USD") == 0,
+		"find an account by English name", "did not find ACC2");
+	hc_arena_free(&a);
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_find_account(s, &q, &a, ACC1, &acc)
+		&& strcmp(acc.id, ACC1) == 0, "find an account by id",
+		"did not find ACC1");
+	expect(!hc_view_find_account(s, &q, &a, "Old cash", &acc),
+		"a closed account", "was found");
+	expect(!hc_view_find_account(s, &q, &a, "no such account", &acc),
+		"a missing account", "was found");
+	hc_arena_free(&a);
+
+	expect(hc_view_inbox(s, id, sizeof(id)) && strcmp(id, L1) == 0,
+		"hc_view_inbox", "did not find L1");
+}
+
+static void test_purchase(hc_store *s)
+{
+	char err[256];
+	hc_store_stats before, after;
+	hc_arena a;
+	const hc_view_kind *rows = NULL;
+	hc_view_query q = query_ru();
+	size_t n = 0, total = 0;
+
+	hc_action_purchase_t base = {
+		.kind = K0, .qty = 10, .unit_price_minor = 25,
+		.paying_account = ACC0, .expense_account = ACC1,
+		.supplier = SUP0, .inbox = L1, .on = "2026-12-19"
+	};
+	hc_action_purchase_t bad;
+
+	hc_store_info(s, &before);
+	bad = base; bad.qty = 0;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err))
+		&& err[0] != '\0', "a zero quantity purchase", "was accepted");
+	bad = base; bad.unit_price_minor = -1;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a negative price", "was accepted");
+	bad = base; bad.on = "not-a-date";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a purchase with a bad date", "was accepted");
+	bad = base; bad.kind = "no-such-kind";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a purchase of an unknown kind", "was accepted");
+	bad = base; bad.batch_code = "B-1";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a batch on a bulk kind", "was accepted");
+	bad = base; bad.kind = K2; bad.serial = "SN-2";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"two units in one line", "was accepted");
+	bad = base; bad.kind = K2; bad.qty = 1; bad.unit_price_minor = 100;
+	bad.paying_account = ACC1;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"an expense account paying", "was accepted");
+	bad = base; bad.expense_account = ACC0;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"an asset account as expense", "was accepted");
+	bad = base; bad.expense_account = ACC3;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"accounts in different currencies", "was accepted");
+	bad = base; bad.paying_account = ACC4;
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a closed paying account", "was accepted");
+	bad = base; bad.supplier = "no-such-supplier";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"an unknown supplier", "was accepted");
+	bad = base; bad.inbox = "no-such-loc";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"an unknown inbox", "was accepted");
+	bad = base; bad.kind = K1; bad.qty = 10; bad.expires_on = "bad-date";
+	expect(!hc_action_purchase(s, 7000u, &bad, err, sizeof(err)),
+		"a lot with a bad expiry date", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events,
+		"refused purchases write nothing", "an event was kept");
+
+	hc_store_info(s, &before);
+	expect(hc_action_purchase(s, 7100u, &base, err, sizeof(err)),
+		"bulk purchase", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 9u,
+		"a bulk purchase is nine events", "wrong event count");
+	expect_level(s, K0, "", L1, 610, "the bulk purchase adds stock");
+	expect_text(s,
+		"SELECT status, currency, COALESCE(supplier_id, '') FROM purchase_order",
+		"delivered\tEUR\t" SUP0 "\n", "the order row");
+	expect_text(s,
+		"SELECT qty, unit_price_minor, received_qty, currency FROM order_line",
+		"10\t25\t10\tEUR\n", "the order line row");
+	expect_text(s, "SELECT count(*) FROM \"transaction\"", "1\n",
+		"one transaction");
+	expect_text(s,
+		"SELECT account_id, amount_minor FROM split ORDER BY amount_minor",
+		ACC0 "\t-250\n" ACC1 "\t250\n", "the two splits");
+	expect_text(s, "SELECT count(*) FROM order_payment", "1\n",
+		"the payment links the order");
+	expect_text(s, "SELECT count(*) FROM delivery", "2\n",
+		"the purchase adds a delivery");
+	expect_text(s,
+		"SELECT count(*) FROM event WHERE grp = (SELECT grp FROM event"
+		" WHERE type = 'stock.in' ORDER BY seq DESC LIMIT 1)", "9\n",
+		"the purchase shares one group");
+
+	hc_action_purchase_t lot = base;
+	lot.kind = K1;
+	lot.qty = 500;
+	lot.unit_price_minor = 3;
+	lot.batch_code = "LOT-9";
+	lot.expires_on = "2027-01-31";
+	hc_store_info(s, &before);
+	expect(hc_action_purchase(s, 7200u, &lot, err, sizeof(err)),
+		"lot purchase", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 9u,
+		"a lot purchase is nine events", "wrong event count");
+	expect_text(s,
+		"SELECT qty_initial, batch_code, expires_on, unit_cost_minor, currency"
+		" FROM lot WHERE id <> '" LOT1 "'",
+		"500\tLOT-9\t2027-01-31\t3\tEUR\n", "the lot row");
+	expect_text(s,
+		"SELECT COALESCE(SUM(qty), 0) FROM stock_level"
+		" WHERE kind_id = '" K1 "' AND location_id = '" L1 "'"
+		" AND lot_id <> '" LOT1 "'", "500\n", "the lot stock level");
+
+	hc_action_purchase_t unit = base;
+	unit.kind = K2;
+	unit.qty = 1;
+	unit.unit_price_minor = 9900;
+	unit.serial = "SN-2";
+	hc_store_info(s, &before);
+	expect(hc_action_purchase(s, 7300u, &unit, err, sizeof(err)),
+		"unit purchase", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 8u,
+		"a unit purchase has no stock.in", "wrong event count");
+	expect_text(s,
+		"SELECT serial, status, price_minor, currency, current_location_id"
+		" FROM unit WHERE kind_id = '" K2 "' AND id <> '" UNIT0 "'",
+		"SN-2\tok\t9900\tEUR\t" L1 "\n", "the unit row");
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 10;
+	expect(hc_view_kinds(s, &q, &a, &rows, &n, &total),
+		"kinds after purchases", hc_store_error(s));
+	const hc_view_kind *k = find_kind_row(rows, n, K2);
+	expect(k != NULL && k->on_hand == 2 && k->places == 1u,
+		"the bought unit joins the kind", "wrong count or places");
+	hc_arena_free(&a);
+}
+
 int main(void)
 {
 	hc_store *s;
@@ -562,10 +817,12 @@ int main(void)
 		test_count_action(s);
 		test_stock_actions(s);
 		test_stock_view(s);
+		test_accounts(s);
+		test_purchase(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, pages, lookup, stock actions and places — all pass\n");
+		(void)printf("view: names, pages, lookup, actions, places and purchases — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);
