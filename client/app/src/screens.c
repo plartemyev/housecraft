@@ -2,9 +2,9 @@
  *
  *   1. Stock: the live kinds from the store (hc_view.h), localized and
  *      virtualized, with the places and lots of a tapped kind below;
- *   2. Entry: count, stock in, stock out and move forms whose typed kind and
- *      places resolve through the store and whose save emits one signed
- *      stock event (hc_action.h);
+ *   2. Entry: count, stock in, stock out, move and purchase forms whose
+ *      typed kind and places resolve through the store and whose save emits
+ *      a signed event or purchase group (hc_action.h);
  *   3. the photograph of the interface spike, full width;
  *   4. the synchronisation of spike 2: what the net thread does, and
  *      the commands that can be given to it;
@@ -17,6 +17,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -496,16 +497,18 @@ static lv_obj_t * build_list(lv_obj_t * parent)
 
 /* ---------------- form ---------------- */
 
-/* The Entry tab records the stock events a person types (02 §6.1): a
- * count, a receipt, a write-off or a put-away move. The operation picks
- * which fields matter; reasons are the event schemas' enums. A stock.in
- * reason "purchase" is left out until the purchase flow has a delivery
- * line to reference. */
+/* The Entry tab records the events a person types: a count, a receipt, a
+ * write-off or a put-away move (02 §6.1), or a one-item over-the-counter
+ * purchase written as one group with its order, payment, delivery and
+ * stock receipt (02 §7.2, 07 §2). The operation picks which fields matter;
+ * reasons are the event schemas' enums (the manual stock.in list still
+ * leaves "purchase" to the purchase flow, which has a delivery line). */
 enum {
     FORM_COUNT = 0,
     FORM_IN,
     FORM_OUT,
-    FORM_MOVE
+    FORM_MOVE,
+    FORM_PURCHASE
 };
 
 static const char *const form_in_reasons[] = {
@@ -517,7 +520,9 @@ static const char *const form_out_reasons[] = {
 
 static lv_obj_t * form_op_dd, * form_kind_ta, * form_place_ta, * form_to_ta;
 static lv_obj_t * form_qty_ta, * form_reason_dd, * form_status;
+static lv_obj_t * form_price_ta, * form_pay_ta, * form_expense_ta;
 static lv_obj_t * form_place_cap, * form_to_cap, * form_reason_cap;
+static lv_obj_t * form_price_cap, * form_pay_cap, * form_expense_cap;
 
 static void form_set_status(const char * text)
 {
@@ -539,17 +544,68 @@ static const char * trim_copy(const char * s, char * out, size_t cap)
     return out;
 }
 
+/* A major-unit price typed as "12.50" in a currency with exponent 2
+ * becomes 1250 minor units; no sign, no trailing dot, no extra decimals. */
+static bool parse_amount(const char * s, long long exponent, long long * out)
+{
+    const size_t len = strlen(s);
+    long long whole = 0, frac = 0, pow10 = 1;
+    size_t i = 0, frac_digits = 0;
+    bool digits = false;
+
+    if(len == 0 || len > 24 || exponent < 0 || exponent > 6) return false;
+    for(; i < len && s[i] != '.'; i++) {
+        if(s[i] < '0' || s[i] > '9') return false;
+        const int d = s[i] - '0';
+        if(whole > (LLONG_MAX - d) / 10) return false;
+        whole = whole * 10 + d;
+        digits = true;
+    }
+    if(!digits) return false;
+    if(i < len && s[i] == '.') {
+        i++;
+        if(i == len) return false;
+        for(; i < len; i++) {
+            if(s[i] < '0' || s[i] > '9') return false;
+            if(frac_digits >= (size_t)exponent) return false;
+            frac = frac * 10 + (s[i] - '0');
+            frac_digits++;
+        }
+    }
+    while(frac_digits < (size_t)exponent) {
+        frac *= 10;
+        frac_digits++;
+    }
+    for(long long e = 0; e < exponent; e++) pow10 *= 10;
+    if(whole > (LLONG_MAX - frac) / pow10) return false;
+    *out = whole * pow10 + frac;
+    return true;
+}
+
 static void form_apply_op(uint32_t op)
 {
     const bool move = op == FORM_MOVE;
     const bool in = op == FORM_IN;
     const bool out = op == FORM_OUT;
+    const bool purchase = op == FORM_PURCHASE;
 
-    lv_label_set_text(form_place_cap, move ? "Откуда / From" : "Код места / Place code");
+    if(purchase) {
+        lv_label_set_text(form_place_cap, "Место или входящие / Place or inbox");
+    }
+    else {
+        lv_label_set_text(form_place_cap,
+            move ? "Откуда / From" : "Код места / Place code");
+    }
     lv_obj_set_hidden(form_to_cap, !move);
     lv_obj_set_hidden(form_to_ta, !move);
     lv_obj_set_hidden(form_reason_cap, !(in || out));
     lv_obj_set_hidden(form_reason_dd, !(in || out));
+    lv_obj_set_hidden(form_price_cap, !purchase);
+    lv_obj_set_hidden(form_price_ta, !purchase);
+    lv_obj_set_hidden(form_pay_cap, !purchase);
+    lv_obj_set_hidden(form_pay_ta, !purchase);
+    lv_obj_set_hidden(form_expense_cap, !purchase);
+    lv_obj_set_hidden(form_expense_ta, !purchase);
     if(in) {
         lv_dropdown_set_options(form_reason_dd,
             "Найдено / Found\n"
@@ -597,20 +653,36 @@ static void save_clicked_cb(lv_event_t * e)
 {
     (void)e;
     const uint32_t op = lv_dropdown_get_selected(form_op_dd);
+    const bool purchase = op == FORM_PURCHASE;
     char kind_text[128], place_text[128], to_text[128], qty_text[32];
-    char kind_id[64], loc_id[64], to_id[64], date[11], err[256];
+    char price_text[32], pay_text[128], expense_text[128];
+    char kind_id[64], loc_id[64], to_id[64], pay_id[64], expense_id[64];
+    char date[11], err[256];
     const char * done = "Отсчёт записан / Count recorded";
+    long long price_minor = 0, exponent = 0;
     bool ok;
 
     (void)trim_copy(lv_textarea_get_text(form_kind_ta), kind_text, sizeof(kind_text));
     (void)trim_copy(lv_textarea_get_text(form_place_ta), place_text, sizeof(place_text));
     (void)trim_copy(lv_textarea_get_text(form_qty_ta), qty_text, sizeof(qty_text));
     to_text[0] = '\0';
+    price_text[0] = '\0';
+    pay_text[0] = '\0';
+    expense_text[0] = '\0';
     if(op == FORM_MOVE) {
         (void)trim_copy(lv_textarea_get_text(form_to_ta), to_text, sizeof(to_text));
     }
-    if(kind_text[0] == '\0' || place_text[0] == '\0' || qty_text[0] == '\0'
-        || (op == FORM_MOVE && to_text[0] == '\0')) {
+    if(purchase) {
+        (void)trim_copy(lv_textarea_get_text(form_price_ta), price_text, sizeof(price_text));
+        (void)trim_copy(lv_textarea_get_text(form_pay_ta), pay_text, sizeof(pay_text));
+        (void)trim_copy(lv_textarea_get_text(form_expense_ta), expense_text,
+            sizeof(expense_text));
+    }
+    if(kind_text[0] == '\0' || qty_text[0] == '\0'
+        || (!purchase && place_text[0] == '\0')
+        || (op == FORM_MOVE && to_text[0] == '\0')
+        || (purchase && (price_text[0] == '\0' || pay_text[0] == '\0'
+            || expense_text[0] == '\0'))) {
         form_set_status("Заполните все поля / Fill in all fields");
         return;
     }
@@ -630,7 +702,13 @@ static void save_clicked_cb(lv_event_t * e)
         form_set_status("Вид не найден / Kind not found");
         return;
     }
-    if(!resolve_location(place_text, loc_id, sizeof(loc_id),
+    if(purchase && place_text[0] == '\0') {
+        if(!net_view_inbox(loc_id, sizeof(loc_id))) {
+            form_set_status("Входящие не найдены / Inbox not found");
+            return;
+        }
+    }
+    else if(!resolve_location(place_text, loc_id, sizeof(loc_id),
         "Место не найдено / Place not found")) {
         return;
     }
@@ -647,6 +725,25 @@ static void save_clicked_cb(lv_event_t * e)
         ok = net_record_stock_out(kind_id, loc_id, qty, form_reason(op),
             err, sizeof(err));
         done = "Расход записан / Stock out recorded";
+    }
+    else if(purchase) {
+        if(!net_view_find_account(&q, pay_text, pay_id, sizeof(pay_id), &exponent)) {
+            form_set_status("Счёт оплаты не найден / Paying account not found");
+            return;
+        }
+        if(!parse_amount(price_text, exponent, &price_minor)) {
+            form_set_status("Неверная цена / Enter a price like 12.50");
+            return;
+        }
+        if(!net_view_find_account(&q, expense_text, expense_id,
+            sizeof(expense_id), NULL)) {
+            form_set_status("Счёт расходов не найден / Expense account not found");
+            return;
+        }
+        plat_today(date);
+        ok = net_record_purchase(kind_id, qty, price_minor, pay_id,
+            expense_id, loc_id, date, err, sizeof(err));
+        done = "Покупка записана / Purchase recorded";
     }
     else {
         if(!resolve_location(to_text, to_id, sizeof(to_id),
@@ -750,13 +847,20 @@ static void build_form(lv_obj_t * parent)
         "Отсчёт / Count\n"
         "Приход / Stock in\n"
         "Расход / Stock out\n"
-        "Перемещение / Move");
+        "Перемещение / Move\n"
+        "Покупка / Purchase");
     lv_obj_add_event_cb(form_op_dd, form_op_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     form_kind_ta = add_field(col_form, "Название вида / Kind", false, NULL);
     form_place_ta = add_field(col_form, "Код места / Place code", false, &form_place_cap);
     form_to_ta = add_field(col_form, "Куда / To", false, &form_to_cap);
     form_qty_ta = add_field(col_form, "Количество / Count", true, NULL);
+    form_price_ta = add_field(col_form, "Цена за ед. / Unit price", false,
+        &form_price_cap);
+    form_pay_ta = add_field(col_form, "Счёт оплаты / Paying account", false,
+        &form_pay_cap);
+    form_expense_ta = add_field(col_form, "Счёт расходов / Expense account", false,
+        &form_expense_cap);
 
     form_reason_cap = lv_label_create(col_form);
     lv_label_set_text(form_reason_cap, "Причина / Reason");

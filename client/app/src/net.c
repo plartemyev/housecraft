@@ -1476,6 +1476,40 @@ bool net_view_stock(const hc_view_query *q, const char *kind_id, hc_arena *a,
     return ok;
 }
 
+bool net_view_find_account(const hc_view_query *q, const char *text,
+    char *id, size_t cap, long long *exponent)
+{
+    hc_arena a;
+    hc_view_account acc;
+    bool ok = false;
+
+    if(store == NULL) return false;
+    (void)hc_arena_init(&a, 4096u, 64u * 1024u);
+    session_store_lock();
+    ok = hc_view_find_account(store, q, &a, text, &acc);
+    session_store_unlock();
+    if(ok && strlen(acc.id) + 1u <= cap) {
+        memcpy(id, acc.id, strlen(acc.id) + 1u);
+        if(exponent != NULL) *exponent = acc.exponent;
+    }
+    else {
+        ok = false;
+    }
+    hc_arena_free(&a);
+    return ok;
+}
+
+bool net_view_inbox(char *id, size_t cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_inbox(store, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {
@@ -1550,6 +1584,30 @@ bool net_record_move(const char *kind, const char *from, const char *to,
     session_store_lock();
     ok = hc_action_move(store, plat_unix_ms(), kind, NULL, from, to, qty,
         err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_purchase(const char *kind, long long qty,
+    long long unit_price_minor, const char *paying_account,
+    const char *expense_account, const char *inbox, const char *on,
+    char *err, size_t errsz)
+{
+    hc_action_purchase_t p;
+    bool ok;
+
+    if(store == NULL) return false;
+    memset(&p, 0, sizeof(p));
+    p.kind = kind;
+    p.qty = qty;
+    p.unit_price_minor = unit_price_minor;
+    p.paying_account = paying_account;
+    p.expense_account = expense_account;
+    p.inbox = inbox;
+    p.on = on;
+    session_store_lock();
+    ok = hc_action_purchase(store, plat_unix_ms(), &p, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;

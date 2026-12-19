@@ -465,13 +465,17 @@ Re-apply it after `third_party/update.sh SDL …`.
   levels, or serial and status for units; up to eight rows are shown and
   the rest counted. The Entry tab's fields resolve the typed kind name and
   place codes through `hc_view_find_kind`/`hc_view_find_location` and
-  record a count, a stock
-  receipt, a write-off or a put-away move through `hc_action_count`,
-  `hc_action_stock_in`, `hc_action_stock_out` or `hc_action_move` as one
-  signed event; the operation picks the fields and the reason list (the
-  event's enum, without `purchase` until the purchase flow has a delivery
-  line to reference), and the status line says what happened. Not yet
-  exercised on the baseline device; the host run against a store folded
-  from the `tiny` profile (232 events) painted the list and the host builds
-  the four-operation form, and `core/tests/test_view` covers the read side
-  and every action's checks.
+  record a count, a stock receipt, a write-off or a put-away move through
+  `hc_action_count`, `hc_action_stock_in`, `hc_action_stock_out` or
+  `hc_action_move` as one signed event; the operation picks the fields and
+  the reason list (the event's enum, without `purchase` for a manual
+  receipt). The fifth operation, Purchase, also resolves the paying and
+  expense accounts by name (`hc_view_find_account`), parses a major-unit
+  price with the paying account's currency exponent, falls back to the
+  inbox (`hc_view_inbox`) when no place is typed, and records the whole
+  order, payment, delivery and stock receipt through `hc_action_purchase`
+  as one group; the status line says what happened. Not yet exercised on
+  the baseline device; the host run against a store folded from the `tiny`
+  profile (232 events) painted the list and the host builds the
+  five-operation form, and `core/tests/test_view` covers the read side and
+  every action's checks, including purchase refusals and rollback.
