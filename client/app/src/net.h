@@ -125,6 +125,8 @@ bool net_view_kinds(const hc_view_query *q, hc_arena *a,
     const hc_view_kind **rows, size_t *n, size_t *total);
 bool net_view_locations(const hc_view_query *q, hc_arena *a,
     const hc_view_location **rows, size_t *n, size_t *total);
+bool net_view_stock(const hc_view_query *q, const char *kind_id, hc_arena *a,
+    const hc_view_stock_row **rows, size_t *n, size_t *total);
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap);
 bool net_view_find_location(const char *text, char *id, size_t cap);

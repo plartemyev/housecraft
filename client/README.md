@@ -459,9 +459,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   rows are gone: it shows the live kinds from `hc_view_kinds` (Russian name
   with English fallback, base unit, stock on hand summed over locations;
   units counted for unit-tracked kinds), a window of 64 rows at a time,
-  refilled as the list scrolls and reloaded when the event count moves. The
-  Entry tab's fields resolve the typed kind name and place codes through
-  `hc_view_find_kind`/`hc_view_find_location` and record a count, a stock
+  refilled as the list scrolls and reloaded when the event count moves.
+  Tapping a row reads `hc_view_stock` and shows below the list the kind's
+  places: location code and name, quantity and lot batch/expiry for stock
+  levels, or serial and status for units; up to eight rows are shown and
+  the rest counted. The Entry tab's fields resolve the typed kind name and
+  place codes through `hc_view_find_kind`/`hc_view_find_location` and
+  record a count, a stock
   receipt, a write-off or a put-away move through `hc_action_count`,
   `hc_action_stock_in`, `hc_action_stock_out` or `hc_action_move` as one
   signed event; the operation picks the fields and the reason list (the

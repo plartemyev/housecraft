@@ -1464,6 +1464,18 @@ bool net_view_locations(const hc_view_query *q, hc_arena *a,
     return ok;
 }
 
+bool net_view_stock(const hc_view_query *q, const char *kind_id, hc_arena *a,
+    const hc_view_stock_row **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_stock(store, q, kind_id, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {

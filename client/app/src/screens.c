@@ -1,7 +1,7 @@
 /* screens.c — the tabs of the client (12 §13):
  *
  *   1. Stock: the live kinds from the store (hc_view.h), localized and
- *      virtualized;
+ *      virtualized, with the places and lots of a tapped kind below;
  *   2. Entry: count, stock in, stock out and move forms whose typed kind and
  *      places resolve through the store and whose save emits one signed
  *      stock event (hc_action.h);
@@ -76,6 +76,12 @@ static bool stock_loading;
 static bool stock_seen_valid;
 static uint64_t stock_seen_events;
 
+static lv_obj_t * stock_detail;
+static hc_arena detail_arena;
+static const hc_view_stock_row * detail_rows;
+static size_t detail_n, detail_total;
+static char detail_id[64], detail_title[200], detail_unit[24];
+
 static void stock_query_init(hc_view_query * q, size_t offset, size_t limit)
 {
     memset(q, 0, sizeof(*q));
@@ -84,6 +90,13 @@ static void stock_query_init(hc_view_query * q, size_t offset, size_t limit)
     q->n_langs = 2u;
     q->offset = offset;
     q->limit = limit;
+}
+
+static size_t text_append(size_t cap, size_t used, int n)
+{
+    if(n <= 0) return used;
+    if((size_t)n > cap - 1u - used) return cap - 1u;
+    return used + (size_t)n;
 }
 
 static void stock_pool_reset(void)
@@ -251,6 +264,143 @@ static void stock_reload(size_t start, bool match_scroll)
     list_refill();
 }
 
+static void detail_clear(void)
+{
+    hc_arena_free(&detail_arena);
+    memset(&detail_arena, 0, sizeof(detail_arena));
+    detail_rows = NULL;
+    detail_n = 0;
+    detail_total = 0;
+    detail_id[0] = '\0';
+    detail_title[0] = '\0';
+    detail_unit[0] = '\0';
+    if(stock_detail != NULL) {
+        lv_label_set_text(stock_detail, "Выберите вид / Pick a kind");
+    }
+}
+
+static void detail_render(void)
+{
+    char text[1200];
+    size_t used;
+
+    if(stock_detail == NULL) return;
+    if(detail_id[0] == '\0') {
+        detail_clear();
+        return;
+    }
+    used = text_append(sizeof(text), 0u,
+        SDL_snprintf(text, sizeof(text), "%s\n", detail_title));
+    if(detail_total == 0u) {
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "Остатка нет / No stock on hand"));
+    }
+    else {
+        const size_t show = detail_n < 8u ? detail_n : 8u;
+        for(size_t i = 0; i < show; i++) {
+            const hc_view_stock_row * r = &detail_rows[i];
+            if(r->location_id[0] != '\0') {
+                if(r->location_name_lang[0] != '\0') {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            "• %s %s", r->location_code, r->location_name));
+                }
+                else {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            "• %s", r->location_code));
+                }
+            }
+            else {
+                used = text_append(sizeof(text), used,
+                    SDL_snprintf(text + used, sizeof(text) - used,
+                        "• (нет места / unplaced)"));
+            }
+            if(r->unit_id[0] != '\0') {
+                if(r->unit_serial[0] != '\0') {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            " — %s (%s)", r->unit_serial, r->unit_status));
+                }
+                else {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            " — %s", r->unit_status));
+                }
+            }
+            else {
+                used = text_append(sizeof(text), used,
+                    SDL_snprintf(text + used, sizeof(text) - used,
+                        " — %lld %s", (long long)r->qty, detail_unit));
+                if(r->lot_batch[0] != '\0') {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            ", %s", r->lot_batch));
+                }
+                if(r->lot_expires_on[0] != '\0') {
+                    used = text_append(sizeof(text), used,
+                        SDL_snprintf(text + used, sizeof(text) - used,
+                            ", до %s", r->lot_expires_on));
+                }
+            }
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used, "\n"));
+        }
+        if(detail_total > show) {
+            (void)text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "… ещё %zu / %zu more", detail_total - show,
+                    detail_total - show));
+        }
+    }
+    lv_label_set_text(stock_detail, text);
+}
+
+static void detail_refresh(void)
+{
+    hc_view_query q;
+    hc_arena next;
+    const hc_view_stock_row * rows = NULL;
+    size_t n = 0, total = 0;
+
+    if(detail_id[0] == '\0') return;
+    stock_query_init(&q, 0, 16);
+    (void)hc_arena_init(&next, 16u * 1024u, 256u * 1024u);
+    if(!net_view_stock(&q, detail_id, &next, &rows, &n, &total)) {
+        hc_arena_free(&next);
+        detail_rows = NULL;
+        detail_n = 0;
+        detail_total = 0;
+    }
+    else {
+        hc_arena_free(&detail_arena);
+        detail_arena = next;
+        detail_rows = rows;
+        detail_n = n;
+        detail_total = total;
+    }
+    detail_render();
+}
+
+static void stock_row_clicked_cb(lv_event_t * e)
+{
+    const uintptr_t i = (uintptr_t)(void *)lv_event_get_user_data(e);
+    const hc_view_kind * k;
+
+    if(i >= POOL_ROWS) return;
+    const int32_t absolute = pool[i].idx;
+    if(absolute < 0 || (size_t)absolute < stock_start
+        || (size_t)absolute >= stock_start + stock_n) {
+        return;
+    }
+    k = &stock_rows[(size_t)absolute - stock_start];
+    (void)SDL_snprintf(detail_id, sizeof(detail_id), "%s", k->id);
+    (void)SDL_snprintf(detail_title, sizeof(detail_title), "%s", k->name);
+    (void)SDL_snprintf(detail_unit, sizeof(detail_unit), "%s", k->base_unit);
+    detail_refresh();
+}
+
 static void stock_timer_cb(lv_timer_t * t)
 {
     (void)t;
@@ -269,11 +419,32 @@ static void stock_timer_cb(lv_timer_t * t)
         }
     }
     stock_reload(start, true);
+    detail_refresh();
 }
 
 static lv_obj_t * build_list(lv_obj_t * parent)
 {
-    stock_spacer = lv_obj_create(parent);
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(parent, false);
+    lv_obj_set_style_pad_all(parent, 6, 0);
+    lv_obj_set_style_pad_row(parent, 6, 0);
+
+    stock_detail = lv_label_create(parent);
+    lv_obj_set_width(stock_detail, LV_PCT(100));
+    lv_label_set_long_mode(stock_detail, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(stock_detail, lv_palette_main(LV_PALETTE_TEAL), 0);
+    detail_clear();
+
+    lv_obj_t * scroll = lv_obj_create(parent);
+    lv_obj_set_size(scroll, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(scroll, 1);
+    lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(scroll, 0, 0);
+    lv_obj_set_style_pad_all(scroll, 0, 0);
+    lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
+
+    stock_spacer = lv_obj_create(scroll);
     lv_obj_set_size(stock_spacer, 1, 0);
     lv_obj_set_clickable(stock_spacer, false);
     lv_obj_set_scrollable(stock_spacer, false);
@@ -281,12 +452,14 @@ static lv_obj_t * build_list(lv_obj_t * parent)
     lv_obj_set_style_border_width(stock_spacer, 0, 0);
 
     for(uint32_t i = 0; i < POOL_ROWS; i++) {
-        lv_obj_t * row = lv_obj_create(parent);
+        lv_obj_t * row = lv_obj_create(scroll);
         lv_obj_set_size(row, LV_PCT(100), ROW_H);
         lv_obj_set_scrollable(row, false);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(row, 0, 0);
         lv_obj_set_style_pad_all(row, 0, 0);
+        lv_obj_add_event_cb(row, stock_row_clicked_cb, LV_EVENT_CLICKED,
+            (void *)(uintptr_t)i);
         /* Unassigned slots pile up at y=0 with their labels still holding
          * the default text; keep them invisible until a row needs them. */
         lv_obj_set_hidden(row, true);
@@ -306,15 +479,15 @@ static lv_obj_t * build_list(lv_obj_t * parent)
         pool[i].row = row;
     }
 
-    stock_empty = lv_label_create(parent);
+    stock_empty = lv_label_create(scroll);
     lv_label_set_text(stock_empty,
         "Склад пуст или ещё не загружен.\nThe stock list is empty or not loaded yet.");
     lv_obj_set_width(stock_empty, LV_PCT(100));
     lv_label_set_long_mode(stock_empty, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(stock_empty, lv_palette_main(LV_PALETTE_GREY), 0);
 
-    lv_obj_add_event_cb(parent, list_on_scroll, LV_EVENT_SCROLL, NULL);
-    list_scroll = parent;
+    lv_obj_add_event_cb(scroll, list_on_scroll, LV_EVENT_SCROLL, NULL);
+    list_scroll = scroll;
     lv_obj_update_layout(parent);
     lv_timer_create(stock_timer_cb, 500, NULL);
     stock_timer_cb(NULL);
@@ -641,13 +814,6 @@ static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
 #define AGGR_TEXT "Сеть\nAggressive"
 #define AGGR_CONFIRM "Точно?\nConfirm"
 
-static size_t append_text(size_t cap, size_t used, int n)
-{
-    if(n <= 0) return used;
-    if((size_t)n > cap - 1u - used) return cap - 1u;
-    return used + (size_t)n;
-}
-
 static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
 {
     size_t used = 0;
@@ -657,7 +823,7 @@ static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
         const bool local = st->clock_skew_ms < 0;
         const int64_t mag = local ? -st->clock_skew_ms : st->clock_skew_ms;
         const long long mins = (long long)((mag + 59999) / 60000);
-        used = append_text(cap, used, SDL_snprintf(out, cap,
+        used = text_append(cap, used, SDL_snprintf(out, cap,
             local ? "Часы этого устройства спешат примерно на %lld мин.\n"
                     "This device's clock is ahead by about %lld min.\n"
                   : "Часы другого устройства спешат примерно на %lld мин.\n"
@@ -665,7 +831,7 @@ static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
             mins, mins));
     }
     if(st->future_events > 0 && used < cap - 1u) {
-        used = append_text(cap, used, SDL_snprintf(out + used, cap - used,
+        used = text_append(cap, used, SDL_snprintf(out + used, cap - used,
             "Событий с будущей меткой времени: %zu; исправьте время и нажмите «Исправить».\n"
             "Future-stamped events: %zu; fix the clock, then press Repair.\n",
             st->future_events, st->future_events));
