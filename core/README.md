@@ -59,7 +59,8 @@ the bundle — and the mock data generator (14).
   code, the safety number). The interface's read side is `hc_view` (the
   localized, paged lists of kinds and locations, and lookup by name, alias
   or code); the entry checks and payloads of common actions are
-  `hc_action`.
+  `hc_action` (a stock count, receipt, write-off or move, each checked for
+  its references and reason and emitted as one signed group).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
@@ -236,12 +237,16 @@ and strings live in the caller's arena. `hc_view_find_kind` and
 ASCII and Cyrillic (full Unicode folding comes with ICU4C); aliases match
 beside names. The pages are ordered by the localized name, then the id.
 
-`hc_action` is where entry begins: `hc_action_count` checks that the kind,
-location and optional lot exist and are live, encodes `stock.count` with
-the generated codec, and emits it as its own group of one event. The
-client's Stock tab reads `hc_view_kinds` a window of 64 rows at a time and
-refreshes when the event count moves; its Entry tab looks up the typed kind
-and place and records the count.
+`hc_action` is where entry begins: `hc_action_count`, `hc_action_stock_in`,
+`hc_action_stock_out` and `hc_action_move` check that the kind, locations
+and optional lot exist and are live, that the quantity is allowed (a count
+may be zero, a change must be positive), that the reason is one of the
+event's reasons, and that a move names two different places; they encode
+the event with the generated codec and emit it as its own group of one
+event. The client's Stock tab reads `hc_view_kinds` a window of 64 rows at
+a time and refreshes when the event count moves; its Entry tab looks up the
+typed kind and places and records a count, a receipt, a write-off or a
+put-away move, choosing the reason from the event's enum.
 
 ## The mock data generator (14)
 

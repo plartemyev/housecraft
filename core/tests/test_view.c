@@ -1,7 +1,8 @@
-/* test_view.c — the read side of the store (hc_view.h) and one entry
- * action (hc_action.h): localized names with the fallback chain of 09 §4,
+/* test_view.c — the read side of the store (hc_view.h) and the stock entry
+ * actions (hc_action.h): localized names with the fallback chain of 09 §4,
  * kind stock levels and unit counts, pages and totals, lookup by name,
- * alias and code, and a stock count that checks its references and folds.
+ * alias and code, and counts, receipts, write-offs and moves that check
+ * their references and fold.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -332,11 +333,40 @@ static void test_find(hc_store *s)
 	hc_arena_free(&a);
 }
 
+static void expect_level(hc_store *s, const char *kind, const char *lot,
+	const char *loc, long long want, const char *what)
+{
+	char sql[512], expect_text[32];
+	hc_buf out;
+
+	(void)snprintf(sql, sizeof(sql),
+		"SELECT qty FROM stock_level WHERE kind_id = '%s'"
+		" AND lot_id = '%s' AND location_id = '%s'", kind, lot, loc);
+	const int w = snprintf(expect_text, sizeof(expect_text), "%lld\n", want);
+	if(!hc_buf_init(&out, 256u)) {
+		fail(what, "out of memory");
+		return;
+	}
+	const bool ok = hc_store_dump(s, sql, &out) && w > 0
+		&& out.len == (size_t)w && memcmp(out.data, expect_text, (size_t)w) == 0;
+	if(!ok) {
+		char seen[128];
+		size_t copy = out.len < sizeof(seen) - 1u ? out.len : sizeof(seen) - 1u;
+		if(out.data != NULL) {
+			memcpy(seen, out.data, copy);
+		}
+		seen[copy] = '\0';
+		char why[256];
+		(void)snprintf(why, sizeof(why), "wanted %lld, got '%s'", want, seen);
+		fail(what, why);
+	}
+	hc_buf_free(&out);
+}
+
 static void test_count_action(hc_store *s)
 {
 	char err[256];
 	hc_store_stats before, after;
-	hc_buf out;
 	hc_arena a;
 	const hc_view_kind *rows = NULL;
 	size_t n = 0, total = 0;
@@ -362,12 +392,7 @@ static void test_count_action(hc_store *s)
 		err, sizeof(err)), "hc_action_count", err);
 	hc_store_info(s, &after);
 	expect(after.events == before.events + 1u, "a count is one event", "wrong count");
-	(void)hc_buf_init(&out, 256u);
-	expect(hc_store_dump(s, "SELECT qty FROM stock_level WHERE kind_id = '" K0
-		"' AND lot_id = '' AND location_id = '" L0 "'", &out)
-		&& out.len == 4u && memcmp(out.data, "700\n", 4u) == 0,
-		"the count folds to the level", hc_store_error(s));
-	hc_buf_free(&out);
+	expect_level(s, K0, "", L0, 700, "the count folds to the level");
 	/* (700 at L0, 500 at L1) */
 	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
 	q.limit = 10;
@@ -376,6 +401,70 @@ static void test_count_action(hc_store *s)
 	const hc_view_kind *r = find_kind_row(rows, n, K0);
 	expect(r != NULL && r->on_hand == 1200, "on hand after the count",
 		"not 1200");
+	hc_arena_free(&a);
+}
+
+static void test_stock_actions(hc_store *s)
+{
+	char err[256];
+	hc_store_stats before, after;
+	hc_arena a;
+	const hc_view_kind *rows = NULL;
+	size_t n = 0, total = 0;
+	hc_view_query q = query_ru();
+
+	hc_store_info(s, &before);
+	expect(!hc_action_stock_in(s, 6000u, K0, NULL, L0, 10, "consumed",
+		err, sizeof(err)) && err[0] != '\0', "an in with an out reason",
+		"was accepted");
+	expect(!hc_action_stock_in(s, 6000u, K0, NULL, L0, 0, "found",
+		err, sizeof(err)) && err[0] != '\0', "a zero stock.in",
+		"was accepted");
+	expect(!hc_action_stock_in(s, 6000u, K0, NULL, "no-such-loc", 10, "found",
+		err, sizeof(err)) && err[0] != '\0', "an in at an unknown location",
+		"was accepted");
+	expect(!hc_action_stock_out(s, 6000u, K0, LOT1, L0, 10, "consumed",
+		err, sizeof(err)) && err[0] != '\0', "an out with another kind's lot",
+		"was accepted");
+	expect(!hc_action_stock_out(s, 6000u, K0, NULL, L0, -5, "consumed",
+		err, sizeof(err)) && err[0] != '\0', "a negative stock.out",
+		"was accepted");
+	expect(!hc_action_move(s, 6000u, K0, NULL, L0, L0, 10,
+		err, sizeof(err)) && err[0] != '\0', "a move to the same location",
+		"was accepted");
+	expect(!hc_action_move(s, 6000u, K0, NULL, L0, "no-such-loc", 10,
+		err, sizeof(err)) && err[0] != '\0', "a move to an unknown location",
+		"was accepted");
+	expect(!hc_action_move(s, 6000u, K0, NULL, L0, L1, 0,
+		err, sizeof(err)) && err[0] != '\0', "a zero move", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events, "refused stock actions write nothing",
+		"an event was kept");
+
+	expect(hc_action_move(s, 6001u, K0, NULL, L0, L1, 200, err, sizeof(err)),
+		"hc_action_move", err);
+	expect(hc_action_stock_out(s, 6002u, K0, NULL, L1, 100, "consumed",
+		err, sizeof(err)), "hc_action_stock_out", err);
+	expect(hc_action_stock_in(s, 6003u, K0, NULL, L0, 50, "found",
+		err, sizeof(err)), "hc_action_stock_in", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 3u,
+		"each stock change is one event", "wrong event count");
+	expect_level(s, K0, "", L0, 550, "the move, out and in at L0");
+	expect_level(s, K0, "", L1, 600, "the move and out at L1");
+
+	expect(hc_action_move(s, 6004u, K1, LOT1, L2, L0, 100, err, sizeof(err)),
+		"a move of a lot", err);
+	expect_level(s, K1, LOT1, L2, 200, "the lot leaves L2");
+	expect_level(s, K1, LOT1, L0, 100, "the lot arrives at L0");
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 10;
+	expect(hc_view_kinds(s, &q, &a, &rows, &n, &total),
+		"kinds after stock changes", hc_store_error(s));
+	const hc_view_kind *r = find_kind_row(rows, n, K0);
+	expect(r != NULL && r->on_hand == 1150 && r->places == 2u,
+		"on hand after the stock changes", "not 1150 over two places");
 	hc_arena_free(&a);
 }
 
@@ -394,10 +483,11 @@ int main(void)
 		test_locations(s);
 		test_find(s);
 		test_count_action(s);
+		test_stock_actions(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, pages, lookup and a count — all pass\n");
+		(void)printf("view: names, pages, lookup and stock actions — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

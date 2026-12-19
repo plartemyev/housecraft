@@ -20,4 +20,22 @@ bool hc_action_count(hc_store *s, uint64_t now_ms, const char *kind,
 	const char *lot, const char *loc, long long qty, const char *counted_on,
 	char *err, size_t errsz);
 
+/* Add or remove stock (02 §6.1): the references and the positive quantity
+ * are checked as for a count, and reason is one of the event's reasons —
+ * purchase, harvest, production, return, found for stock.in; consumed,
+ * used, given, sold, lost, spoiled for stock.out. The change is one group
+ * of one event, signed and folded like any other. */
+bool hc_action_stock_in(hc_store *s, uint64_t now_ms, const char *kind,
+	const char *lot, const char *loc, long long qty, const char *reason,
+	char *err, size_t errsz);
+bool hc_action_stock_out(hc_store *s, uint64_t now_ms, const char *kind,
+	const char *lot, const char *loc, long long qty, const char *reason,
+	char *err, size_t errsz);
+
+/* Move stock between two live locations (02 §6.1, §6.3): the same checks,
+ * both places must exist, and a move from a place to itself is refused. */
+bool hc_action_move(hc_store *s, uint64_t now_ms, const char *kind,
+	const char *lot, const char *from, const char *to, long long qty,
+	char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */
