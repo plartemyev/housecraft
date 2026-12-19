@@ -4,7 +4,8 @@
  * alias and code, counts, receipts, write-offs and moves that check their
  * references and fold, where a kind is (stock levels, lots and units),
  * accounts and balances, the inbox, a one-item purchase written as one
- * group, transactions, and the lookup, opening and moving of lots and units.
+ * group, transactions, the lookup, opening and moving of lots and units,
+ * and the wish list.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -914,6 +915,88 @@ static void test_lot_unit_actions(hc_store *s)
 	expect_text(s, sql, L2 "\t\tok\n", "the bought unit is put away");
 }
 
+static void test_wishes(hc_store *s)
+{
+	char err[256], id0[64];
+	hc_store_stats before, after;
+	hc_arena a;
+	const hc_view_wish *rows = NULL;
+	size_t n = 0, total = 0;
+	hc_view_query q = query_ru();
+
+	hc_store_info(s, &before);
+	expect(!hc_action_wish_add(s, 7500u, "no-such-kind", 5, NULL,
+		err, sizeof(err)), "a wish for an unknown kind", "was accepted");
+	expect(!hc_action_wish_add(s, 7500u, K0, 0, NULL, err, sizeof(err)),
+		"a wish of zero quantity", "was accepted");
+	expect(!hc_action_wish_add(s, 7500u, K0, 5, "not-a-date",
+		err, sizeof(err)), "a wish with a bad date", "was accepted");
+	expect(!hc_action_wish_status(s, 7500u, "no-such-wish", "ordered",
+		err, sizeof(err)), "a status for an unknown wish", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events, "refused wish actions write nothing",
+		"an event was kept");
+
+	expect(hc_action_wish_add(s, 7501u, K0, 5, "2026-12-25",
+		err, sizeof(err)), "wish add with a date", err);
+	expect(hc_action_wish_add(s, 7502u, K1, 2, NULL, err, sizeof(err)),
+		"wish add without a date", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 2u, "each wish add is one event",
+		"wrong event count");
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 10;
+	expect(hc_view_wishes(s, &q, &a, &rows, &n, &total),
+		"hc_view_wishes", hc_store_error(s));
+	expect(n == 2u && total == 2u, "two wishes", "wrong count");
+	if(n == 2u) {
+		expect(strcmp(rows[0].kind_id, K0) == 0
+			&& strcmp(rows[0].kind_name, "Мука") == 0
+			&& strcmp(rows[0].kind_name_lang, "ru") == 0
+			&& rows[0].qty == 5 && strcmp(rows[0].status, "wanted") == 0
+			&& strcmp(rows[0].needed_by, "2026-12-25") == 0
+			&& strcmp(rows[0].source, "manual") == 0,
+			"wish with a date first", "wrong row");
+		expect(strcmp(rows[1].kind_id, K1) == 0
+			&& strcmp(rows[1].kind_name, "Sugar") == 0
+			&& rows[1].qty == 2 && strcmp(rows[1].status, "wanted") == 0
+			&& rows[1].needed_by[0] == '\0'
+			&& strcmp(rows[1].source, "manual") == 0,
+			"wish without a date second", "wrong row");
+		(void)snprintf(id0, sizeof(id0), "%s", rows[0].id);
+	}
+	hc_arena_free(&a);
+
+	expect(!hc_action_wish_status(s, 7503u, id0, "done", err, sizeof(err)),
+		"a wish with an unknown status", "was accepted");
+	expect(!hc_action_wish_status(s, 7503u, "no-such-wish", "ordered",
+		err, sizeof(err)), "a status for a missing wish", "was accepted");
+	expect(hc_action_wish_status(s, 7504u, id0, "ordered", err, sizeof(err)),
+		"wish status ordered", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 3u, "a status is one event",
+		"wrong event count");
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_wishes(s, &q, &a, &rows, &n, &total),
+		"wishes after ordering", hc_store_error(s));
+	expect(n == 2u && strcmp(rows[0].kind_id, K1) == 0
+		&& strcmp(rows[1].status, "ordered") == 0
+		&& strcmp(rows[1].needed_by, "2026-12-25") == 0
+		&& strcmp(rows[1].source, "manual") == 0 && rows[1].qty == 5,
+		"wanted before ordered, fields kept", "wrong order or fields");
+	hc_arena_free(&a);
+
+	expect(hc_action_wish_status(s, 7505u, id0, "cancelled", err, sizeof(err)),
+		"wish status cancelled", err);
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_wishes(s, &q, &a, &rows, &n, &total),
+		"wishes after cancelling", hc_store_error(s));
+	expect(n == 2u && strcmp(rows[0].status, "wanted") == 0
+		&& strcmp(rows[1].status, "cancelled") == 0,
+		"cancelled last", "wrong order");
+	hc_arena_free(&a);
+}
+
 int main(void)
 {
 	hc_store *s;
@@ -934,10 +1017,11 @@ int main(void)
 		test_accounts(s);
 		test_purchase(s);
 		test_lot_unit_actions(s);
+		test_wishes(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, lookup, actions, places, purchases, lots, units and money — all pass\n");
+		(void)printf("view: names, lookup, actions, places, purchases, lots, units, money and wishes — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

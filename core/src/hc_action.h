@@ -74,4 +74,12 @@ bool hc_action_unit_move(hc_store *s, uint64_t now_ms, const char *unit,
 	const char *to, const char *holder, const char *status,
 	char *err, size_t errsz);
 
+/* Wish list (02 §7.3): add a wanted item (a live kind, a positive quantity,
+ * an optional needed_by date) or change an existing wish's status. Each
+ * emits one signed wish.update; absent optional fields are left alone. */
+bool hc_action_wish_add(hc_store *s, uint64_t now_ms, const char *kind,
+	long long qty, const char *needed_by, char *err, size_t errsz);
+bool hc_action_wish_status(hc_store *s, uint64_t now_ms, const char *id,
+	const char *status, char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

@@ -987,3 +987,124 @@ bool hc_action_unit_move(hc_store *s, uint64_t now_ms, const char *unit,
 	hc_buf_free(&pay);
 	return ok;
 }
+
+/* ─────────────────────────── wish list ─────────────────────────── */
+
+bool hc_action_wish_add(hc_store *s, uint64_t now_ms, const char *kind,
+	long long qty, const char *needed_by, char *err, size_t errsz)
+{
+	const char *needed = optional(needed_by);
+
+	assert(s != NULL);
+	assert(kind != NULL);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	if(qty <= 0) {
+		set_err(err, errsz, "the wish quantity must be positive");
+		return false;
+	}
+	if(!check_kind(s, kind, err, errsz)) {
+		return false;
+	}
+	if(needed != NULL && !hc_valid_date(needed)) {
+		set_err(err, errsz, "the needed-by date is not a valid date");
+		return false;
+	}
+	char id[HC_ID_TEXT];
+	if(!hc_id_uuid7(now_ms, id)) {
+		set_err(err, errsz, "cannot make an id");
+		return false;
+	}
+	hc_ev_wish_update_t ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.kind_id = kind;
+	ev.qty = qty;
+	ev.status = "wanted";
+	ev.source = "manual";
+	ev.needed_by = needed;
+	ev.has_needed_by = (needed != NULL);
+	hc_buf pay;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_wish_update(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the wish.update payload did not encode");
+	}
+	else {
+		ok = emit_group(s, now_ms, "wish.update", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+typedef struct {
+	char kind[HC_ID_TEXT];
+	long long qty;
+	bool found;
+} wish_row_ctx;
+
+static bool wish_row(void *v, hc_stmt *st)
+{
+	wish_row_ctx *c = v;
+	const char *kind = hc_stmt_text(st, 0);
+
+	if(kind != NULL && copy_field(c->kind, sizeof(c->kind), kind)) {
+		c->qty = hc_stmt_int(st, 1);
+		c->found = true;
+	}
+	return true;
+}
+
+bool hc_action_wish_status(hc_store *s, uint64_t now_ms, const char *id,
+	const char *status, char *err, size_t errsz)
+{
+	static const char *const STATES[] = {
+		"wanted", "ordered", "received", "cancelled"
+	};
+	static const char SQL[] =
+		"SELECT kind_id, qty FROM wish_item WHERE id = ?1";
+
+	assert(s != NULL);
+	assert(id != NULL);
+	assert(status != NULL);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	if(!reason_ok(status, STATES, sizeof(STATES) / sizeof(STATES[0]))) {
+		set_err(err, errsz, "the status is not a wish status");
+		return false;
+	}
+	const char *args[1] = { id };
+	wish_row_ctx cur;
+	memset(&cur, 0, sizeof(cur));
+	if(!hc_store_read(s, SQL, args, 1u, wish_row, &cur) || !cur.found) {
+		set_err(err, errsz, "the wish is not in the list");
+		return false;
+	}
+	hc_ev_wish_update_t ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.kind_id = cur.kind;
+	ev.qty = cur.qty;
+	ev.status = status;
+	hc_buf pay;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_wish_update(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the wish.update payload did not encode");
+	}
+	else {
+		ok = emit_group(s, now_ms, "wish.update", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}

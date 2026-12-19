@@ -62,6 +62,19 @@ typedef struct {
 	long long balance_minor;
 } hc_view_account;
 
+/* A wish item with its kind's localized name: active first (wanted,
+ * ordered, received, cancelled), then needed-by date and id. */
+typedef struct {
+	const char *id;
+	const char *kind_id;
+	const char *kind_name;
+	const char *kind_name_lang;
+	long long qty;
+	const char *status;
+	const char *needed_by; /* empty when none */
+	const char *source;    /* empty when none */
+} hc_view_wish;
+
 /* One transaction, newest first: its payee's localized supplier name when
  * it names one, its origin, and the positive total of its splits. */
 typedef struct {
@@ -123,6 +136,11 @@ bool hc_view_inbox(hc_store *s, char *id, size_t cap);
  * total. */
 bool hc_view_transactions(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_transaction **rows, size_t *n, size_t *total);
+
+/* The wish list in pages: wanted first, then ordered, received, cancelled;
+ * each group ordered by needed-by date (none last) and id. */
+bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_wish **rows, size_t *n, size_t *total);
 
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties

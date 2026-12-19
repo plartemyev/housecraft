@@ -1232,3 +1232,104 @@ bool hc_view_transactions(hc_store *s, const hc_view_query *q, hc_arena *a,
 	*n = c.n;
 	return true;
 }
+
+/* ─────────────────────────── wish list ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_wish *rows;
+	size_t n, limit;
+	bool failed;
+} wish_ctx;
+
+static bool wish_row(void *v, hc_stmt *st)
+{
+	wish_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *kind_id = hc_stmt_text(st, 1);
+	const char *status = hc_stmt_text(st, 3);
+	const char *needed = hc_stmt_text(st, 4);
+	const char *source = hc_stmt_text(st, 5);
+	char kind_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	if(id == NULL || kind_id == NULL || status == NULL || needed == NULL
+		|| source == NULL || !copy_str(kind_buf, sizeof(kind_buf), kind_id)) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_wish *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, id);
+	r->kind_id = dup_text(c->a, kind_id);
+	r->qty = hc_stmt_int(st, 2);
+	r->status = dup_text(c->a, status);
+	r->needed_by = dup_text(c->a, needed);
+	r->source = dup_text(c->a, source);
+	if(r->id == NULL || r->kind_id == NULL || r->status == NULL
+		|| r->needed_by == NULL || r->source == NULL
+		|| !lookup_name(c->s, c->q, c->a, "kind", kind_buf,
+			&r->kind_name, &r->kind_name_lang)) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_wish **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] = "SELECT count(*) FROM wish_item";
+	static const char PAGE_SQL[] =
+		"SELECT id, kind_id, qty, status, COALESCE(needed_by, ''),"
+		" COALESCE(source, '') FROM wish_item"
+		" ORDER BY CASE status WHEN 'wanted' THEN 0 WHEN 'ordered' THEN 1"
+		" WHEN 'received' THEN 2 ELSE 3 END,"
+		" CASE WHEN needed_by IS NULL THEN 1 ELSE 0 END, needed_by, id"
+		" LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[768];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_wish *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	wish_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, wish_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
