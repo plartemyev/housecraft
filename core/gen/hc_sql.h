@@ -3,7 +3,8 @@
  * The SQL the store executes, as text (the NDK's compiler takes no
  * #embed, 12 §5): the physical schema, the record projections derived
  * from the column bindings (hc_records.sql, in this directory to read)
- * and the hand-written projections (core/projections.sql). Each is the
+ * and the hand-written projections (core/projections.sql, and the
+ * baseline-aware variants of core/projections_snap.sql). Each is the
  * array of its lines, a string literal each (the standard promises no
  * more than 4,095 characters in one); hc_sql_join makes a text of it.
  */
@@ -16,7 +17,12 @@ extern const char *const hc_schema_sql[];
 extern const size_t hc_schema_sql_lines;
 extern const char *const hc_records_sql[];
 extern const size_t hc_records_sql_lines;
+extern const char *const hc_records_snap_sql[];
+extern const size_t hc_records_snap_sql_lines;
 extern const char *const hc_projections_sql[];
 extern const size_t hc_projections_sql_lines;
+
+extern const char *const hc_projections_snap_sql[];
+extern const size_t hc_projections_snap_sql_lines;
 
 #endif /* HC_SQL_H */

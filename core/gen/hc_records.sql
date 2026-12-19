@@ -4,8 +4,10 @@
 -- What the *.upsert, *.delete and hcFields events do to their record
 -- tables, and nothing else: the other event types are projected by hand
 -- in core/projections.sql. Every statement recomputes the row the event
--- names from the whole log, so the result does not depend on the order
--- events arrive in. ?1 is the device of the event, ?2 its sequence.
+-- names from the log — keeping what a snapshot baseline left in the row
+-- for fields no event after the boundary carries — so the result does not
+-- depend on the order events arrive in. ?1 is the device of the event,
+-- ?2 its sequence.
 
 -- hc: objects
 CREATE INDEX IF NOT EXISTS "idx_event_key_id" ON event (type, json_extract(payload, '$.id'));
@@ -495,6 +497,7 @@ DELETE FROM "translation";
 DELETE FROM "note";
 DELETE FROM "extension_record";
 DELETE FROM "proposal";
+DELETE FROM "conflict";
 DELETE FROM "category";
 DELETE FROM "measure_unit";
 DELETE FROM "kind";

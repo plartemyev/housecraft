@@ -20,6 +20,9 @@ uint64_t plat_mono_ms(void);
  * business date of an entry (02 §1). */
 void plat_today(char out[11]);
 
+/* Free bytes on the filesystem of the state directory, 0 when unknown. */
+uint64_t plat_free_bytes(void);
+
 /* The directory of the spike's state: the key, the device id, the events,
  * the peers. Android: the application's files directory, asked of the
  * bridge. Host: HC_NET_DIR, else tmp/net under the working directory. */

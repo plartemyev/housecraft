@@ -1222,7 +1222,7 @@ static void test_convergence(void)
 		kept, sc.n, st.events, st.own, st.unfolded, st.refused, st.failed);
 	expect(kept == sc.n, "hc_store_apply", "not every event was new");
 	expect(st.failed == 0 && st.refused == 0, "the fold in order", hc_store_error(y));
-	expect(st.unfolded == 3, "hc_store_apply", "three events are stored and not folded");
+	expect(st.unfolded == 2, "hc_store_apply", "two events are stored and not folded");
 	/* what the scenario must add up to */
 	expect_row(y, "SELECT kind_id, lot_id, location_id, qty FROM stock_level ORDER BY 1, 2, 3",
 		K0 "\t" T2 "\t" L2 "\t90\n"
@@ -1268,7 +1268,7 @@ static void test_convergence(void)
 	hc_store_info(x, &st);
 	(void)printf("convergence: %zu event(s) were incomplete on the way in the shuffled store,"
 		" %zu in the backwards one\n", refused, back.failed);
-	expect(st.events == sc.n && st.unfolded == 3 && st.refused == 0, "hc_store_apply",
+	expect(st.events == sc.n && st.unfolded == 2 && st.refused == 0, "hc_store_apply",
 		"the shuffled store does not hold every event once");
 
 	same_state(y, z, "delivered one by one, backwards");

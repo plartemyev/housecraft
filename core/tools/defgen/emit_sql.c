@@ -374,35 +374,14 @@ static bool value(hc_buf * b, const d_prop_t * p, char *err, size_t errsz)
 	return false;
 }
 
-/* One written column of the select list: a subquery over the events that
- * carry it, the latest first. A fault says which (err). */
-static bool column_value(hc_buf * b, const d_rec_t * r, int c, char *err,
-	size_t errsz)
+/* The WHERE of a column's events: its types, its key and the carriers of
+ * the property. */
+static bool column_filter(hc_buf * b, const d_rec_t * r, int c,
+	const int *evs, int n, bool on_r)
 {
-	int evs[D_MAX_SRC];
-	const int n = column_sources(r, c, evs);
-	bool ok;
+	bool ok = hc_buf_puts(b, " FROM event s WHERE ") && type_list(b, r, evs, n)
+		&& hc_buf_puts(b, " AND ") && key_pred(b, r, on_r, evs, n);
 
-	if(n == 0) {
-		snprintf(err, errsz, "column %s of %s is written by nothing", r->tab->cols[c].name,
-			r->tab->name);
-		return false;
-	}
-	ok = hc_buf_puts(b, ",\n\t(SELECT ");
-	if(n == 1) {		ok = ok && value(b, find_prop(r->ev[evs[0]], r->tab->cols[c].name), err, errsz);
-	}
-	else {
-		/* the column from more than one event: from the latest of them */
-		ok = ok && hc_buf_puts(b, "CASE s.type");
-		for(int i = 0; ok && i < n; i++) {
-			ok = hc_buf_puts(b, " WHEN '") && hc_buf_puts(b, r->ev[evs[i]]->type)
-				&& hc_buf_puts(b, "' THEN ")
-				&& value(b, find_prop(r->ev[evs[i]], r->tab->cols[c].name), err, errsz);
-		}
-		ok = ok && hc_buf_puts(b, " END");
-	}
-	ok = ok && hc_buf_puts(b, " FROM event s WHERE ") && type_list(b, r, evs, n)
-		&& hc_buf_puts(b, " AND ") && key_pred(b, r, true, evs, n);
 	/* what carries it: each event with its own property test, the list as
 	 * a whole in parentheses — an OR binds looser than the ANDs around it */
 	ok = ok && hc_buf_puts(b, " AND ");
@@ -424,7 +403,38 @@ static bool column_value(hc_buf * b, const d_rec_t * r, int c, char *err,
 	if(n > 1) {
 		ok = ok && hc_buf_putc(b, ')');
 	}
-	return ok && hc_buf_puts(b, ORDER);
+	return ok;
+}
+
+/* One written column of the select list: a subquery over the events that
+ * carry it, the latest first. A fault says which (err). */
+static bool column_value(hc_buf * b, const d_rec_t * r, int c, char *err,
+	size_t errsz)
+{
+	int evs[D_MAX_SRC];
+	const int n = column_sources(r, c, evs);
+	bool ok;
+
+	if(n == 0) {
+		snprintf(err, errsz, "column %s of %s is written by nothing", r->tab->cols[c].name,
+			r->tab->name);
+		return false;
+	}
+	ok = hc_buf_puts(b, ",\n\t(SELECT ");
+	if(n == 1) {
+		ok = ok && value(b, find_prop(r->ev[evs[0]], r->tab->cols[c].name), err, errsz);
+	}
+	else {
+		/* the column from more than one event: from the latest of them */
+		ok = ok && hc_buf_puts(b, "CASE s.type");
+		for(int i = 0; ok && i < n; i++) {
+			ok = hc_buf_puts(b, " WHEN '") && hc_buf_puts(b, r->ev[evs[i]]->type)
+				&& hc_buf_puts(b, "' THEN ")
+				&& value(b, find_prop(r->ev[evs[i]], r->tab->cols[c].name), err, errsz);
+		}
+		ok = ok && hc_buf_puts(b, " END");
+	}
+	return ok && column_filter(b, r, c, evs, n, true) && hc_buf_puts(b, ORDER);
 }
 
 /* The key of the event being folded, as the row r: FROM (SELECT
@@ -501,7 +511,8 @@ static bool upsert_lists(hc_buf * cols, hc_buf * sel, const d_rec_t * r,
 	return ok;
 }
 
-static bool upsert_tail(hc_buf * out, const d_rec_t * r, int n_written)
+static bool upsert_tail(hc_buf * out, const d_rec_t * r, int n_written,
+	bool snap)
 {
 	bool ok = hc_buf_puts(out, "\nON CONFLICT (");
 
@@ -519,7 +530,20 @@ static bool upsert_tail(hc_buf * out, const d_rec_t * r, int n_written)
 	for(int c = 0; ok && c < r->tab->n_cols; c++) {
 		if(is_written(r, c)) {
 			ok = sep(out, any) && q(out, r->tab->cols[c].name)
-				&& hc_buf_puts(out, " = excluded.") && q(out, r->tab->cols[c].name);
+				&& hc_buf_puts(out, " = ");
+			if(snap) {
+				int evs[D_MAX_SRC];
+				const int n = column_sources(r, c, evs);
+				ok = ok && hc_buf_puts(out, "CASE WHEN EXISTS (SELECT 1");
+				ok = ok && column_filter(out, r, c, evs, n, false)
+					&& hc_buf_puts(out, ") THEN excluded.")
+					&& q(out, r->tab->cols[c].name)
+					&& hc_buf_puts(out, " ELSE ") && q(out, r->tab->cols[c].name)
+					&& hc_buf_puts(out, " END");
+			}
+			else {
+				ok = ok && hc_buf_puts(out, "excluded.") && q(out, r->tab->cols[c].name);
+			}
 			any = true;
 		}
 	}
@@ -530,8 +554,8 @@ static bool upsert_tail(hc_buf * out, const d_rec_t * r, int n_written)
 	return ok && hc_buf_puts(out, ";\n\n");
 }
 
-static bool emit_upsert(hc_buf * out, const d_rec_t * r, int e, char *err,
-	size_t errsz)
+static bool emit_upsert(hc_buf * out, const d_rec_t * r, int e, bool snap,
+	char *err, size_t errsz)
 {
 	hc_buf cols, sel;
 	int n_written = 0;
@@ -555,7 +579,7 @@ static bool emit_upsert(hc_buf * out, const d_rec_t * r, int e, char *err,
 		 * follows a select (its parsing rule), even an empty one */
 		ok = hc_buf_puts(out, "\nWHERE true");
 	}
-	ok = ok && upsert_tail(out, r, n_written);
+	ok = ok && upsert_tail(out, r, n_written, snap);
 	hc_buf_free(&cols);
 	hc_buf_free(&sel);
 	return ok;
@@ -665,7 +689,10 @@ static bool emit_rebuild(hc_buf * out, const d_ctx_t * schema)
 	for(int i = 0; i < schema->n_tables; i++) {
 		const char *n = schema->tables[i].name;
 		if(strcmp(n, "event") == 0 || strcmp(n, "blob") == 0
-			|| strcmp(n, "projection_cache") == 0) {
+			|| strcmp(n, "projection_cache") == 0
+			|| strcmp(n, "snapshot_boundary") == 0
+			|| strcmp(n, "snapshot_stock") == 0
+			|| strcmp(n, "snapshot_meta") == 0) {
 			continue;
 		}
 		if(!hc_buf_puts(out, "DELETE FROM ") || !q(out, n) || !hc_buf_puts(out, ";\n")) {
@@ -706,8 +733,8 @@ static bool check_not_null(const d_rec_t * r, char *err, size_t errsz)
 	return true;
 }
 
-bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
-	hc_buf * out, char *err, size_t errsz)
+static bool emit_records(const d_ctx_t * schema, const d_evctx_t * events,
+	hc_buf * out, bool snap, char *err, size_t errsz)
 {
 	assert(schema != NULL);
 	assert(events != NULL);
@@ -727,8 +754,10 @@ bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
 		"-- What the *.upsert, *.delete and hcFields events do to their record\n"
 		"-- tables, and nothing else: the other event types are projected by hand\n"
 		"-- in core/projections.sql. Every statement recomputes the row the event\n"
-		"-- names from the whole log, so the result does not depend on the order\n"
-		"-- events arrive in. ?1 is the device of the event, ?2 its sequence.\n\n");
+		"-- names from the log — keeping what a snapshot baseline left in the row\n"
+		"-- for fields no event after the boundary carries — so the result does not\n"
+		"-- depend on the order events arrive in. ?1 is the device of the event,\n"
+		"-- ?2 its sequence.\n\n");
 	for(int i = 0; ok && i < events->n_events; i++) {
 		const d_event_t *ev = &events->events[i];
 		if(is_record_event(ev)) {
@@ -743,7 +772,7 @@ bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
 	for(int i = 0; ok && i < n_recs; i++) {
 		ok = !recs[i].has_del || emit_delete(out, &recs[i]);
 		for(int e = 0; ok && e < recs[i].n_src; e++) {
-			ok = emit_upsert(out, &recs[i], e, err, errsz);
+			ok = emit_upsert(out, &recs[i], e, snap, err, errsz);
 		}
 	}
 	ok = ok && emit_rebuild(out, schema);
@@ -752,6 +781,18 @@ bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
 	}
 	free(recs);
 	return ok;
+}
+
+bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
+	hc_buf * out, char *err, size_t errsz)
+{
+	return emit_records(schema, events, out, false, err, errsz);
+}
+
+bool dsql_emit_records_snap(const d_ctx_t * schema, const d_evctx_t * events,
+	hc_buf * out, char *err, size_t errsz)
+{
+	return emit_records(schema, events, out, true, err, errsz);
 }
 
 /* ─────────────────────────── the embedded text ─────────────────────────── */
@@ -801,8 +842,11 @@ static bool emit_lines(hc_buf * out, const char *name, const char *text,
 }
 
 bool dsql_emit_embed(const char *dir, const char *schema_sql, size_t schema_len,
-	const char *records_sql, size_t records_len, const char *projections_sql,
-	size_t projections_len, char *err, size_t errsz)
+	const char *records_sql, size_t records_len,
+	const char *records_snap_sql, size_t records_snap_len,
+	const char *projections_sql, size_t projections_len,
+	const char *projections_snap_sql, size_t projections_snap_len,
+	char *err, size_t errsz)
 {
 	hc_buf h, c;
 	char path[512];
@@ -815,7 +859,8 @@ bool dsql_emit_embed(const char *dir, const char *schema_sql, size_t schema_len,
 			" * The SQL the store executes, as text (the NDK's compiler takes no\n"
 			" * #embed, 12 §5): the physical schema, the record projections derived\n"
 			" * from the column bindings (hc_records.sql, in this directory to read)\n"
-			" * and the hand-written projections (core/projections.sql). Each is the\n"
+			" * and the hand-written projections (core/projections.sql, and the\n"
+			" * baseline-aware variants of core/projections_snap.sql). Each is the\n"
 			" * array of its lines, a string literal each (the standard promises no\n"
 			" * more than 4,095 characters in one); hc_sql_join makes a text of it.\n"
 			" */\n"
@@ -827,14 +872,22 @@ bool dsql_emit_embed(const char *dir, const char *schema_sql, size_t schema_len,
 			"#include \"hc_sql.h\"\n\n")
 			&& emit_lines(&c, "hc_schema_sql", schema_sql, schema_len)
 			&& emit_lines(&c, "hc_records_sql", records_sql, records_len)
+			&& emit_lines(&c, "hc_records_snap_sql", records_snap_sql,
+				records_snap_len)
 			&& emit_lines(&c, "hc_projections_sql", projections_sql, projections_len)
+			&& emit_lines(&c, "hc_projections_snap_sql", projections_snap_sql,
+				projections_snap_len)
 			&& hc_buf_puts(&h,
 			"extern const char *const hc_schema_sql[];\n"
 			"extern const size_t hc_schema_sql_lines;\n"
 			"extern const char *const hc_records_sql[];\n"
 			"extern const size_t hc_records_sql_lines;\n"
+			"extern const char *const hc_records_snap_sql[];\n"
+			"extern const size_t hc_records_snap_sql_lines;\n"
 			"extern const char *const hc_projections_sql[];\n"
 			"extern const size_t hc_projections_sql_lines;\n\n"
+			"extern const char *const hc_projections_snap_sql[];\n"
+			"extern const size_t hc_projections_snap_sql_lines;\n\n"
 			"#endif /* HC_SQL_H */\n");
 	}
 	if(ok) {

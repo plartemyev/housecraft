@@ -48,8 +48,8 @@
 -- hc: rel proposal.author_device_id "authored by"
 -- hc: rel proposal.decided_by "approved or rejected by"
 -- hc: note Most tables are projections folded from the event log; <b>event</b>,
--- hc: note <b>blob</b> and <b>projection_cache</b> are the explicit non-event
--- hc: note tables (db README; 13 §2).
+-- hc: note <b>blob</b>, <b>projection_cache</b> and the <b>snapshot_*</b>
+-- hc: note bookkeeping are the explicit non-event tables (db README; 13 §2).
 -- hc: note <b>translation</b> holds all display text of all records (09 §5).
 -- hc: note A tool's edits wait in <b>proposal</b> until a user approves them
 -- hc: note (08 §3, D24).
@@ -157,6 +157,23 @@ CREATE TABLE proposal (
   decided_at TEXT,
   note TEXT
 );
+
+-- A conflict a user must decide (D54): recorded locally when the core
+-- detects one, or projected from a conflict.resolve event; the resolution
+-- is itself an event, so every phone reaches the same state, while the
+-- open conflict lives in the local inbox of the phone that saw it.
+CREATE TABLE conflict (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  detail JSON NOT NULL,
+  state TEXT NOT NULL,
+  choice TEXT,
+  note TEXT,
+  created_hlc TEXT,
+  resolved_hlc TEXT
+);
+
+CREATE INDEX idx_conflict_state ON conflict (state);
 
 -- hc: area inventory 02-inventory
 -- hc: areatitle Inventory: catalog, space, lots, units, stock levels
@@ -495,6 +512,30 @@ CREATE TABLE scenario (
   id TEXT PRIMARY KEY,
   overrides JSON NOT NULL,
   deleted_at TEXT
+);
+
+-- Snapshot bookkeeping, local to a phone and never synced (13 §4, 10 §6):
+-- the vector clock of the pruned prefix (a snapshot's boundary), the stock
+-- levels the boundary starts from, and the newest HLC it folded.
+CREATE TABLE snapshot_boundary (
+  dev TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL
+);
+
+CREATE TABLE snapshot_stock (
+  kind_id TEXT NOT NULL,
+  lot_id TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  qty INTEGER NOT NULL,
+  last_count_hlc TEXT,
+  last_count_dev TEXT,
+  last_count_seq INTEGER,
+  PRIMARY KEY (kind_id, lot_id, location_id)
+);
+
+CREATE TABLE snapshot_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
 );
 
 CREATE TABLE projection_cache (

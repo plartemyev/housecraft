@@ -145,6 +145,8 @@ bool net_view_wishes(const hc_view_query *q, hc_arena *a,
     const hc_view_wish **rows, size_t *n, size_t *total);
 bool net_view_orders(const hc_view_query *q, hc_arena *a,
     const hc_view_order **rows, size_t *n, size_t *total);
+bool net_view_conflicts(const hc_view_query *q, hc_arena *a,
+    const hc_view_conflict **rows, size_t *n, size_t *total);
 
 /* Stock entries typed on the phone (../core/src/hc_action.h): the core
  * checks the references and emits the signed event. */
@@ -169,6 +171,11 @@ bool net_record_wish_add(const char *kind, long long qty,
 bool net_record_transform(const char *in_kind, const char *in_lot,
     const char *in_loc, long long in_qty, const char *out_kind,
     const char *out_loc, long long out_qty, char *err, size_t errsz);
+bool net_record_conflict_resolve(const char *conflict, const char *choice,
+    const char *note, char *err, size_t errsz);
+/* Build a snapshot now and prune the log to it (also triggered when the
+ * database passes the D52 threshold); the log says what happened. */
+void net_snapshot_prune(void);
 
 void net_status(hc_net_status *st);
 

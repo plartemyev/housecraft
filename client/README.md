@@ -56,6 +56,11 @@ into the app afterwards.
   folds search text. The Stock tab has a language button (English /
   Русский) that stores the choice in `locale` in the state directory; a
   missing preference defaults to English (or `HC_LOCALE=ru` on the host).
+- Snapshots and conflicts (D52, D54): the net thread prunes the log to
+  `snapshot.hcs` in the state directory once the database passes the D52
+  threshold (1 GB or a tenth of the free storage), and the Sync tab lists
+  open conflicts with Recount / Keep / Wait buttons through
+  `hc_view_conflicts` and `hc_action_conflict_resolve`.
 - `tests/test_tls.c` — on the host, TLS between the two ends of the
   client's own over a loopback connection, the identity made once and read
   back. `tests/test_session.c` — one synchronisation session between two

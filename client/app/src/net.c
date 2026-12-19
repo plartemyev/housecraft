@@ -444,6 +444,8 @@ static void own_record(void)
     session_store_unlock();
 }
 
+static void maybe_snapshot_locked(void);
+
 static void store_cache_refresh(void)
 {
     hc_store_stats counts;
@@ -451,6 +453,7 @@ static void store_cache_refresh(void)
     size_t future = 0;
 
     session_store_lock();
+    maybe_snapshot_locked();
     hc_store_info(store, &counts);
     seq = hc_store_own_seq(store);
     (void)hc_store_future_events(store, plat_unix_ms(), &future);
@@ -1582,6 +1585,18 @@ bool net_view_orders(const hc_view_query *q, hc_arena *a,
     return ok;
 }
 
+bool net_view_conflicts(const hc_view_query *q, hc_arena *a,
+    const hc_view_conflict **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_conflicts(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {
@@ -1752,6 +1767,51 @@ bool net_record_transform(const char *in_kind, const char *in_lot,
     return ok;
 }
 
+bool net_record_conflict_resolve(const char *conflict, const char *choice,
+    const char *note, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_conflict_resolve(store, plat_unix_ms(), conflict, choice,
+        note, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+/* Snapshot pruning (D52): called with the store lock held, after a change
+ * and at start. The threshold is 1 GB or a tenth of the free space,
+ * whichever is smaller; the snapshot file stays in the state directory. */
+static void maybe_snapshot_locked(void)
+{
+    uint64_t bytes = 0, freeb = plat_free_bytes();
+    uint64_t threshold = 1024ull * 1024ull * 1024ull;
+
+    if(store == NULL) return;
+    if(freeb > 0 && freeb / 10u < threshold) threshold = freeb / 10u;
+    if(threshold < 8ull * 1024ull * 1024ull) threshold = 8ull * 1024ull * 1024ull;
+    if(!hc_store_db_bytes(store, &bytes) || bytes <= threshold) return;
+    char path[600], err[256];
+    (void)snprintf(path, sizeof(path), "%s/snapshot.hcs", state_dir);
+    if(hc_store_snapshot_prune(store, path, err, sizeof(err))) {
+        plat_log("snapshot: pruned the log to %s (%llu bytes before)", path,
+            (unsigned long long)bytes);
+    }
+    else {
+        plat_log("snapshot: pruning failed: %s", err);
+    }
+}
+
+void net_snapshot_prune(void)
+{
+    if(store == NULL) return;
+    session_store_lock();
+    maybe_snapshot_locked();
+    session_store_unlock();
+    store_cache_refresh();
+}
 
 static void command(uint8_t cmd, uint32_t arg)
 {

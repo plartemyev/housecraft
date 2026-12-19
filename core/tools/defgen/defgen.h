@@ -196,12 +196,19 @@ bool dc_emit(const d_evctx_t * events, const char *dir, char *err,
  * they seek with; the rebuild that empties the state tables. */
 bool dsql_emit_records(const d_ctx_t * schema, const d_evctx_t * events,
 	hc_buf * out, char *err, size_t errsz);
+/* The same for the snapshot baseline: fields kept when no event after the
+ * boundary carries them. */
+bool dsql_emit_records_snap(const d_ctx_t * schema, const d_evctx_t * events,
+	hc_buf * out, char *err, size_t errsz);
 
 /* Write gen/hc_sql.h and gen/hc_sql.c: the schema, the generated record
  * projections and the hand-written projections as C text. */
 bool dsql_emit_embed(const char *dir, const char *schema_sql, size_t schema_len,
-	const char *records_sql, size_t records_len, const char *projections_sql,
-	size_t projections_len, char *err, size_t errsz);
+	const char *records_sql, size_t records_len,
+	const char *records_snap_sql, size_t records_snap_len,
+	const char *projections_sql, size_t projections_len,
+	const char *projections_snap_sql, size_t projections_snap_len,
+	char *err, size_t errsz);
 
 /* ─────────────────────────── proj.c ─────────────────────────── */
 

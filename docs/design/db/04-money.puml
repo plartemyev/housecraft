@@ -102,6 +102,29 @@ entity "scenario" as scenario {
    deleted_at : TEXT
 }
 
+entity "snapshot_boundary" as snapshot_boundary {
+  * dev : TEXT <<PK>>
+  --
+  * seq : INTEGER
+}
+
+entity "snapshot_stock" as snapshot_stock {
+  * kind_id : TEXT <<PK>>
+  * lot_id : TEXT <<PK>>
+  * location_id : TEXT <<PK>>
+  --
+  * qty : INTEGER
+   last_count_hlc : TEXT
+   last_count_dev : TEXT
+   last_count_seq : INTEGER
+}
+
+entity "snapshot_meta" as snapshot_meta {
+  * key : TEXT <<PK>>
+  --
+   value : TEXT
+}
+
 entity "projection_cache" as projection_cache {
   * key : TEXT <<PK>>
   --

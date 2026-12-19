@@ -1315,3 +1315,53 @@ bool hc_action_transform(hc_store *s, uint64_t now_ms,
 	}
 	return true;
 }
+
+/* Conflict decision (D54). */
+bool hc_action_conflict_resolve(hc_store *s, uint64_t now_ms,
+	const char *conflict, const char *choice, const char *note,
+	char *err, size_t errsz)
+{
+	static const char *const CHOICES[] = {
+		"recount", "keep", "wait", "fresh_identity", "discard", "review"
+	};
+	static const char SQL[] =
+		"SELECT count(*) FROM conflict WHERE id = ?1 AND state IN ('open', 'waiting')";
+
+	assert(s != NULL);
+	assert(conflict != NULL);
+	assert(choice != NULL);
+	if(err != NULL && errsz > 0) {
+		err[0] = '\0';
+	}
+	if(!reason_ok(choice, CHOICES, sizeof(CHOICES) / sizeof(CHOICES[0]))) {
+		set_err(err, errsz, "the choice is not a conflict decision");
+		return false;
+	}
+	const char *args[1] = { conflict };
+	if(!row_exists(s, SQL, args, 1u)) {
+		set_err(err, errsz, "the conflict is not open");
+		return false;
+	}
+	const char *n = optional(note);
+	hc_ev_conflict_resolve_t ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.conflict = conflict;
+	ev.choice = choice;
+	ev.note = n;
+	ev.has_note = (n != NULL);
+	ev.null_note = (n == NULL);
+	hc_buf pay;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_conflict_resolve(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the conflict.resolve payload did not encode");
+	}
+	else {
+		ok = emit_group(s, now_ms, "conflict.resolve", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}

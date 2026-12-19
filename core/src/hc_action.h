@@ -108,4 +108,13 @@ bool hc_action_transform(hc_store *s, uint64_t now_ms,
 	const hc_action_transform_out_t *outputs, size_t n_outputs,
 	char *err, size_t errsz);
 
+/* Record a user's decision on a conflict (D54): one of the choices of
+ * conflict.resolve — recount, keep, wait, fresh_identity, discard, review.
+ * The conflict must be open or waiting. The decision is one signed event
+ * of this device; the app carries out what the choice means. */
+bool hc_action_conflict_resolve(hc_store *s, uint64_t now_ms,
+	const char *conflict, const char *choice, const char *note,
+	char *err, size_t errsz);
+
+
 #endif /* HC_ACTION_H */

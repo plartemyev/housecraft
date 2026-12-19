@@ -542,7 +542,23 @@ SELECT r.k0,
   status = excluded.status, items = excluded.items, decided_by = excluded.decided_by,
   decided_at = excluded.decided_at, note = excluded.note;
 
--- hc: deferred kind.merge conflict.resolve
+-- ─────────────────────────── conflicts ───────────────────────────
+
+-- hc: conflict.resolve
+INSERT INTO conflict (id, kind, detail, state, choice, note, created_hlc, resolved_hlc)
+SELECT json_extract(payload, '$.conflict'), 'resolved', '{}',
+       CASE WHEN json_extract(payload, '$.choice') = 'wait'
+            THEN 'waiting' ELSE 'resolved' END,
+       json_extract(payload, '$.choice'),
+       json_extract(payload, '$.note'),
+       hlc,
+       CASE WHEN json_extract(payload, '$.choice') = 'wait' THEN NULL ELSE hlc END
+  FROM event WHERE dev = ?1 AND seq = ?2
+ ON CONFLICT (id) DO UPDATE SET
+  state = excluded.state, choice = excluded.choice, note = excluded.note,
+  resolved_hlc = excluded.resolved_hlc;
+
+-- hc: deferred kind.merge
 -- kind.merge: "the old ids become redirects in the projection" (02 §3.1)
 --   needs a table the schema does not have; until the owner decides its
 --   shape, a merge is stored and nothing is folded.

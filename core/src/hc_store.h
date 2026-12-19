@@ -140,6 +140,28 @@ bool hc_store_dump(hc_store *s, const char *sql, hc_buf * out);
 bool hc_store_read(hc_store *s, const char *sql, const char *const *args,
 	size_t n_args, bool (*row)(void *ctx, hc_stmt *st), void *ctx);
 
+/* Snapshots and pruning (13 §4, 10 §6, D52). A snapshot is the state
+ * tables plus the clock of the log prefix they represent, compressed with
+ * zstd; it is taken locally when a phone prunes, and adopted by a phone
+ * that fell behind. After pruning the log holds only events after the
+ * snapshot boundary; the fold keeps the boundary's stock levels as its
+ * baseline, so a later event folds over them without the pruned history. */
+bool hc_store_snapshot_write(hc_store *s, const char *path, char *err,
+	size_t errsz);
+/* Build a snapshot to path and prune every event it covers; the state
+ * tables stay, the log becomes events after the boundary. */
+bool hc_store_snapshot_prune(hc_store *s, const char *path, char *err,
+	size_t errsz);
+/* Replace the state tables with a snapshot's and fold on top whatever local
+ * events the snapshot does not cover (they stay in the log and sync as
+ * usual). A future-stamped local event is refused as for a bundle. */
+bool hc_store_snapshot_adopt(hc_store *s, const char *path, uint64_t now_ms,
+	char *err, size_t errsz);
+/* The database's size in bytes (its pages), for the D52 threshold check. */
+bool hc_store_db_bytes(hc_store *s, uint64_t *bytes);
+/* Whether a snapshot boundary is in force. */
+bool hc_store_has_snapshot(hc_store *s);
+
 /* The message of the last thing that failed. */
 const char *hc_store_error(const hc_store *s);
 

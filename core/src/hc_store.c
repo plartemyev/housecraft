@@ -16,7 +16,9 @@
 #include "hc_sql.h"
 #include "hc_valid.h"
 
-#define HC_STORE_SCHEMA_VERSION 3
+#include <zstd.h>
+
+#define HC_STORE_SCHEMA_VERSION 4
 #define HC_STORE_ERR 256u
 #define HC_STORE_PAGE_ARENA (4u * 1024u * 1024u)
 #define HC_STORE_MSG_MARGIN 8192u /* of a message's room, for its vector clock */
@@ -130,6 +132,7 @@ struct hc_store {
 	size_t n_devs;
 	bool cached_clock_ok;
 	bool cached_hold_dirty;
+	bool snapshot_on;
 	bool walking;
 	bool outer_tx;
 	hc_store_stats info;
@@ -362,6 +365,14 @@ static bool load_state(hc_store *s)
 		return false;
 	}
 	s->own_seq = (uint64_t)v;
+	int64_t bseq = 0;
+	if(!scalar(s, "SELECT COALESCE(MAX(seq), 0) FROM snapshot_boundary WHERE dev = ?1",
+		true, &bseq)) {
+		return false;
+	}
+	if((uint64_t)bseq > s->own_seq) {
+		s->own_seq = (uint64_t)bseq;
+	}
 	if(!seed_clock(s)) {
 		return false;
 	}
@@ -377,6 +388,31 @@ static bool load_state(hc_store *s)
 		return false;
 	}
 	s->info.unfolded = (size_t)v;
+	return true;
+}
+
+static bool fold_select(hc_store *s, bool snap)
+{
+	if(s->fold != NULL) {
+		hc_fold_close(s->fold);
+		s->fold = NULL;
+	}
+	return hc_fold_open(&s->fold, s->db,
+		snap ? hc_records_snap_sql : hc_records_sql,
+		snap ? hc_records_snap_sql_lines : hc_records_sql_lines,
+		snap ? hc_projections_snap_sql : hc_projections_sql,
+		snap ? hc_projections_snap_sql_lines : hc_projections_sql_lines);
+}
+
+static bool boundary_exists(hc_store *s, bool *exists)
+{
+	int64_t n = 0;
+
+	*exists = false;
+	if(!scalar(s, "SELECT count(*) FROM snapshot_boundary", false, &n)) {
+		return false;
+	}
+	*exists = (n > 0);
 	return true;
 }
 
@@ -404,8 +440,10 @@ bool hc_store_open(hc_store ** out, const char *path, const char *own_dev,
 	(void)copy_text(s->own, sizeof(s->own), own_dev);
 	bool ok = hc_db_open(&s->db, path) || fail(s, "cannot open the database");
 	ok = ok && schema_init(s);
-	ok = ok && hc_fold_open(&s->fold, s->db, hc_records_sql, hc_records_sql_lines,
-		hc_projections_sql, hc_projections_sql_lines);
+	bool snap = false;
+	ok = ok && boundary_exists(s, &snap);
+	s->snapshot_on = snap;
+	ok = ok && fold_select(s, snap);
 	if(!ok && s->fold != NULL) {
 		(void)snprintf(s->err, sizeof(s->err), "the projections do not open: %s",
 			hc_fold_error(s->fold));
@@ -564,6 +602,127 @@ static bool verify_signature(hc_store *s, const hc_event_head *head, key_list *p
 	return false;
 }
 
+/* Whether a snapshot boundary already covers dev:seq (its state is in the
+ * baseline, so an event arriving under it again changes nothing). */
+static bool covered_by_snapshot(hc_store *s, const char *dev, uint64_t seq)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool covered = false;
+
+	if(!s->snapshot_on) {
+		return false;
+	}
+	if(hc_db_prepare(s->db,
+		"SELECT 1 FROM snapshot_boundary WHERE dev = ?1 AND seq >= ?2 LIMIT 1",
+		&tail, &st) && st != NULL) {
+		covered = hc_stmt_bind_text(st, 1, dev) && hc_stmt_bind_int(st, 2, (int64_t)seq)
+			&& hc_stmt_step(st);
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	return covered;
+}
+
+static bool put_json_num(hc_buf *b, const char *key, uint64_t v)
+{
+	char tmp[64];
+	const int n = snprintf(tmp, sizeof(tmp), "\"%s\":%llu", key,
+		(unsigned long long)v);
+
+	return n > 0 && (size_t)n < sizeof(tmp) && hc_buf_putb(b, tmp, (size_t)n);
+}
+
+/* An event under a dev:seq already held with different content is the
+ * sequence collision of D54: keep the original, record the conflict for a
+ * user (deterministic id, so peers describe the same one). */
+static bool note_collision(hc_store *s, const hc_event_head *head)
+{
+	hc_stmt *row = s->st.row;
+	bool ok = hc_stmt_bind_text(row, 1, head->dev)
+		&& hc_stmt_bind_int(row, 2, (int64_t)head->seq) && hc_stmt_step(row);
+	if(!ok) {
+		(void)hc_stmt_reset(row);
+		return false;
+	}
+	const char *eh = hc_stmt_text(row, COL_HLC);
+	const char *et = hc_stmt_text(row, COL_TYPE);
+	const char *ep = hc_stmt_text(row, COL_PAYLOAD);
+	const char *es = hc_stmt_text(row, COL_SIG);
+	const int ev = (int)hc_stmt_int(row, COL_VERSION);
+	bool same = eh != NULL && et != NULL && ep != NULL && es != NULL
+		&& strcmp(eh, head->hlc) == 0 && strcmp(et, head->type) == 0
+		&& strcmp(ep, head->payload) == 0 && strcmp(es, head->sig) == 0
+		&& ev == head->version;
+	if(same) {
+		return hc_stmt_reset(row);
+	}
+	/* copy what we need out of the row before it is reset */
+	char lh[HC_HLC_TEXT], lt[HC_SYNC_TYPE_MAX + 1u];
+	bool copied = copy_text(lh, sizeof(lh), eh)
+		&& copy_text(lt, sizeof(lt), et);
+	ok = hc_stmt_reset(row) && copied;
+	if(!ok) {
+		return false;
+	}
+	hc_buf detail;
+	if(!hc_buf_init(&detail, 512u)) {
+		return refuse(s, "out of memory");
+	}
+	ok = hc_buf_putc(&detail, '{')
+		&& hc_buf_puts(&detail, "\"dev\":")
+		&& hc_buf_put_json_str(&detail, head->dev, strlen(head->dev))
+		&& hc_buf_putc(&detail, ',') && put_json_num(&detail, "seq", head->seq)
+		&& hc_buf_puts(&detail, ",\"local_type\":")
+		&& hc_buf_put_json_str(&detail, lt, strlen(lt))
+		&& hc_buf_puts(&detail, ",\"local_hlc\":")
+		&& hc_buf_put_json_str(&detail, lh, strlen(lh))
+		&& hc_buf_puts(&detail, ",\"incoming_type\":")
+		&& hc_buf_put_json_str(&detail, head->type, strlen(head->type))
+		&& hc_buf_puts(&detail, ",\"incoming_hlc\":")
+		&& hc_buf_put_json_str(&detail, head->hlc, strlen(head->hlc))
+		&& hc_buf_putc(&detail, '}');
+	hc_stmt *ins = NULL;
+	const char *tail = NULL;
+	char id[HC_ID_TEXT];
+	{
+		uint64_t h1 = 1469598103934665603ull, h2 = 1099511628211ull;
+		for(const char *p = head->dev; *p != '\0'; p++) {
+			h1 = (h1 ^ (unsigned char)*p) * 1099511628211ull;
+			h2 = (h2 ^ (unsigned char)*p) * 1469598103934665603ull;
+		}
+		for(unsigned k = 0; k < 8u; k++) {
+			const unsigned char b = (unsigned char)((head->seq >> (k * 8u)) & 0xffu);
+			h1 = (h1 ^ b) * 1099511628211ull;
+			h2 = (h2 ^ (unsigned char)(b ^ 0xa5u)) * 1469598103934665603ull;
+		}
+		(void)snprintf(id, sizeof(id),
+			"%08llx-%04llx-7%03llx-8%03llx-%012llx",
+			(unsigned long long)(h1 >> 32) & 0xffffffffull,
+			(unsigned long long)(h1 >> 16) & 0xffffull,
+			(unsigned long long)h1 & 0xfffull,
+			(unsigned long long)(h2 >> 48) & 0xfffull,
+			(unsigned long long)h2 & 0xffffffffffffull);
+	}
+	if(ok && hc_db_prepare(s->db,
+		"INSERT OR IGNORE INTO conflict (id, kind, detail, state, created_hlc)"
+		" VALUES (?1, 'sequence_collision', ?2, 'open', ?3)",
+		&tail, &ins)) {
+		ok = ins != NULL && hc_stmt_bind_text(ins, 1, id)
+			&& hc_stmt_bind_text(ins, 2, detail.data)
+			&& hc_stmt_bind_text(ins, 3, head->hlc) && hc_stmt_run(ins);
+		if(ins != NULL) {
+			(void)hc_stmt_reset(ins);
+		}
+		hc_stmt_free(ins);
+	}
+	else {
+		ok = false;
+	}
+	hc_buf_free(&detail);
+	return ok || fail(s, "cannot record the collision");
+}
+
 /* Check one envelope and, when its dev:seq is new, put it in the log and
  * in the fold's queue. */
 static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending,
@@ -603,6 +762,10 @@ static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending,
 		hc_arena_free(&a);
 		return true;
 	}
+	if(covered_by_snapshot(s, head.dev, head.seq)) {
+		hc_arena_free(&a);
+		return true;
+	}
 	hc_stmt *in = s->st.insert;
 	const bool has_grp = (head.grp[0] != '\0');
 	const bool has_by = (head.approved_by[0] != '\0');
@@ -619,6 +782,9 @@ static bool keep(hc_store *s, const hc_sync_event *ev, key_list *pending,
 		return false;
 	}
 	*is_new = (hc_db_changes(s->db) == 1);
+	if(!*is_new) {
+		ok = note_collision(s, &head);
+	}
 	if(*is_new) {
 		s->info.events++;
 		if(strcmp(head.dev, s->own) == 0) {
@@ -916,41 +1082,49 @@ static bool has_seq(hc_store *s, const char *dev, uint64_t seq)
 	return found;
 }
 
+static dev_stat *dev_find_or_add(hc_store *s, const char *dev)
+{
+	for(size_t i = 0; i < s->n_devs; i++) {
+		if(strcmp(s->devs[i].dev, dev) == 0) {
+			return &s->devs[i];
+		}
+	}
+	if(s->n_devs >= HC_VC_MAX || strlen(dev) >= HC_ID_TEXT) {
+		return NULL;
+	}
+	dev_stat *d = &s->devs[s->n_devs++];
+	memset(d, 0, sizeof(*d));
+	memcpy(d->dev, dev, strlen(dev) + 1u);
+	return d;
+}
+
 /* Update the cached clock for one newly inserted event. Sequential appends
  * cost no query; filling a hole advances the prefix through the known rows. */
 static void clock_note(hc_store *s, const char *dev, uint64_t seq)
 {
-	dev_stat *d = NULL;
-
 	if(!s->cached_clock_ok) {
 		return;
 	}
-	for(size_t i = 0; i < s->n_devs; i++) {
-		if(strcmp(s->devs[i].dev, dev) == 0) {
-			d = &s->devs[i];
-			break;
-		}
-	}
+	dev_stat *d = dev_find_or_add(s, dev);
 	if(d == NULL) {
-		if(s->n_devs >= HC_VC_MAX || strlen(dev) >= HC_ID_TEXT) {
-			s->cached_clock_ok = false;
-			return;
-		}
-		d = &s->devs[s->n_devs++];
-		memset(d, 0, sizeof(*d));
-		memcpy(d->dev, dev, strlen(dev) + 1u);
+		s->cached_clock_ok = false;
+		return;
+	}
+	if(d->lo == 0 || seq < d->lo) {
 		d->lo = seq;
+	}
+	if(seq > d->hi) {
 		d->hi = seq;
 	}
-	if(seq > d->hi) d->hi = seq;
-	if(seq < d->lo) d->lo = seq;
 	d->count++;
 	s->cached_hold_dirty = true;
 	uint64_t p = d->prefix;
 	if(seq == p + 1u) {
 		do {
 			p++;
-			if(p >= d->hi) break;
+			if(p >= d->hi) {
+				break;
+			}
 		} while(has_seq(s, dev, p + 1u));
 		d->prefix = p;
 	}
@@ -960,11 +1134,13 @@ static void clock_note(hc_store *s, const char *dev, uint64_t seq)
 }
 
 /* Rebuild the cached clock (prefixes and the ranges above holes) from the
- * log once; after that clock_note keeps it current for new events. */
+ * snapshot boundary and the log once; after that clock_note keeps it
+ * current for new events. */
 static void clock_read(hc_store *s)
 {
 	char dev[HC_ID_TEXT];
-	hc_stmt *st;
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
 	bool overflow = false;
 
 	if(s->cached_clock_ok) {
@@ -973,41 +1149,80 @@ static void clock_read(hc_store *s)
 	hc_vc_init(&s->cached_vc);
 	hc_hold_init(&s->cached_hold);
 	s->n_devs = 0;
+	/* the pruned prefix a snapshot boundary stands for counts as held */
+	if(hc_db_prepare(s->db, "SELECT dev, seq FROM snapshot_boundary", &tail, &st)
+		&& st != NULL) {
+		while(hc_stmt_step(st)) {
+			if(!copy_text(dev, sizeof(dev), hc_stmt_text(st, 0))) {
+				overflow = true;
+				continue;
+			}
+			const uint64_t seq = (uint64_t)hc_stmt_int(st, 1);
+			dev_stat *d = dev_find_or_add(s, dev);
+			if(d == NULL || !hc_vc_raise(&s->cached_vc, dev, seq)) {
+				overflow = true;
+				continue;
+			}
+			d->prefix = seq;
+			d->lo = 1;
+			d->hi = seq;
+			d->count = seq;
+		}
+		if(!hc_stmt_reset(st)) {
+			overflow = true;
+		}
+	}
+	hc_stmt_free(st);
 	st = s->st.gaps;
 	while(hc_stmt_step(st)) {
 		if(!copy_text(dev, sizeof(dev), hc_stmt_text(st, 0))) {
 			overflow = true;
 			continue;
 		}
-		if(s->n_devs >= HC_VC_MAX) {
+		const uint64_t lo = (uint64_t)hc_stmt_int(st, 1);
+		const uint64_t hi = (uint64_t)hc_stmt_int(st, 2);
+		const uint64_t count = (uint64_t)hc_stmt_int(st, 3);
+		dev_stat *d = dev_find_or_add(s, dev);
+		if(d == NULL) {
 			overflow = true;
 			continue;
 		}
-		dev_stat *d = &s->devs[s->n_devs++];
-		memset(d, 0, sizeof(*d));
-		memcpy(d->dev, dev, strlen(dev) + 1u);
-		d->lo = (uint64_t)hc_stmt_int(st, 1);
-		d->hi = (uint64_t)hc_stmt_int(st, 2);
-		d->count = (uint64_t)hc_stmt_int(st, 3);
+		if(d->count == 0) {
+			d->lo = lo;
+			d->hi = hi;
+			d->count = count;
+		}
+		else {
+			if(hi > d->hi) {
+				d->hi = hi;
+			}
+			d->count += count;
+		}
 	}
 	(void)hc_stmt_reset(st);
 	while(hc_stmt_step(s->st.vc)) {
 		if(copy_text(dev, sizeof(dev), hc_stmt_text(s->st.vc, 0))) {
 			const uint64_t prefix = (uint64_t)hc_stmt_int(s->st.vc, 1);
-			if(!hc_vc_raise(&s->cached_vc, dev, prefix)) {
+			dev_stat *d = dev_find_or_add(s, dev);
+			if(d == NULL) {
 				overflow = true;
+				continue;
 			}
-			for(size_t i = 0; i < s->n_devs; i++) {
-				if(strcmp(s->devs[i].dev, dev) == 0) {
-					s->devs[i].prefix = prefix;
-					break;
-				}
+			if(prefix > d->prefix) {
+				d->prefix = prefix;
 			}
 		}
 	}
 	(void)hc_stmt_reset(s->st.vc);
 	for(size_t i = 0; i < s->n_devs; i++) {
-		const dev_stat *d = &s->devs[i];
+		dev_stat *d = &s->devs[i];
+		/* a snapshot's prefix extended by retained events above it */
+		while(d->prefix < d->hi && has_seq(s, d->dev, d->prefix + 1u)) {
+			d->prefix++;
+		}
+		if(!hc_vc_raise(&s->cached_vc, d->dev, d->prefix)) {
+			overflow = true;
+		}
 		if(d->lo != 1u || d->count != d->hi - d->lo + 1u) {
 			(void)hold_ranges(s, d->dev, &s->cached_hold);
 		}
@@ -1750,4 +1965,1015 @@ bool hc_store_read(hc_store *s, const char *sql, const char *const *args,
 	ok = hc_stmt_reset(st) && ok;
 	hc_stmt_free(st);
 	return ok || fail(s, "the read failed");
+}
+
+/* ─────────────────────────── snapshots and pruning ─────────────────────────── */
+
+#define SNAP_MAGIC "HCSNAP01"
+#define SNAP_MAGIC_LEN 8u
+#define SNAP_MAX_TABLES 96
+#define SNAP_NAME 64u
+#define SNAP_CHUNK (64u * 1024u)
+
+typedef struct {
+	char name[SNAP_NAME];
+} snap_table_t;
+
+typedef struct {
+	FILE *f;
+	ZSTD_CStream *cs;
+	unsigned char out[SNAP_CHUNK];
+	bool failed;
+} snap_out_t;
+
+typedef struct {
+	hc_store *s;
+	FILE *f;
+	ZSTD_DStream *ds;
+	const unsigned char *in;
+	size_t in_len;
+	size_t in_pos;
+	unsigned char out[SNAP_CHUNK];
+	bool frame_done;
+	hc_buf acc;
+	size_t scan;
+	bool failed;
+} snap_in_t;
+
+static bool snap_is_skipped(const char *n)
+{
+	return strcmp(n, "event") == 0 || strcmp(n, "blob") == 0
+		|| strcmp(n, "projection_cache") == 0
+		|| strcmp(n, "snapshot_boundary") == 0
+		|| strcmp(n, "snapshot_stock") == 0
+		|| strcmp(n, "snapshot_meta") == 0
+		|| strncmp(n, "sqlite_", 7u) == 0;
+}
+
+static bool snap_collect(hc_store *s, snap_table_t *tabs, size_t *n, char *err,
+	size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool ok;
+
+	*n = 0;
+	if(!hc_db_prepare(s->db,
+		"SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+		&tail, &st) || st == NULL) {
+		(void)snprintf(err, errsz, "snapshot: cannot list the tables");
+		return false;
+	}
+	ok = true;
+	while(ok && hc_stmt_step(st)) {
+		const char *name = hc_stmt_text(st, 0);
+		if(name == NULL || snap_is_skipped(name)) {
+			continue;
+		}
+		if(*n >= SNAP_MAX_TABLES || strlen(name) >= SNAP_NAME) {
+			(void)snprintf(err, errsz, "snapshot: too many state tables");
+			ok = false;
+			break;
+		}
+		memcpy(tabs[*n].name, name, strlen(name) + 1u);
+		(*n)++;
+	}
+	ok = ok && hc_stmt_reset(st);
+	hc_stmt_free(st);
+	if(!ok && err[0] == '\0') {
+		(void)snprintf(err, errsz, "snapshot: cannot list the tables");
+	}
+	return ok && err[0] == '\0';
+}
+
+/* max HLC held, including what a snapshot baseline folded. */
+static bool snap_max_hlc(hc_store *s, char out[HC_HLC_TEXT], char *err,
+	size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	char ev[HC_HLC_TEXT] = "";
+
+	out[0] = '\0';
+	if(hc_db_prepare(s->db, "SELECT COALESCE(MAX(hlc), '') FROM event", &tail, &st)
+		&& st != NULL) {
+		if(hc_stmt_step(st)) {
+			const char *t = hc_stmt_text(st, 0);
+			if(t != NULL && copy_text(ev, sizeof(ev), t)) {
+				/* copied */
+			}
+		}
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	if(hc_db_prepare(s->db, "SELECT value FROM snapshot_meta WHERE key = 'max_hlc'",
+		&tail, &st) && st != NULL) {
+		if(hc_stmt_step(st)) {
+			const char *t = hc_stmt_text(st, 0);
+			if(t != NULL && strlen(t) < HC_HLC_TEXT && strcmp(t, ev) > 0) {
+				memcpy(ev, t, strlen(t) + 1u);
+			}
+		}
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	(void)err;
+	(void)errsz;
+	memcpy(out, ev, strlen(ev) + 1u);
+	return true;
+}
+
+/* The clock of everything held: the maximum sequence per device, with the
+ * boundary of an earlier snapshot. */
+static bool snap_clock(hc_store *s, hc_vc *vc, char *err, size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+
+	hc_vc_init(vc);
+	if(hc_db_prepare(s->db, "SELECT dev, seq FROM snapshot_boundary", &tail, &st)
+		&& st != NULL) {
+		while(hc_stmt_step(st)) {
+			const char *dev = hc_stmt_text(st, 0);
+			if(dev != NULL) {
+				(void)hc_vc_raise(vc, dev, (uint64_t)hc_stmt_int(st, 1));
+			}
+		}
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	st = NULL;
+	if(!hc_db_prepare(s->db,
+		"SELECT dev, MAX(seq) FROM event GROUP BY dev ORDER BY dev", &tail, &st)
+		|| st == NULL) {
+		(void)snprintf(err, errsz, "snapshot: cannot read the clock");
+		return false;
+	}
+	while(hc_stmt_step(st)) {
+		const char *dev = hc_stmt_text(st, 0);
+		if(dev != NULL) {
+			(void)hc_vc_raise(vc, dev, (uint64_t)hc_stmt_int(st, 1));
+		}
+	}
+	(void)hc_stmt_reset(st);
+	hc_stmt_free(st);
+	return true;
+}
+
+static bool snap_out_write(snap_out_t *o, const void *data, size_t len, char *err,
+	size_t errsz)
+{
+	ZSTD_inBuffer in = { data, len, 0 };
+
+	while(in.pos < in.size) {
+		ZSTD_outBuffer out = { o->out, sizeof(o->out), 0 };
+		const size_t rem = ZSTD_compressStream2(o->cs, &out, &in, ZSTD_e_continue);
+		if(ZSTD_isError(rem) || (out.pos > 0 && fwrite(o->out, 1u, out.pos, o->f)
+			!= out.pos)) {
+			(void)snprintf(err, errsz, "snapshot: write failed");
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool snap_out_line(snap_out_t *o, hc_buf *line, char *err, size_t errsz)
+{
+	return snap_out_write(o, line->data, line->len, err, errsz);
+}
+
+static bool snap_out_end(snap_out_t *o, char *err, size_t errsz)
+{
+	ZSTD_inBuffer in = { NULL, 0, 0 };
+	size_t rem = 1;
+
+	while(rem != 0) {
+		ZSTD_outBuffer out = { o->out, sizeof(o->out), 0 };
+		rem = ZSTD_compressStream2(o->cs, &out, &in, ZSTD_e_end);
+		if(ZSTD_isError(rem) || (out.pos > 0 && fwrite(o->out, 1u, out.pos, o->f)
+			!= out.pos)) {
+			(void)snprintf(err, errsz, "snapshot: write failed");
+			return false;
+		}
+	}
+	return true;
+}
+
+/* One result row as a snapshot line: {"t":"table","r":[v,…]}. */
+static bool snap_row_line(hc_stmt *st, const char *table, hc_buf *line)
+{
+	line->len = 0;
+	if(!hc_buf_puts(line, "{\"t\":")
+		|| !hc_buf_put_json_str(line, table, strlen(table))
+		|| !hc_buf_puts(line, ",\"r\":[")) {
+		return false;
+	}
+	const int n = hc_stmt_columns(st);
+	for(int i = 0; i < n; i++) {
+		if(i > 0 && !hc_buf_putc(line, ',')) {
+			return false;
+		}
+		if(hc_stmt_null(st, i)) {
+			if(!hc_buf_puts(line, "null")) {
+				return false;
+			}
+		}
+		else {
+			const char *t = hc_stmt_text(st, i);
+			if(t == NULL || !hc_buf_put_json_str(line, t, strlen(t))) {
+				return false;
+			}
+		}
+	}
+	return hc_buf_puts(line, "]}\n");
+}
+
+static bool snap_dump_query(hc_store *s, const char *table, const char *sql,
+	snap_out_t *o, hc_buf *line, char *err, size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool ok = hc_db_prepare(s->db, sql, &tail, &st) && st != NULL;
+
+	if(!ok) {
+		(void)snprintf(err, errsz, "snapshot: cannot read %s", table);
+		return false;
+	}
+	while(ok && hc_stmt_step(st)) {
+		ok = snap_row_line(st, table, line) && snap_out_line(o, line, err, errsz);
+	}
+	ok = ok && hc_stmt_reset(st);
+	hc_stmt_free(st);
+	if(!ok && err[0] == '\0') {
+		(void)snprintf(err, errsz, "snapshot: cannot dump %s", table);
+	}
+	return ok;
+}
+
+static bool snap_dump_table(hc_store *s, const char *table, snap_out_t *o,
+	hc_buf *line, char *err, size_t errsz)
+{
+	char sql[256];
+
+	(void)snprintf(sql, sizeof(sql), "SELECT * FROM \"%.60s\"", table);
+	return snap_dump_query(s, table, sql, o, line, err, errsz);
+}
+
+static const char SNAP_STOCK_SELECT[] =
+	"SELECT sl.kind_id, sl.lot_id, sl.location_id, sl.qty, sl.last_count_hlc,"
+	" COALESCE((SELECT c.dev FROM event c WHERE c.type = 'stock.count'"
+	"  AND json_extract(c.payload, '$.kind') = sl.kind_id"
+	"  AND COALESCE(json_extract(c.payload, '$.lot'), '') = sl.lot_id"
+	"  AND json_extract(c.payload, '$.loc') = sl.location_id"
+	"  AND c.hlc = sl.last_count_hlc"
+	"  ORDER BY c.hlc DESC, c.dev DESC, c.seq DESC LIMIT 1), ss.last_count_dev),"
+	" COALESCE((SELECT c.seq FROM event c WHERE c.type = 'stock.count'"
+	"  AND json_extract(c.payload, '$.kind') = sl.kind_id"
+	"  AND COALESCE(json_extract(c.payload, '$.lot'), '') = sl.lot_id"
+	"  AND json_extract(c.payload, '$.loc') = sl.location_id"
+	"  AND c.hlc = sl.last_count_hlc"
+	"  ORDER BY c.hlc DESC, c.dev DESC, c.seq DESC LIMIT 1), ss.last_count_seq)"
+	" FROM stock_level sl"
+	" LEFT JOIN snapshot_stock ss ON ss.kind_id = sl.kind_id"
+	"  AND ss.lot_id = sl.lot_id AND ss.location_id = sl.location_id"
+	" ORDER BY sl.kind_id, sl.lot_id, sl.location_id";
+
+static bool snap_dump_stock(hc_store *s, snap_out_t *o, hc_buf *line, char *err,
+	size_t errsz)
+{
+	return snap_dump_query(s, "snapshot_stock", SNAP_STOCK_SELECT, o, line, err,
+		errsz);
+}
+
+static bool snap_put_header(hc_store *s, const hc_vc *vc, const char *max_hlc,
+	snap_out_t *o, hc_buf *line, char *err, size_t errsz)
+{
+	line->len = 0;
+	char num[32];
+	(void)snprintf(num, sizeof(num), "%d", HC_STORE_SCHEMA_VERSION);
+	bool ok = hc_buf_puts(line, "{\"v\":1,\"schema\":")
+		&& hc_buf_puts(line, num) && hc_buf_puts(line, ",\"max_hlc\":")
+		&& hc_buf_put_json_str(line, max_hlc, strlen(max_hlc))
+		&& hc_buf_puts(line, ",\"clock\":{");
+	for(size_t i = 0; ok && i < vc->n; i++) {
+		if(i > 0) {
+			ok = hc_buf_putc(line, ',');
+		}
+		(void)snprintf(num, sizeof(num), "%llu",
+			(unsigned long long)vc->v[i].seq);
+		ok = ok && hc_buf_put_json_str(line, vc->v[i].dev, strlen(vc->v[i].dev))
+			&& hc_buf_putc(line, ':') && hc_buf_puts(line, num);
+	}
+	ok = ok && hc_buf_puts(line, "}}\n") && snap_out_line(o, line, err, errsz);
+	if(!ok && err[0] == '\0') {
+		(void)snprintf(err, errsz, "snapshot: cannot write the header");
+	}
+	(void)s;
+	return ok;
+}
+
+/* Write a snapshot of the current state tables to path, under clock. */
+static bool snap_write_file(hc_store *s, const char *path, const hc_vc *vc,
+	char *err, size_t errsz)
+{
+	snap_table_t tabs[SNAP_MAX_TABLES];
+	size_t ntabs = 0;
+	char max_hlc[HC_HLC_TEXT];
+	hc_buf line;
+	snap_out_t o;
+	bool ok;
+
+	if(!snap_collect(s, tabs, &ntabs, err, errsz)) {
+		return false;
+	}
+	(void)snap_max_hlc(s, max_hlc, err, errsz);
+	memset(&o, 0, sizeof(o));
+	if(!hc_buf_init(&line, 1024u)) {
+		(void)snprintf(err, errsz, "snapshot: out of memory");
+		return false;
+	}
+	o.f = fopen(path, "wb");
+	if(o.f == NULL || fwrite(SNAP_MAGIC, 1u, SNAP_MAGIC_LEN, o.f) != SNAP_MAGIC_LEN) {
+		(void)snprintf(err, errsz, "snapshot: cannot write %s", path);
+		ok = false;
+		goto done;
+	}
+	o.cs = ZSTD_createCStream();
+	if(o.cs == NULL || ZSTD_isError(ZSTD_initCStream(o.cs, 3))) {
+		(void)snprintf(err, errsz, "snapshot: cannot start compression");
+		ok = false;
+		goto done;
+	}
+	ok = snap_put_header(s, vc, max_hlc, &o, &line, err, errsz);
+	for(size_t i = 0; ok && i < ntabs; i++) {
+		ok = snap_dump_table(s, tabs[i].name, &o, &line, err, errsz);
+	}
+	ok = ok && snap_dump_stock(s, &o, &line, err, errsz)
+		&& snap_out_end(&o, err, errsz);
+done:
+	if(o.cs != NULL) {
+		ZSTD_freeCStream(o.cs);
+	}
+	if(o.f != NULL) {
+		if(fclose(o.f) != 0 && ok) {
+			(void)snprintf(err, errsz, "snapshot: cannot close %s", path);
+			ok = false;
+		}
+	}
+	hc_buf_free(&line);
+	if(!ok) {
+		(void)remove(path);
+	}
+	return ok;
+}
+
+bool hc_store_snapshot_write(hc_store *s, const char *path, char *err,
+	size_t errsz)
+{
+	hc_vc vc;
+
+	assert(s != NULL);
+	assert(path != NULL);
+	if(err != NULL && errsz > 0) {
+		err[0] = '\0';
+	}
+	if(!snap_clock(s, &vc, err, errsz)) {
+		return false;
+	}
+	return snap_write_file(s, path, &vc, err, errsz);
+}
+
+static bool snap_set_boundary(hc_store *s, const hc_vc *vc, char *err,
+	size_t errsz)
+{
+	hc_stmt *ins = NULL;
+	const char *tail = NULL;
+	bool ok = hc_db_exec(s->db, "DELETE FROM snapshot_boundary")
+		&& hc_db_prepare(s->db,
+			"INSERT INTO snapshot_boundary (dev, seq) VALUES (?1, ?2)", &tail, &ins)
+		&& ins != NULL;
+
+	for(size_t i = 0; ok && i < vc->n; i++) {
+		ok = hc_stmt_bind_text(ins, 1, vc->v[i].dev)
+			&& hc_stmt_bind_int(ins, 2, (int64_t)vc->v[i].seq)
+			&& hc_stmt_run(ins) && hc_stmt_reset(ins);
+	}
+	if(ins != NULL) {
+		(void)hc_stmt_reset(ins);
+	}
+	hc_stmt_free(ins);
+	if(!ok) {
+		(void)snprintf(err, errsz, "snapshot: cannot keep the boundary");
+	}
+	return ok;
+}
+
+static bool snap_set_baseline(hc_store *s, char *err, size_t errsz)
+{
+	char sql[4096];
+	const int n = snprintf(sql, sizeof(sql),
+		"CREATE TEMP TABLE snap_stock_new AS %s;"
+		" DELETE FROM snapshot_stock;"
+		" INSERT INTO snapshot_stock"
+		" (kind_id, lot_id, location_id, qty, last_count_hlc,"
+		" last_count_dev, last_count_seq)"
+		" SELECT * FROM snap_stock_new;"
+		" DROP TABLE snap_stock_new;", SNAP_STOCK_SELECT);
+
+	if(n < 0 || (size_t)n >= sizeof(sql) || !hc_db_exec(s->db, sql)) {
+		(void)snprintf(err, errsz, "snapshot: cannot keep the stock baseline");
+		return false;
+	}
+	return true;
+}
+
+static bool snap_set_meta(hc_store *s, const char *max_hlc, char *err,
+	size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool ok = hc_db_exec(s->db, "DELETE FROM snapshot_meta WHERE key = 'max_hlc'")
+		&& hc_db_prepare(s->db,
+			"INSERT INTO snapshot_meta (key, value) VALUES ('max_hlc', ?1)",
+			&tail, &st) && st != NULL
+		&& hc_stmt_bind_text(st, 1, max_hlc) && hc_stmt_run(st);
+	if(st != NULL) {
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	if(!ok) {
+		(void)snprintf(err, errsz, "snapshot: cannot keep the snapshot clock");
+	}
+	return ok;
+}
+
+bool hc_store_snapshot_prune(hc_store *s, const char *path, char *err,
+	size_t errsz)
+{
+	store_state before;
+	hc_vc vc;
+	char max_hlc[HC_HLC_TEXT];
+
+	assert(s != NULL);
+	assert(path != NULL);
+	if(err != NULL && errsz > 0) {
+		err[0] = '\0';
+	}
+	if(!snap_clock(s, &vc, err, errsz) || !snap_max_hlc(s, max_hlc, err, errsz)) {
+		return false;
+	}
+	if(!hc_db_begin(s->db)) {
+		return fail(s, "cannot begin a snapshot");
+	}
+	state_save(s, &before);
+	bool ok = snap_write_file(s, path, &vc, err, errsz)
+		&& snap_set_boundary(s, &vc, err, errsz)
+		&& snap_set_baseline(s, err, errsz)
+		&& snap_set_meta(s, max_hlc, err, errsz)
+		&& hc_db_exec(s->db, "DELETE FROM event");
+	if(ok && !hc_db_commit(s->db)) {
+		(void)hc_db_rollback(s->db);
+		state_restore(s, &before);
+		s->cached_clock_ok = false;
+		return fail(s, "cannot commit the snapshot");
+	}
+	if(!ok) {
+		(void)hc_db_rollback(s->db);
+		state_restore(s, &before);
+		s->cached_clock_ok = false;
+		return false;
+	}
+	s->snapshot_on = true;
+	s->info.events = 0;
+	s->info.own = 0;
+	s->info.unfolded = 0;
+	s->cached_clock_ok = false;
+	if(!load_state(s)) {
+		return false;
+	}
+	hc_hlc_see(&s->clock, max_hlc);
+	if(!fold_select(s, true)) {
+		(void)snprintf(err, errsz, "snapshot: the baseline projections do not open: %s",
+			hc_fold_error(s->fold));
+		return false;
+	}
+	return true;
+}
+
+bool hc_store_db_bytes(hc_store *s, uint64_t *bytes)
+{
+	int64_t pages = 0, size = 0;
+
+	*bytes = 0;
+	if(!scalar(s, "PRAGMA page_count", false, &pages)
+		|| !scalar(s, "PRAGMA page_size", false, &size)) {
+		return false;
+	}
+	*bytes = (uint64_t)pages * (uint64_t)size;
+	return true;
+}
+
+bool hc_store_has_snapshot(hc_store *s)
+{
+	int64_t n = 0;
+
+	return scalar(s, "SELECT count(*) FROM snapshot_boundary", false, &n) && n > 0;
+}
+
+/* Read the compressed snapshot file into memory. */
+static bool snap_read_all(const char *path, unsigned char **data, size_t *len,
+	char *err, size_t errsz)
+{
+	FILE *f = fopen(path, "rb");
+	long sz;
+
+	*data = NULL;
+	*len = 0;
+	if(f == NULL) {
+		(void)snprintf(err, errsz, "snapshot: cannot open %s", path);
+		return false;
+	}
+	if(fseek(f, 0L, SEEK_END) != 0 || (sz = ftell(f)) < SNAP_MAGIC_LEN + 1
+		|| (unsigned long)sz > 512ul * 1024ul * 1024ul
+		|| fseek(f, 0L, SEEK_SET) != 0) {
+		(void)fclose(f);
+		(void)snprintf(err, errsz, "snapshot: %s is not a snapshot file", path);
+		return false;
+	}
+	*data = malloc((size_t)sz);
+	if(*data == NULL || fread(*data, 1u, (size_t)sz, f) != (size_t)sz) {
+		free(*data);
+		*data = NULL;
+		(void)fclose(f);
+		(void)snprintf(err, errsz, "snapshot: cannot read %s", path);
+		return false;
+	}
+	(void)fclose(f);
+	if(memcmp(*data, SNAP_MAGIC, SNAP_MAGIC_LEN) != 0) {
+		free(*data);
+		*data = NULL;
+		(void)snprintf(err, errsz, "snapshot: %s is not a snapshot of this version",
+			path);
+		return false;
+	}
+	*len = (size_t)sz;
+	return true;
+}
+
+/* Next clear-text line of the compressed stream into line (without the
+ * newline). 1: a line; 0: end; -1: failure. */
+static int snap_in_line(snap_in_t *r, hc_buf *line, char *err, size_t errsz)
+{
+	line->len = 0;
+	for(size_t guard = 0; guard < 1000000u; guard++) {
+		if(r->scan < r->acc.len) {
+			const char *p = memchr(r->acc.data + r->scan, '\n',
+				r->acc.len - r->scan);
+			if(p != NULL) {
+				const size_t end = (size_t)(p - r->acc.data);
+				size_t n = end - r->scan;
+				if(n > 0 && r->acc.data[end - 1u] == '\r') {
+					n--;
+				}
+				if(!hc_buf_putb(line, r->acc.data + r->scan, n)) {
+					(void)snprintf(err, errsz, "snapshot: line too long");
+					return -1;
+				}
+				r->scan = end + 1u;
+				if(r->scan == r->acc.len) {
+					r->acc.len = 0;
+					r->scan = 0;
+				}
+				return 1;
+			}
+			r->scan = r->acc.len;
+		}
+		if(r->frame_done) {
+			if(r->acc.len > 0) {
+				/* a last line without a newline */
+				if(!hc_buf_putb(line, r->acc.data, r->acc.len)) {
+					return -1;
+				}
+				r->acc.len = 0;
+				r->scan = 0;
+				return line->len > 0 ? 1 : 0;
+			}
+			return 0;
+		}
+		if(r->in_pos >= r->in_len) {
+			(void)snprintf(err, errsz, "snapshot: a truncated file");
+			return -1;
+		}
+		ZSTD_inBuffer in = { r->in + r->in_pos, r->in_len - r->in_pos, 0 };
+		ZSTD_outBuffer out = { r->out, sizeof(r->out), 0 };
+		const size_t ret = ZSTD_decompressStream(r->ds, &out, &in);
+		r->in_pos += in.pos;
+		if(ZSTD_isError(ret)) {
+			(void)snprintf(err, errsz, "snapshot: a corrupt compressed stream");
+			return -1;
+		}
+		if(out.pos > 0 && !hc_buf_putb(&r->acc, (const char *)r->out, out.pos)) {
+			(void)snprintf(err, errsz, "snapshot: out of memory");
+			return -1;
+		}
+		if(ret == 0) {
+			r->frame_done = true;
+			if(r->in_pos != r->in_len) {
+				(void)snprintf(err, errsz, "snapshot: trailing data after the frame");
+				return -1;
+			}
+		}
+	}
+	(void)snprintf(err, errsz, "snapshot: a line without end");
+	return -1;
+}
+
+/* Parser state of the snapshot contract (schema, clock, max HLC). */
+typedef struct {
+	int version;
+	int schema;
+	char max_hlc[HC_HLC_TEXT];
+	hc_vc vc;
+	bool seen;
+} snap_header_t;
+
+static bool snap_parse_header(const char *line, size_t len, snap_header_t *h,
+	char *err, size_t errsz)
+{
+	hc_arena a;
+	char jerr[128];
+	hc_jnode *root;
+
+	memset(h, 0, sizeof(*h));
+	if(!hc_arena_init(&a, 4096u, 64u * 1024u)) {
+		(void)snprintf(err, errsz, "snapshot: out of memory");
+		return false;
+	}
+	root = hc_json_parse(&a, line, len, jerr, sizeof(jerr));
+	bool ok = root != NULL && root->type == HC_J_OBJ;
+	if(ok) {
+		const hc_jnode *v = hc_jobj_get(root, "v");
+		const hc_jnode *sc = hc_jobj_get(root, "schema");
+		const hc_jnode *mh = hc_jobj_get(root, "max_hlc");
+		const hc_jnode *ck = hc_jobj_get(root, "clock");
+		ok = v != NULL && v->type == HC_J_NUM && sc != NULL && sc->type == HC_J_NUM
+			&& mh != NULL && mh->type == HC_J_STR && strlen(mh->str) < HC_HLC_TEXT
+			&& ck != NULL && ck->type == HC_J_OBJ;
+		if(ok && (v->num != 1 || sc->num != HC_STORE_SCHEMA_VERSION)) {
+			(void)snprintf(err, errsz,
+				"snapshot: version %lld / schema %lld is not this build's (%d)",
+				v->num, sc->num, HC_STORE_SCHEMA_VERSION);
+			ok = false;
+		}
+		if(ok) {
+			h->version = (int)v->num;
+			h->schema = (int)sc->num;
+			memcpy(h->max_hlc, mh->str, strlen(mh->str) + 1u);
+			hc_vc_init(&h->vc);
+			for(const hc_jnode *kv = ck->child; ok && kv != NULL; kv = kv->next) {
+				if(kv->key == NULL || kv->type != HC_J_NUM || kv->num < 0) {
+					(void)snprintf(err, errsz, "snapshot: a bad clock entry");
+					ok = false;
+					break;
+				}
+				if(!hc_vc_raise(&h->vc, kv->key, (uint64_t)kv->num)) {
+					(void)snprintf(err, errsz, "snapshot: too many devices in the clock");
+					ok = false;
+				}
+			}
+			h->seen = ok;
+		}
+	}
+	else if(!ok) {
+		(void)snprintf(err, errsz, "snapshot: a bad header line: %s",
+			root != NULL ? "not an object" : jerr);
+	}
+	hc_arena_free(&a);
+	return ok;
+}
+
+typedef struct {
+	char name[SNAP_NAME];
+	int cols;
+	hc_stmt *st;
+} snap_ins_t;
+
+#define SNAP_MAX_INS 64
+
+static bool snap_prepare_insert(hc_store *s, snap_ins_t *ins, size_t *n_ins,
+	const char *table, hc_stmt **out, int *cols, char *err, size_t errsz)
+{
+	for(size_t i = 0; i < *n_ins; i++) {
+		if(strcmp(ins[i].name, table) == 0) {
+			*out = ins[i].st;
+			*cols = ins[i].cols;
+			return true;
+		}
+	}
+	if(*n_ins >= SNAP_MAX_INS || strlen(table) >= SNAP_NAME) {
+		(void)snprintf(err, errsz, "snapshot: too many tables in a snapshot");
+		return false;
+	}
+	char pragma[128];
+	(void)snprintf(pragma, sizeof(pragma), "PRAGMA table_info(\"%s\")", table);
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	if(!hc_db_prepare(s->db, pragma, &tail, &st) || st == NULL) {
+		(void)snprintf(err, errsz, "snapshot: unknown table %s", table);
+		return false;
+	}
+	int ncols = 0;
+	while(hc_stmt_step(st)) {
+		ncols++;
+	}
+	(void)hc_stmt_reset(st);
+	hc_stmt_free(st);
+	if(ncols <= 0) {
+		(void)snprintf(err, errsz, "snapshot: unknown table %s", table);
+		return false;
+	}
+	char sql[1024];
+	int w = snprintf(sql, sizeof(sql), "INSERT INTO \"%s\" VALUES (", table);
+	for(int c = 0; c < ncols && w > 0 && (size_t)w < sizeof(sql); c++) {
+		w += snprintf(sql + w, sizeof(sql) - (size_t)w, "%s?%d",
+			c == 0 ? "" : ", ", c + 1);
+	}
+	if(w <= 0 || (size_t)w + 2u >= sizeof(sql)) {
+		(void)snprintf(err, errsz, "snapshot: a table has too many columns");
+		return false;
+	}
+	(void)snprintf(sql + w, sizeof(sql) - (size_t)w, ")");
+	st = NULL;
+	if(!hc_db_prepare(s->db, sql, &tail, &st) || st == NULL) {
+		(void)snprintf(err, errsz, "snapshot: cannot prepare an insert into %s", table);
+		return false;
+	}
+	snap_ins_t *slot = &ins[(*n_ins)++];
+	memcpy(slot->name, table, strlen(table) + 1u);
+	slot->cols = ncols;
+	slot->st = st;
+	*out = st;
+	*cols = ncols;
+	return true;
+}
+
+static bool snap_apply_row(hc_store *s, snap_ins_t *ins, size_t *n_ins,
+	const char *line, size_t len, char *err, size_t errsz)
+{
+	hc_arena a;
+	char jerr[128];
+
+	if(!hc_arena_init(&a, 4096u, 2u * 1024u * 1024u)) {
+		(void)snprintf(err, errsz, "snapshot: out of memory");
+		return false;
+	}
+	hc_jnode *root = hc_json_parse(&a, line, len, jerr, sizeof(jerr));
+	bool ok = root != NULL && root->type == HC_J_OBJ;
+	const hc_jnode *tj = ok ? hc_jobj_get(root, "t") : NULL;
+	const hc_jnode *rj = ok ? hc_jobj_get(root, "r") : NULL;
+	ok = ok && tj != NULL && tj->type == HC_J_STR && rj != NULL
+		&& rj->type == HC_J_ARR;
+	hc_stmt *st = NULL;
+	int cols = 0;
+	if(ok && strlen(tj->str) >= SNAP_NAME) {
+		ok = false;
+	}
+	if(ok) {
+		ok = snap_prepare_insert(s, ins, n_ins, tj->str, &st, &cols, err, errsz);
+	}
+	size_t n = 0;
+	for(const hc_jnode *v = ok ? rj->child : NULL; v != NULL; v = v->next) {
+		n++;
+		if((int)n > cols) {
+			ok = false;
+			break;
+		}
+		if(v->type == HC_J_NULL) {
+			ok = hc_stmt_bind_null(st, (int)n);
+		}
+		else if(v->type == HC_J_STR) {
+			ok = hc_stmt_bind_text(st, (int)n, v->str);
+		}
+		else {
+			ok = false;
+		}
+		if(!ok) {
+			break;
+		}
+	}
+	if(ok && (int)n != cols) {
+		ok = false;
+	}
+	if(ok) {
+		ok = hc_stmt_run(st) && hc_stmt_reset(st);
+	}
+	if(!ok && err[0] == '\0') {
+		(void)snprintf(err, errsz, "snapshot: a row does not fit its table");
+	}
+	hc_arena_free(&a);
+	return ok;
+}
+
+static bool snap_clear_state(hc_store *s, snap_table_t *tabs, size_t ntabs,
+	char *err, size_t errsz)
+{
+	for(size_t i = 0; i < ntabs; i++) {
+		char sql[256];
+		(void)snprintf(sql, sizeof(sql), "DELETE FROM \"%.60s\"", tabs[i].name);
+		if(!hc_db_exec(s->db, sql)) {
+			(void)snprintf(err, errsz, "snapshot: cannot clear %.60s", tabs[i].name);
+			return false;
+		}
+	}
+	if(!hc_db_exec(s->db, "DELETE FROM snapshot_stock")) {
+		(void)snprintf(err, errsz, "snapshot: cannot clear the stock baseline");
+		return false;
+	}
+	return true;
+}
+
+static bool snap_delete_covered(hc_store *s, const hc_vc *vc, char *err,
+	size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	bool ok = hc_db_prepare(s->db,
+		"DELETE FROM event WHERE dev = ?1 AND seq <= ?2", &tail, &st) && st != NULL;
+
+	for(size_t i = 0; ok && i < vc->n; i++) {
+		ok = hc_stmt_bind_text(st, 1, vc->v[i].dev)
+			&& hc_stmt_bind_int(st, 2, (int64_t)vc->v[i].seq)
+			&& hc_stmt_run(st) && hc_stmt_reset(st);
+	}
+	if(st != NULL) {
+		(void)hc_stmt_reset(st);
+	}
+	hc_stmt_free(st);
+	if(!ok) {
+		(void)snprintf(err, errsz, "snapshot: cannot prune the covered events");
+	}
+	return ok;
+}
+
+static bool snap_fold_retained(hc_store *s, uint64_t now_ms, char *err,
+	size_t errsz)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	size_t cap = 64u, n = 0;
+	queued_t *items = calloc(cap, sizeof(*items));
+	bool ok = items != NULL;
+
+	if(!ok || !hc_db_prepare(s->db,
+		"SELECT dev, seq, type, hlc FROM event ORDER BY hlc, dev, seq", &tail, &st)
+		|| st == NULL) {
+		free(items);
+		(void)snprintf(err, errsz, "snapshot: cannot list the retained events");
+		return false;
+	}
+	while(ok && hc_stmt_step(st)) {
+		if(n == cap) {
+			cap *= 2u;
+			queued_t *grown = realloc(items, cap * sizeof(*items));
+			if(grown == NULL) {
+				ok = false;
+				break;
+			}
+			items = grown;
+		}
+		queued_t *it = &items[n];
+		it->seq = (uint64_t)hc_stmt_int(st, 1);
+		if(!copy_text(it->dev, sizeof(it->dev), hc_stmt_text(st, 0))
+			|| !copy_text(it->type, sizeof(it->type), hc_stmt_text(st, 2))) {
+			ok = false;
+			break;
+		}
+		const char *hlc = hc_stmt_text(st, 3);
+		if(now_ms != 0 && (hlc == NULL
+			|| hc_clock_ahead(hc_hlc_unix_ms(hlc), now_ms))) {
+			(void)snprintf(err, errsz,
+				"snapshot: a retained local event is stamped from the future");
+			ok = false;
+			break;
+		}
+		n++;
+	}
+	ok = ok && hc_stmt_reset(st);
+	hc_stmt_free(st);
+	for(size_t i = 0; ok && i < n; i++) {
+		const hc_fold_result r = hc_fold_apply(s->fold, items[i].type, items[i].dev,
+			items[i].seq);
+		if(r == HC_FOLD_FAILED) {
+			(void)snprintf(err, errsz, "snapshot: retained event did not fold: %s",
+				hc_fold_error(s->fold));
+			ok = false;
+		}
+	}
+	free(items);
+	return ok;
+}
+
+bool hc_store_snapshot_adopt(hc_store *s, const char *path, uint64_t now_ms,
+	char *err, size_t errsz)
+{
+	unsigned char *data = NULL;
+	size_t len = 0;
+	snap_in_t r;
+	snap_header_t h;
+	hc_buf line;
+	snap_ins_t ins[SNAP_MAX_INS];
+	snap_table_t tabs[SNAP_MAX_TABLES];
+	size_t ntabs = 0, n_ins = 0;
+	store_state before;
+	bool ok = false;
+
+	assert(s != NULL);
+	assert(path != NULL);
+	if(err != NULL && errsz > 0) {
+		err[0] = '\0';
+	}
+	if(!snap_read_all(path, &data, &len, err, errsz)) {
+		return false;
+	}
+	memset(&r, 0, sizeof(r));
+	memset(&line, 0, sizeof(line));
+	memset(ins, 0, sizeof(ins));
+	if(!hc_buf_init(&line, 1024u) || !hc_buf_init(&r.acc, 65536u)) {
+		(void)snprintf(err, errsz, "snapshot: out of memory");
+		goto done_early;
+	}
+	r.in = data + SNAP_MAGIC_LEN;
+	r.in_len = len - SNAP_MAGIC_LEN;
+	r.ds = ZSTD_createDStream();
+	if(r.ds == NULL || ZSTD_isError(ZSTD_initDStream(r.ds))) {
+		(void)snprintf(err, errsz, "snapshot: cannot start decompression");
+		goto done_early;
+	}
+	int got = snap_in_line(&r, &line, err, errsz);
+	if(got != 1 || !snap_parse_header(line.data, line.len, &h, err, errsz)) {
+		if(got != 1 && err[0] == '\0') {
+			(void)snprintf(err, errsz, "snapshot: an empty file");
+		}
+		goto done_early;
+	}
+	if(!snap_collect(s, tabs, &ntabs, err, errsz)) {
+		goto done_early;
+	}
+	if(!hc_db_begin(s->db)) {
+		(void)snprintf(err, errsz, "snapshot: cannot begin");
+		goto done_early;
+	}
+	state_save(s, &before);
+	ok = snap_delete_covered(s, &h.vc, err, errsz)
+		&& snap_clear_state(s, tabs, ntabs, err, errsz);
+	while(ok) {
+		got = snap_in_line(&r, &line, err, errsz);
+		if(got <= 0) {
+			ok = (got == 0);
+			break;
+		}
+		ok = snap_apply_row(s, ins, &n_ins, line.data, line.len, err, errsz);
+	}
+	ok = ok && snap_set_boundary(s, &h.vc, err, errsz)
+		&& snap_set_meta(s, h.max_hlc, err, errsz)
+		&& fold_select(s, true)
+		&& snap_fold_retained(s, now_ms, err, errsz);
+	if(ok && !hc_db_commit(s->db)) {
+		(void)hc_db_rollback(s->db);
+		state_restore(s, &before);
+		s->cached_clock_ok = false;
+		(void)snprintf(err, errsz, "snapshot: cannot commit the adoption");
+		ok = false;
+	}
+	else if(!ok) {
+		(void)hc_db_rollback(s->db);
+		state_restore(s, &before);
+		s->cached_clock_ok = false;
+		bool snap = false;
+		if(boundary_exists(s, &snap)) {
+			(void)fold_select(s, snap);
+		}
+	}
+	if(ok) {
+		s->snapshot_on = true;
+		s->cached_clock_ok = false;
+		if(!load_state(s)) {
+			(void)snprintf(err, errsz, "snapshot: cannot recount the store");
+			ok = false;
+		}
+		else {
+			hc_hlc_see(&s->clock, h.max_hlc);
+		}
+	}
+done_early:
+	for(size_t i = 0; i < n_ins; i++) {
+		hc_stmt_free(ins[i].st);
+	}
+	if(r.ds != NULL) {
+		ZSTD_freeDStream(r.ds);
+	}
+	hc_buf_free(&r.acc);
+	hc_buf_free(&line);
+	free(data);
+	return ok;
 }

@@ -518,6 +518,99 @@ bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 	return true;
 }
 
+/* ─────────────────────────── conflicts ─────────────────────────── */
+
+typedef struct {
+	hc_arena *a;
+	hc_view_conflict *rows;
+	size_t n, limit;
+	bool failed;
+} conflict_ctx;
+
+static bool conflict_row(void *v, hc_stmt *st)
+{
+	conflict_ctx *c = v;
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	const char *f[8];
+	for(int i = 0; i < 8; i++) {
+		f[i] = hc_stmt_text(st, i);
+		if(f[i] == NULL) {
+			c->failed = true;
+			return false;
+		}
+	}
+	hc_view_conflict *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, f[0]);
+	r->kind = dup_text(c->a, f[1]);
+	r->detail = dup_text(c->a, f[2]);
+	r->state = dup_text(c->a, f[3]);
+	r->choice = dup_text(c->a, f[4]);
+	r->note = dup_text(c->a, f[5]);
+	r->created_hlc = dup_text(c->a, f[6]);
+	r->resolved_hlc = dup_text(c->a, f[7]);
+	if(r->id == NULL || r->kind == NULL || r->detail == NULL
+		|| r->state == NULL || r->choice == NULL || r->note == NULL
+		|| r->created_hlc == NULL || r->resolved_hlc == NULL) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_conflicts(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_conflict **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM conflict WHERE state IN ('open', 'waiting')";
+	static const char PAGE_SQL[] =
+		"SELECT id, kind, detail, state, COALESCE(choice, ''), COALESCE(note, ''),"
+		" COALESCE(created_hlc, ''), COALESCE(resolved_hlc, '') FROM conflict"
+		" WHERE state IN ('open', 'waiting')"
+		" ORDER BY COALESCE(created_hlc, ''), id LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[512];
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_conflict *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	const int w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	conflict_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, conflict_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
 /* ─────────────────────────── lookup by name or code ─────────────────────────── */
 
 /* Fold a UTF-8 string with the full Unicode NFKC case folding of ICU4C

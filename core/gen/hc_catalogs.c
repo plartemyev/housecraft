@@ -9,6 +9,12 @@ const char *const hc_catalog_langs[] = {
 const size_t hc_catalog_langs_n = 2;
 
 const hc_catalog_entry hc_catalog_entries[] = {
+	{"conflict.choice.keep", "en", "", "Keep"},
+	{"conflict.choice.keep", "ru", "", "Оставить"},
+	{"conflict.choice.recount", "en", "", "Recount"},
+	{"conflict.choice.recount", "ru", "", "Пересчитать"},
+	{"conflict.choice.wait", "en", "", "Wait"},
+	{"conflict.choice.wait", "ru", "", "Подождать"},
 	{"form.done.count", "en", "", "Count recorded"},
 	{"form.done.count", "ru", "", "Отсчёт записан"},
 	{"form.done.lot_open", "en", "", "Lot opened"},
@@ -263,6 +269,16 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"sync.clock_local", "ru", "", "Часы этого устройства спешат примерно на {n} мин."},
 	{"sync.clock_peer", "en", "", "Another device's clock is ahead by about {n} min."},
 	{"sync.clock_peer", "ru", "", "Часы другого устройства спешат примерно на {n} мин."},
+	{"sync.conflict_count", "en", "", "Open conflicts: {n}"},
+	{"sync.conflict_count", "ru", "", "Открытых конфликтов: {n}"},
+	{"sync.conflict_done", "en", "", "Decision recorded"},
+	{"sync.conflict_done", "ru", "", "Решение записано"},
+	{"sync.conflict_failed", "en", "", "Not recorded: {why}"},
+	{"sync.conflict_failed", "ru", "", "Не записано: {why}"},
+	{"sync.conflict_line", "en", "", "{kind}: {id} ({state})"},
+	{"sync.conflict_line", "ru", "", "{kind}: {id} ({state})"},
+	{"sync.conflicts", "en", "", "Conflicts"},
+	{"sync.conflicts", "ru", "", "Конфликты"},
 	{"sync.device", "en", "", "Device"},
 	{"sync.device", "ru", "", "Устройство"},
 	{"sync.down", "en", "", "DOWN"},
@@ -301,6 +317,8 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"sync.more_events", "ru", "", "+10 событий"},
 	{"sync.more_events_big", "en", "", "+500 events"},
 	{"sync.more_events_big", "ru", "", "+500 событий"},
+	{"sync.no_conflicts", "en", "", "No conflicts need a decision"},
+	{"sync.no_conflicts", "ru", "", "Нет конфликтов, требующих решения"},
 	{"sync.off", "en", "", "off"},
 	{"sync.off", "ru", "", "выкл"},
 	{"sync.on", "en", "", "on"},
@@ -362,9 +380,12 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"wishes.qty", "en", "", "Quantity"},
 	{"wishes.qty", "ru", "", "Количество"},
 };
-const size_t hc_catalog_entries_n = 352;
+const size_t hc_catalog_entries_n = 370;
 
 const char *const hc_catalog_keys[] = {
+	"conflict.choice.keep",
+	"conflict.choice.recount",
+	"conflict.choice.wait",
 	"form.done.count",
 	"form.done.lot_open",
 	"form.done.move",
@@ -490,6 +511,11 @@ const char *const hc_catalog_keys[] = {
 	"sync.battery_not_exempt",
 	"sync.clock_local",
 	"sync.clock_peer",
+	"sync.conflict_count",
+	"sync.conflict_done",
+	"sync.conflict_failed",
+	"sync.conflict_line",
+	"sync.conflicts",
 	"sync.device",
 	"sync.down",
 	"sync.enter_file",
@@ -509,6 +535,7 @@ const char *const hc_catalog_keys[] = {
 	"sync.log",
 	"sync.more_events",
 	"sync.more_events_big",
+	"sync.no_conflicts",
 	"sync.off",
 	"sync.on",
 	"sync.own",
@@ -540,4 +567,4 @@ const char *const hc_catalog_keys[] = {
 	"wishes.needed_by",
 	"wishes.qty",
 };
-const size_t hc_catalog_keys_n = 174;
+const size_t hc_catalog_keys_n = 183;

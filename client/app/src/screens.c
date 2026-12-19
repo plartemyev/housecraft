@@ -1496,6 +1496,10 @@ static lv_obj_t *sync_status, *sync_peers, *sync_log;
 static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
 static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
 static lv_obj_t *backup_file_ta, *backup_pass_ta, *backup_status_lbl;
+static lv_obj_t *conflict_lbl, *conflict_status_lbl;
+static char conflict_first_id[64];
+static uint64_t conflict_seen_events;
+static bool conflict_seen_valid;
 #define AGGR_TEXT T("sync.aggressive")
 #define AGGR_CONFIRM T("sync.aggressive_confirm")
 
@@ -1707,6 +1711,80 @@ static void sync_refresh_cb(lv_timer_t * t)
     lv_label_set_text(sync_log, log);
 }
 
+static void conflict_refresh(void)
+{
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_conflict *rows = NULL;
+    size_t n = 0, total = 0;
+    char text[1200];
+    size_t used = 0;
+
+    if(conflict_lbl == NULL) return;
+    conflict_first_id[0] = '\0';
+    memset(&q, 0, sizeof(q));
+    q.limit = 16u;
+    (void)hc_arena_init(&a, 16u * 1024u, 128u * 1024u);
+    if(!net_view_conflicts(&q, &a, &rows, &n, &total)) {
+        lv_label_set_text(conflict_lbl, T("money.no_data"));
+        hc_arena_free(&a);
+        return;
+    }
+    if(total == 0) {
+        lv_label_set_text(conflict_lbl, T("sync.no_conflicts"));
+        hc_arena_free(&a);
+        return;
+    }
+    (void)SDL_snprintf(conflict_first_id, sizeof(conflict_first_id), "%s",
+        rows[0].id);
+    char count_text[96];
+    ui_fmt_n(count_text, sizeof(count_text), "sync.conflict_count", (long long)total);
+    used = (size_t)SDL_snprintf(text, sizeof(text), "%s\n", count_text);
+    for(size_t i = 0; i < n && used < sizeof(text); i++) {
+        char line[256];
+        const hc_i18n_arg ca[] = {
+            { "kind", rows[i].kind }, { "id", rows[i].id },
+            { "state", rows[i].state }
+        };
+        ui_fmt(line, sizeof(line), "sync.conflict_line", ca, 3u);
+        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
+            "%s — %.120s\n", line, rows[i].detail);
+    }
+    hc_arena_free(&a);
+    lv_label_set_text(conflict_lbl, text);
+}
+
+static void conflict_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+    net_status(&st);
+    if(conflict_seen_valid && st.events == conflict_seen_events) return;
+    conflict_seen_events = st.events;
+    conflict_seen_valid = true;
+    conflict_refresh();
+}
+
+static void conflict_choice_cb(lv_event_t * e)
+{
+    const char *choice = (const char *)lv_event_get_user_data(e);
+    char err[256];
+
+    if(conflict_first_id[0] == '\0' || choice == NULL) return;
+    if(net_record_conflict_resolve(conflict_first_id, choice, NULL, err,
+        sizeof(err))) {
+        lv_label_set_text(conflict_status_lbl, T("sync.conflict_done"));
+        conflict_seen_valid = false;
+        conflict_refresh();
+    }
+    else {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "sync.conflict_failed", wa, 1u);
+        lv_label_set_text(conflict_status_lbl, why);
+    }
+}
+
 static void build_sync(lv_obj_t * parent)
 {
     lv_obj_set_style_pad_all(parent, 8, 0);
@@ -1719,6 +1797,32 @@ static void build_sync(lv_obj_t * parent)
     lv_label_set_long_mode(sync_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sync_status, LV_PCT(100));
     lv_obj_set_style_text_color(sync_status, lv_palette_main(LV_PALETTE_GREY), 0);
+
+    lv_obj_t * ccap = lv_label_create(parent);
+    lv_label_set_text(ccap, T("sync.conflicts"));
+    lv_obj_set_style_text_color(ccap, lv_palette_main(LV_PALETTE_GREY), 0);
+    conflict_lbl = lv_label_create(parent);
+    lv_obj_set_width(conflict_lbl, LV_PCT(100));
+    lv_label_set_long_mode(conflict_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_t * crow = sync_row(parent);
+    (void)sync_button(crow, T("conflict.choice.recount"), 0);
+    (void)sync_button(crow, T("conflict.choice.keep"), 0);
+    (void)sync_button(crow, T("conflict.choice.wait"), 0);
+    lv_obj_t * cb = lv_obj_get_child(crow, 0);
+    lv_obj_add_event_cb(cb, conflict_choice_cb, LV_EVENT_CLICKED,
+        (void *)"recount");
+    cb = lv_obj_get_child(crow, 1);
+    lv_obj_add_event_cb(cb, conflict_choice_cb, LV_EVENT_CLICKED, (void *)"keep");
+    cb = lv_obj_get_child(crow, 2);
+    lv_obj_add_event_cb(cb, conflict_choice_cb, LV_EVENT_CLICKED, (void *)"wait");
+    conflict_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(conflict_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(conflict_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(conflict_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_label_set_text(conflict_status_lbl, "");
+    conflict_first_id[0] = '\0';
+    conflict_seen_valid = false;
+    ui_timer(conflict_refresh_cb, 700, NULL);
 
     clock_warn_lbl = lv_label_create(parent);
     lv_obj_set_width(clock_warn_lbl, LV_PCT(100));
@@ -2062,6 +2166,8 @@ static void lang_toggle_cb(lv_event_t * e)
     stock_seen_valid = false;
     money_seen_valid = false;
     wishes_seen_valid = false;
+    conflict_seen_valid = false;
+    conflict_first_id[0] = '\0';
     detail_id[0] = '\0';
     detail_title[0] = '\0';
     detail_unit[0] = '\0';

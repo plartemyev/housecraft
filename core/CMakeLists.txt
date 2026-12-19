@@ -55,6 +55,17 @@ add_library(hc_icu_data STATIC IMPORTED)
 set_target_properties(hc_icu_data PROPERTIES
 	IMPORTED_LOCATION "${HC_ICU_DIR}/lib/libicudata.a"
 )
+# zstd (BSD-3, third_party/zstd): snapshot compression (12 §8, 13 §4).
+file(GLOB HC_ZSTD_SOURCES
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/zstd/lib/common/*.c"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/zstd/lib/compress/*.c"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/zstd/lib/decompress/*.c"
+)
+add_library(hc_zstd STATIC ${HC_ZSTD_SOURCES})
+target_include_directories(hc_zstd PUBLIC
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/zstd/lib")
+target_compile_definitions(hc_zstd PRIVATE ZSTD_DISABLE_ASM)
+
 # SQLite (public domain, third_party/PIN): the amalgamation, built as it is
 # for the host and both ABIs — one storage engine on every device. The
 # options: no double-quoted strings, no memory statistics, nothing
@@ -110,7 +121,7 @@ add_library(hc_core STATIC
 	gen/hc_catalogs.c
 )
 target_include_directories(hc_core PUBLIC src gen)
-target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite
+target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite hc_zstd
 	hc_icu_i18n hc_icu_uc hc_icu_data)
 if(ANDROID)
 	target_link_libraries(hc_core PUBLIC c++_static c++abi m)
@@ -216,3 +227,10 @@ add_test(NAME view COMMAND test_view)
 add_executable(test_i18n tests/test_i18n.c)
 target_link_libraries(test_i18n PRIVATE hc_core hc_core_flags)
 add_test(NAME i18n COMMAND test_i18n)
+
+# Snapshots and pruning (13 §4, 10 §6, D52, D54): build, prune, fold over
+# the baseline, adopt, sequence-collision conflict.
+add_executable(test_snapshot tests/test_snapshot.c)
+target_link_libraries(test_snapshot PRIVATE hc_core hc_core_flags)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tmp")
+add_test(NAME snapshot COMMAND test_snapshot "${CMAKE_BINARY_DIR}/tmp")

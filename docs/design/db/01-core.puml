@@ -110,6 +110,18 @@ entity "proposal" as proposal {
    note : TEXT
 }
 
+entity "conflict" as conflict {
+  * id : TEXT <<PK>>
+  --
+  * kind : TEXT
+  * detail : JSON
+  * state : TEXT
+   choice : TEXT
+   note : TEXT
+   created_hlc : TEXT
+   resolved_hlc : TEXT
+}
+
 person |o--o{ app_user : "is"
 app_user |o--o{ device : "owns"
 device ||--o{ event : "authored by"
@@ -120,8 +132,8 @@ app_user |o--o{ proposal : "approved or rejected by"
 
 legend right
  Most tables are projections folded from the event log; <b>event</b>,
- <b>blob</b> and <b>projection_cache</b> are the explicit non-event
- tables (db README; 13 §2).
+ <b>blob</b>, <b>projection_cache</b> and the <b>snapshot_*</b>
+ bookkeeping are the explicit non-event tables (db README; 13 §2).
  <b>translation</b> holds all display text of all records (09 §5).
  A tool's edits wait in <b>proposal</b> until a user approves them
  (08 §3, D24).

@@ -80,14 +80,17 @@ the bundle — and the mock data generator (14).
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
   actions, accounts, balances, transactions, orders, lots, units, wishes,
-  a purchase group and transforms, below) and `test_i18n` (catalogs,
-  fallback, plurals, formats, folding, collation); `state_text.h` is what
-  two replicas must hold the same.
+  a purchase group and transforms, below), `test_i18n` (catalogs,
+  fallback, plurals, formats, folding, collation) and `test_snapshot`
+  (snapshots, pruning, folding over the baseline, adoption and a sequence
+  collision conflict); `state_text.h` is what two replicas must hold the
+  same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
   `../third_party/libsodium.sh`; ICU4C (Unicode License v3), built out of
-  tree by `../third_party/icu.sh` with static data.
+  tree by `../third_party/icu.sh` with static data; zstd (BSD-3, snapshots),
+  built with the core from the vendored `lib/`.
 
 ## Event signatures (D60)
 
@@ -196,6 +199,51 @@ the next own sequence fall below a number: a phone that lost its log must
 not write an event under a `dev:seq` its peers hold with other content
 (13 §4). The client keeps the floor beside the store (`device.seq`), where a
 wipe cannot reach it.
+
+## Snapshots, pruning and conflicts (D52, D54; 13 §4, 10 §6)
+
+A snapshot is the state tables plus the clock of the log prefix they
+represent, in clear lines compressed with zstd (`hc_store_snapshot_write`,
+`hc_store_snapshot_prune`, `hc_store_snapshot_adopt` in `hc_store.h`). The
+lines are a header (`{"v":1,"schema":N,"max_hlc":"…","clock":{dev:seq}}`),
+then one `{"t":"table","r":[values…]}` per row, with every column as its
+text or null, and the stock baseline rows the fold needs (each stock
+level with the position of its latest count) generated on the fly. The
+file starts with the eight bytes `HCSNAP01`; a bad header, schema version
+or stream refuses it whole.
+
+Pruning (`hc_store_snapshot_prune`) writes the snapshot and deletes every
+event it covers: the log becomes empty, the boundary clock is kept in
+`snapshot_boundary`, the stock levels at the boundary in `snapshot_stock`,
+and the highest HLC in `snapshot_meta`. The vector clock reports the
+boundary as held, and this device's own sequence continues above it — a
+pruned phone never writes a sequence it lost. Later events fold over the
+baseline: the generated record statements keep the existing column when
+no event after the boundary carries the field, the hand-written stock, lot,
+unit, order and proposal statements do the same, and the stock level is
+the base level plus the deltas after the latest count of the baseline or
+log — order-independent among the post-boundary events (`test_snapshot`).
+
+Adopting a snapshot replaces the state tables with the snapshot's, sets
+the boundary and folds on top whatever local events the snapshot does not
+cover (their sequences are above the boundary or their device is absent
+from its clock); the retained events stay in the log and sync as usual.
+The database size (`hc_store_db_bytes`) feeds the D52 threshold — 1 GB or
+a tenth of the free storage, whichever is smaller — which the client's
+net thread checks after each store refresh (`maybe_snapshot_locked`): when
+the database passes it, the log is pruned to `snapshot.hcs` in the state
+directory.
+
+A `dev:seq` already held with different content (a restored phone writing
+under a sequence a peer kept) is not overwritten: the core records a
+deterministic `conflict` row (`kind = sequence_collision`, the local and
+incoming types and HLCs in `detail`, `state = open`) and keeps the
+original event. A user decides through `hc_action_conflict_resolve`
+(choices of `conflict.resolve`; the event is signed and folded by the
+`conflict.resolve` projection, which closes the row or leaves it
+`waiting`), and `hc_view_conflicts` lists what is open; the client's Sync
+tab shows them with Recount / Keep / Wait buttons. `kind.merge` remains
+stored and not folded until its redirect table arrives.
 
 ## The bundle (spike 3, 12 §13.3)
 
@@ -369,7 +417,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done
@@ -391,7 +439,8 @@ until you do):
 
 ```
 ./tmp/build-host/defgen --schema core/schema.sql --events core/events \
-    --projections core/projections.sql --catalogs core/catalogs \
+    --projections core/projections.sql \
+    --projections-snap core/projections_snap.sql --catalogs core/catalogs \
     --gen core/gen --puml docs/design/db
 plantuml -tsvg docs/design/db/*.puml
 ```

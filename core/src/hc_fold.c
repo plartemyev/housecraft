@@ -308,6 +308,44 @@ bool hc_fold_open(hc_fold ** out, hc_db *db, const char *const *records,
 	return true;
 }
 
+/* Drop the temporary views and carrier tables the objects sections made
+ * (the store's own queue tables stay), so the other projection text can
+ * open on the same connection. */
+static void drop_objects(hc_fold *f)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+	char names[128][64];
+	char types[128];
+	size_t n = 0;
+
+	if(!hc_db_prepare(f->db,
+		"SELECT type, name FROM sqlite_temp_master"
+		" WHERE type IN ('view', 'table')"
+		"   AND name NOT IN ('hc_queue', 'hc_folded')"
+		"   AND name NOT LIKE 'sqlite_%'", &tail, &st) || st == NULL) {
+		return;
+	}
+	while(n < 128u && hc_stmt_step(st)) {
+		const char *type = hc_stmt_text(st, 0);
+		const char *name = hc_stmt_text(st, 1);
+		if(type == NULL || name == NULL || strlen(name) >= 64u || type[0] == '\0') {
+			continue;
+		}
+		types[n] = type[0];
+		memcpy(names[n], name, strlen(name) + 1u);
+		n++;
+	}
+	(void)hc_stmt_reset(st);
+	hc_stmt_free(st);
+	for(size_t i = 0; i < n; i++) {
+		char sql[128];
+		(void)snprintf(sql, sizeof(sql), "DROP %s IF EXISTS \"%.60s\"",
+			types[i] == 'v' ? "VIEW" : "TABLE", names[i]);
+		(void)hc_db_exec(f->db, sql);
+	}
+}
+
 void hc_fold_close(hc_fold *f)
 {
 	if(f == NULL) {
@@ -318,6 +356,7 @@ void hc_fold_close(hc_fold *f)
 			hc_stmt_free(f->type[t].stmt[i]);
 		}
 	}
+	drop_objects(f);
 	free(f->text[0]);
 	free(f->text[1]);
 	free(f);

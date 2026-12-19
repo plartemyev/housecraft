@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/statvfs.h>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -57,6 +58,14 @@ void plat_today(char out[11])
         || strftime(out, 11, "%Y-%m-%d", &tm) != 10) {
         (void)snprintf(out, 11, "0000-00-00");
     }
+}
+
+uint64_t plat_free_bytes(void)
+{
+    struct statvfs vfs;
+
+    if(statvfs(plat_state_dir(), &vfs) != 0) return 0;
+    return (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
 }
 
 const char *plat_state_dir(void)

@@ -163,6 +163,22 @@ bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_order **rows, size_t *n, size_t *total);
 
+/* Conflicts needing a user's decision (D54): open and waiting ones, oldest
+ * first; detail is the JSON the core recorded (kind, devices, fields). */
+typedef struct {
+	const char *id;
+	const char *kind;
+	const char *detail;
+	const char *state;
+	const char *choice;
+	const char *note;
+	const char *created_hlc;
+	const char *resolved_hlc;
+} hc_view_conflict;
+
+bool hc_view_conflicts(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_conflict **rows, size_t *n, size_t *total);
+
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties
  * between equal names. Ids end up NUL-terminated in id. */
