@@ -48,6 +48,17 @@ uint64_t plat_mono_ms(void)
     return now - t0;
 }
 
+void plat_today(char out[11])
+{
+    time_t now = time(NULL);
+    struct tm tm;
+
+    if(now == (time_t)-1 || localtime_r(&now, &tm) == NULL
+        || strftime(out, 11, "%Y-%m-%d", &tm) != 10) {
+        (void)snprintf(out, 11, "0000-00-00");
+    }
+}
+
 const char *plat_state_dir(void)
 {
 #ifdef __ANDROID__

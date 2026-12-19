@@ -16,6 +16,10 @@
 uint64_t plat_unix_ms(void);
 uint64_t plat_mono_ms(void);
 
+/* Today's calendar date in the device's time zone: YYYY-MM-DD, for the
+ * business date of an entry (02 §1). */
+void plat_today(char out[11]);
+
 /* The directory of the spike's state: the key, the device id, the events,
  * the peers. Android: the application's files directory, asked of the
  * bridge. Host: HC_NET_DIR, else tmp/net under the working directory. */

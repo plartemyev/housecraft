@@ -15,7 +15,9 @@ into the app afterwards.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
   (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
   the flush uploads into, input, filesystem, fonts), `screens.c` (the
-  spike screens, the fourth being the Sync tab and the fifth Pairing); and the net code of spike 2:
+  tabs: Stock and Entry read and write the store through the core's
+  `hc_view` and `hc_action`, the third is the Photo spike screen, the
+  fourth Sync and the fifth Pairing); and the net code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
   searches, and since spike 3 the owner of the store; `net.h` carries the
   ports and the group address), `session.c` (one synchronisation session
@@ -453,3 +455,14 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
+- **The interface reads the store (14 §6).** The Stock tab's placeholder
+  rows are gone: it shows the live kinds from `hc_view_kinds` (Russian name
+  with English fallback, base unit, stock on hand summed over locations;
+  units counted for unit-tracked kinds), a window of 64 rows at a time,
+  refilled as the list scrolls and reloaded when the event count moves. The
+  Entry tab's fields resolve the typed kind name and place code through
+  `hc_view_find_kind`/`hc_view_find_location` and record a count through
+  `hc_action_count` as a signed `stock.count` event; the status line says
+  what happened. Not yet exercised on the baseline device; the host run
+  against a store folded from the `tiny` profile (232 events) painted the
+  list, and `core/tests/test_view` covers the read side and the action.

@@ -12,7 +12,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "hc_arena.h"
 #include "hc_handshake.h"
+#include "hc_view.h"
 
 /* The ports of the private announcement and the listener (12 §7.2): chosen
  * in the second spike; unassigned at the time and out of the ephemeral
@@ -115,6 +117,22 @@ void net_pair_auto(void);
  * device's future-stamped events after the clock is corrected. */
 void net_open_time_settings(void);
 void net_clock_repair(void);
+
+/* The interface's read side (../core/src/hc_view.h), under the store's
+ * lock; the rows live in a. False when the store is not open or the query
+ * failed. */
+bool net_view_kinds(const hc_view_query *q, hc_arena *a,
+    const hc_view_kind **rows, size_t *n, size_t *total);
+bool net_view_locations(const hc_view_query *q, hc_arena *a,
+    const hc_view_location **rows, size_t *n, size_t *total);
+bool net_view_find_kind(const hc_view_query *q, const char *text,
+    char *id, size_t cap);
+bool net_view_find_location(const char *text, char *id, size_t cap);
+
+/* One stock count typed on the phone (../core/src/hc_action.h): the core
+ * checks the references and emits the signed event. */
+bool net_record_count(const char *kind, const char *loc, long long qty,
+    const char *counted_on, char *err, size_t errsz);
 
 void net_status(hc_net_status *st);
 

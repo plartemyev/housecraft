@@ -1,11 +1,13 @@
-/* screens.c — the screens of the spikes (12 §13):
+/* screens.c — the tabs of the client (12 §13):
  *
- *   1. a list of five thousand rows, scrolled;
- *   2. a form with text fields, filled through the system keyboard in
- *      Russian and English, with a photograph beside it;
- *   3. the photograph on its own, full width;
+ *   1. Stock: the live kinds from the store (hc_view.h), localized and
+ *      virtualized;
+ *   2. Entry: a count form whose typed kind and place resolve through the
+ *      store and whose save emits a signed stock.count (hc_action.h);
+ *   3. the photograph of the interface spike, full width;
  *   4. the synchronisation of spike 2: what the net thread does, and
- *      the commands that can be given to it.
+ *      the commands that can be given to it;
+ *   5. pairing.
  *
  * All names here are generic inventory words, nothing from private/.
  */
@@ -13,48 +15,16 @@
 #include "screens.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "bridge.h"
 #include "net.h"
 #include "platform.h"
 
-#define ROWS 5000U
 #define PHOTO_PATH "A:photo.png"
-
-typedef struct {
-    const char * ru;
-    const char * en;
-} item_t;
-
-static const item_t ITEMS[] = {
-    { "Мука пшеничная",      "Wheat flour" },
-    { "Сахар",               "Sugar" },
-    { "Рис",                 "Rice" },
-    { "Крупа гречневая",     "Buckwheat" },
-    { "Масло растительное",  "Vegetable oil" },
-    { "Соль",                "Salt" },
-    { "Макароны",            "Pasta" },
-    { "Консервы мясные",     "Canned meat" },
-    { "Чай",                 "Tea" },
-    { "Спички",              "Matches" },
-    { "Свечи",               "Candles" },
-    { "Батарейки",           "Batteries" },
-    { "Гвозди 80 мм",        "Nails 80 mm" },
-    { "Саморезы 3.5x35",     "Screws 3.5x35" },
-    { "Верёвка",             "Rope" },
-    { "Плёнка полиэтилен",   "Plastic sheet" },
-    { "Моторное масло",      "Motor oil" },
-    { "Фильтр масляный",     "Oil filter" },
-    { "Антифриз",            "Antifreeze" },
-    { "Изолента",            "Insulating tape" },
-    { "Лампа накаливания",   "Incandescent lamp" },
-    { "Трос буксировочный",  "Tow rope" },
-    { "Домкрат",             "Jack" },
-    { "Насос",               "Pump" },
-};
-#define ITEM_COUNT (sizeof(ITEMS) / sizeof(ITEMS[0]))
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
@@ -70,54 +40,136 @@ static void tabs_timer_cb(lv_timer_t * t)
     }
 }
 
-/* ---------------- list (virtualized) ----------------
+/* ---------------- list (virtualized, from the store) ----------------
  *
  * The spike's first attempt used lv_table with 5,000 rows: filling it
  * costs seconds (lv_table re-measures the text of every cell it is
  * given), which is a finding in itself — the real client needs a
- * virtualized list. So the list here is a scrollable container with one
- * spacer child standing for all 5,000 rows, and a pool of POOL_ROWS row
- * widgets that cover only the visible range; on every scroll event the
- * pool is reassigned to the rows in view. */
+ * virtualized list. The list here is a scrollable container with one
+ * spacer child standing for all rows, and a pool of POOL_ROWS row widgets
+ * that cover only the visible range; on every scroll event the pool is
+ * reassigned to the rows in view. Its rows are the live kinds of the
+ * store (../core/src/hc_view.h), read a window at a time and refreshed
+ * when the store's event count moves (14 §6: the tiny profile replaces
+ * the spike's placeholder rows). */
 
 #define ROW_H 56
 #define POOL_ROWS 40U   /* covers the viewport plus a margin, bounded */
+#define STOCK_WINDOW 64U
 
 typedef struct {
     lv_obj_t * row;
-    lv_obj_t * ru;
-    lv_obj_t * en;
+    lv_obj_t * name;
     lv_obj_t * qty;
-    int32_t idx;        /* which row this slot shows, -1 when free */
+    int32_t idx;        /* absolute row in the store's list, -1 when free */
 } pool_row_t;
 
 static pool_row_t pool[POOL_ROWS];
 static lv_obj_t * list_scroll;
+static lv_obj_t * stock_spacer;
+static lv_obj_t * stock_empty;
+static hc_arena stock_arena;
+static const hc_view_kind * stock_rows;
+static size_t stock_n, stock_total, stock_start;
+static bool stock_loading;
+static bool stock_seen_valid;
+static uint64_t stock_seen_events;
 
-static void row_labels_fill(pool_row_t * p, uint32_t r)
+static void stock_query_init(hc_view_query * q, size_t offset, size_t limit)
 {
-    const item_t * it = &ITEMS[r % ITEM_COUNT];
-    char no[8];
-    char qty[8];
-    (void)snprintf(no, sizeof(no), "%u", (unsigned)(r + 1U));
-    (void)snprintf(qty, sizeof(qty), "%u", (unsigned)((r * 13U) % 97U) + 1U);
+    memset(q, 0, sizeof(*q));
+    q->langs[0] = "ru";
+    q->langs[1] = "en";
+    q->n_langs = 2u;
+    q->offset = offset;
+    q->limit = limit;
+}
 
-    lv_label_set_text_fmt(p->ru, "%u %s", (unsigned)(r + 1U), it->ru);
-    lv_label_set_text(p->en, it->en);
+static void stock_pool_reset(void)
+{
+    for(uint32_t i = 0; i < POOL_ROWS; i++) {
+        pool[i].idx = -1;
+        lv_obj_set_hidden(pool[i].row, true);
+    }
+}
+
+static bool stock_load(size_t start)
+{
+    hc_view_query q;
+    hc_arena next;
+    const hc_view_kind * rows = NULL;
+    size_t n = 0, total = 0;
+
+    stock_query_init(&q, start, STOCK_WINDOW);
+    (void)hc_arena_init(&next, 16u * 1024u, 512u * 1024u);
+    if(!net_view_kinds(&q, &next, &rows, &n, &total)) {
+        hc_arena_free(&next);
+        return false;
+    }
+    hc_arena_free(&stock_arena);
+    stock_arena = next;
+    stock_rows = rows;
+    stock_n = n;
+    stock_total = total;
+    stock_start = start;
+    return true;
+}
+
+static void stock_row_fill(pool_row_t * p, size_t absolute)
+{
+    const hc_view_kind * k = &stock_rows[absolute - stock_start];
+    char qty[96];
+
+    if(k->on_hand < 0) {
+        (void)SDL_snprintf(qty, sizeof(qty), "%lld %s  !",
+            (long long)k->on_hand, k->base_unit);
+    }
+    else {
+        (void)SDL_snprintf(qty, sizeof(qty), "%lld %s",
+            (long long)k->on_hand, k->base_unit);
+    }
+    lv_label_set_text(p->name, k->name);
     lv_label_set_text(p->qty, qty);
 }
 
 static void list_refill(void)
 {
-    if(list_scroll == NULL) return;
+    if(list_scroll == NULL || stock_loading) return;
+    if(stock_total == 0 || stock_rows == NULL) {
+        stock_pool_reset();
+        return;
+    }
     int32_t sy = lv_obj_get_scroll_y(list_scroll);
     int32_t vh = lv_obj_get_height(list_scroll);
     if(vh <= 0) return;
 
-    int32_t need_first = sy / ROW_H - 2;
-    int32_t need_last = (sy + vh - 1) / ROW_H + 2;
+    int64_t need_first = (int64_t)sy / ROW_H - 2;
+    int64_t need_last = ((int64_t)sy + vh - 1) / ROW_H + 2;
     if(need_first < 0) need_first = 0;
-    if(need_last > (int32_t)ROWS - 1) need_last = (int32_t)ROWS - 1;
+    if((size_t)need_last >= stock_total) need_last = (int64_t)stock_total - 1;
+    if(need_first > need_last) {
+        stock_pool_reset();
+        return;
+    }
+    const bool in_window = need_first >= (int64_t)stock_start
+        && (size_t)need_last < stock_start + stock_n;
+    if(!in_window) {
+        size_t start = (size_t)need_first;
+        if(start >= 4u) start -= 4u;
+        if(stock_total > STOCK_WINDOW && start > stock_total - STOCK_WINDOW) {
+            start = stock_total - STOCK_WINDOW;
+        }
+        stock_loading = true;
+        const bool ok = stock_load(start);
+        stock_loading = false;
+        stock_pool_reset();
+        if(!ok) return;
+        if(need_last >= (int64_t)(stock_start + stock_n)) {
+            need_last = (int64_t)(stock_start + stock_n) - 1;
+        }
+        if(need_first < (int64_t)stock_start) need_first = (int64_t)stock_start;
+        if(need_first > need_last) return;
+    }
 
     bool kept[POOL_ROWS];
     for(uint32_t i = 0; i < POOL_ROWS; i++) {
@@ -127,8 +179,7 @@ static void list_refill(void)
             lv_obj_set_hidden(pool[i].row, true);
         }
     }
-
-    for(int32_t r = need_first; r <= need_last; r++) {
+    for(int64_t r = need_first; r <= need_last; r++) {
         bool shown = false;
         for(uint32_t i = 0; i < POOL_ROWS; i++) {
             if(kept[i] && pool[i].idx == r) {
@@ -139,9 +190,9 @@ static void list_refill(void)
         if(shown) continue;
         for(uint32_t i = 0; i < POOL_ROWS; i++) {
             if(pool[i].idx == -1) {
-                pool[i].idx = r;
-                lv_obj_set_y(pool[i].row, r * ROW_H);
-                row_labels_fill(&pool[i], (uint32_t)r);
+                pool[i].idx = (int32_t)r;
+                lv_obj_set_y(pool[i].row, (int32_t)r * ROW_H);
+                stock_row_fill(&pool[i], (size_t)r);
                 lv_obj_set_hidden(pool[i].row, false);
                 break;
             }
@@ -155,14 +206,78 @@ static void list_on_scroll(lv_event_t * e)
     list_refill();
 }
 
+static size_t stock_window_for(size_t row, size_t total)
+{
+    if(row >= 4u) row -= 4u;
+    if(total > STOCK_WINDOW && row > total - STOCK_WINDOW) {
+        row = total - STOCK_WINDOW;
+    }
+    if(row >= total) row = 0;
+    return row;
+}
+
+static void stock_reload(size_t start, bool match_scroll)
+{
+    stock_loading = true;
+    bool ok = stock_load(start);
+    stock_loading = false;
+    if(ok && stock_n == 0 && stock_total > 0 && start > 0) {
+        stock_loading = true;
+        ok = stock_load(stock_window_for(stock_total, stock_total));
+        stock_loading = false;
+    }
+    if(!ok) {
+        stock_rows = NULL;
+        stock_n = 0;
+        stock_total = 0;
+        stock_start = 0;
+    }
+    if(stock_spacer != NULL) {
+        lv_obj_set_height(stock_spacer, (int32_t)(stock_total * ROW_H));
+    }
+    if(stock_empty != NULL) lv_obj_set_hidden(stock_empty, stock_total != 0);
+    stock_pool_reset();
+    if(match_scroll && ok && stock_total > 0 && list_scroll != NULL) {
+        int32_t sy = lv_obj_get_scroll_y(list_scroll);
+        size_t row = sy > 0 ? (size_t)sy / ROW_H : 0;
+        row = stock_window_for(row, stock_total);
+        if(row != stock_start) {
+            stock_loading = true;
+            (void)stock_load(row);
+            stock_loading = false;
+        }
+    }
+    list_refill();
+}
+
+static void stock_timer_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+
+    net_status(&st);
+    if(stock_seen_valid && st.events == stock_seen_events) return;
+    stock_seen_events = st.events;
+    stock_seen_valid = true;
+    size_t start = 0;
+    if(list_scroll != NULL) {
+        int32_t sy = lv_obj_get_scroll_y(list_scroll);
+        if(sy > 0) {
+            start = (size_t)sy / ROW_H;
+            if(start >= 4u) start -= 4u;
+        }
+    }
+    stock_reload(start, true);
+}
+
 static lv_obj_t * build_list(lv_obj_t * parent)
 {
-    lv_obj_t * spacer = lv_obj_create(parent);
-    lv_obj_set_size(spacer, 1, ROWS * ROW_H);
-    lv_obj_set_clickable(spacer, false);
-    lv_obj_set_scrollable(spacer, false);
-    lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(spacer, 0, 0);
+    stock_spacer = lv_obj_create(parent);
+    lv_obj_set_size(stock_spacer, 1, 0);
+    lv_obj_set_clickable(stock_spacer, false);
+    lv_obj_set_scrollable(stock_spacer, false);
+    lv_obj_set_style_bg_opa(stock_spacer, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(stock_spacer, 0, 0);
 
     for(uint32_t i = 0; i < POOL_ROWS; i++) {
         lv_obj_t * row = lv_obj_create(parent);
@@ -175,36 +290,100 @@ static lv_obj_t * build_list(lv_obj_t * parent)
          * the default text; keep them invisible until a row needs them. */
         lv_obj_set_hidden(row, true);
 
-        pool[i].ru = lv_label_create(row);
-        lv_obj_set_pos(pool[i].ru, 8, 6);
-        lv_obj_set_width(pool[i].ru, 160);
-        lv_label_set_long_mode(pool[i].ru, LV_LABEL_LONG_DOT);
-
-        pool[i].en = lv_label_create(row);
-        lv_obj_set_pos(pool[i].en, 172, 6);
-        lv_obj_set_width(pool[i].en, 120);
-        lv_label_set_long_mode(pool[i].en, LV_LABEL_LONG_DOT);
+        pool[i].name = lv_label_create(row);
+        lv_obj_set_pos(pool[i].name, 8, 6);
+        lv_obj_set_width(pool[i].name, 220);
+        lv_label_set_long_mode(pool[i].name, LV_LABEL_LONG_DOT);
 
         pool[i].qty = lv_label_create(row);
-        lv_obj_set_pos(pool[i].qty, 300, 6);
+        lv_obj_set_pos(pool[i].qty, 232, 6);
+        lv_obj_set_width(pool[i].qty, 116);
+        lv_obj_set_style_text_align(pool[i].qty, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_long_mode(pool[i].qty, LV_LABEL_LONG_DOT);
 
         pool[i].idx = -1;
         pool[i].row = row;
     }
 
+    stock_empty = lv_label_create(parent);
+    lv_label_set_text(stock_empty,
+        "Склад пуст или ещё не загружен.\nThe stock list is empty or not loaded yet.");
+    lv_obj_set_width(stock_empty, LV_PCT(100));
+    lv_label_set_long_mode(stock_empty, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(stock_empty, lv_palette_main(LV_PALETTE_GREY), 0);
+
     lv_obj_add_event_cb(parent, list_on_scroll, LV_EVENT_SCROLL, NULL);
     list_scroll = parent;
     lv_obj_update_layout(parent);
-    list_refill();
+    lv_timer_create(stock_timer_cb, 500, NULL);
+    stock_timer_cb(NULL);
     return parent;
 }
 
 /* ---------------- form ---------------- */
 
+static lv_obj_t * form_kind_ta, * form_place_ta, * form_qty_ta;
+static lv_obj_t * form_status;
+
+static void form_set_status(const char * text)
+{
+    if(form_status != NULL) lv_label_set_text(form_status, text);
+}
+
+static const char * trim_copy(const char * s, char * out, size_t cap)
+{
+    size_t len;
+    while(*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+    len = strlen(s);
+    while(len > 0 && (s[len - 1u] == ' ' || s[len - 1u] == '\t'
+        || s[len - 1u] == '\n' || s[len - 1u] == '\r')) {
+        len--;
+    }
+    if(len + 1u > cap) len = cap - 1u;
+    memcpy(out, s, len);
+    out[len] = '\0';
+    return out;
+}
+
 static void save_clicked_cb(lv_event_t * e)
 {
     (void)e;
-    SDL_Log("form: save pressed");
+    char kind_text[128], place_text[128], qty_text[32];
+    char kind_id[64], loc_id[64], date[11], err[256];
+
+    (void)trim_copy(lv_textarea_get_text(form_kind_ta), kind_text, sizeof(kind_text));
+    (void)trim_copy(lv_textarea_get_text(form_place_ta), place_text, sizeof(place_text));
+    (void)trim_copy(lv_textarea_get_text(form_qty_ta), qty_text, sizeof(qty_text));
+    if(kind_text[0] == '\0' || place_text[0] == '\0' || qty_text[0] == '\0') {
+        form_set_status("Заполните все поля / Fill in all three fields");
+        return;
+    }
+    char * end = NULL;
+    errno = 0;
+    long long qty = strtoll(qty_text, &end, 10);
+    if(errno != 0 || end == qty_text || *end != '\0' || qty < 0) {
+        form_set_status("Количество должно быть целым числом / Enter a whole count");
+        return;
+    }
+    hc_view_query q;
+    stock_query_init(&q, 0, 1);
+    if(!net_view_find_kind(&q, kind_text, kind_id, sizeof(kind_id))) {
+        form_set_status("Вид не найден / Kind not found");
+        return;
+    }
+    if(!net_view_find_location(place_text, loc_id, sizeof(loc_id))) {
+        form_set_status("Место не найдено / Place not found");
+        return;
+    }
+    plat_today(date);
+    if(net_record_count(kind_id, loc_id, qty, date, err, sizeof(err))) {
+        form_set_status("Отсчёт записан / Count recorded");
+    }
+    else {
+        char why[384];
+        (void)SDL_snprintf(why, sizeof(why), "Не записано / Not recorded: %s", err);
+        form_set_status(why);
+    }
 }
 
 static lv_obj_t * add_field(lv_obj_t * parent, const char * label,
@@ -220,6 +399,9 @@ static lv_obj_t * add_field(lv_obj_t * parent, const char * label,
         lv_textarea_set_accepted_chars(ta, "0123456789");
         lv_textarea_set_max_length(ta, 9);
     }
+    else {
+        lv_textarea_set_max_length(ta, 120);
+    }
     lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
     bridge_group_add(ta);
     return ta;
@@ -227,14 +409,22 @@ static lv_obj_t * add_field(lv_obj_t * parent, const char * label,
 
 static void build_form(lv_obj_t * parent)
 {
-    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_column(parent, 10, 0);
+    lv_obj_set_style_pad_row(parent, 8, 0);
+
+    lv_obj_t * row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
 
     /* the photograph beside the form */
-    lv_obj_t * col_photo = lv_obj_create(parent);
+    lv_obj_t * col_photo = lv_obj_create(row);
     lv_obj_set_size(col_photo, 150, LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(col_photo, 0, 0);
     lv_obj_set_style_bg_opa(col_photo, LV_OPA_TRANSP, 0);
@@ -251,32 +441,31 @@ static void build_form(lv_obj_t * parent)
     lv_label_set_text(cap, "Фото места / Where it is");
 
     /* the fields */
-    lv_obj_t * col_form = lv_obj_create(parent);
-    lv_obj_set_size(col_form, LV_PCT(70), LV_SIZE_CONTENT);
+    lv_obj_t * col_form = lv_obj_create(row);
+    lv_obj_set_size(col_form, 180, LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(col_form, 0, 0);
     lv_obj_set_style_bg_opa(col_form, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(col_form, 0, 0);
     lv_obj_set_flex_flow(col_form, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col_form, 6, 0);
-    lv_obj_set_width(col_form, 180);
 
-    add_field(col_form, "Название / Name", false);
-    add_field(col_form, "Место / Where", false);
-    add_field(col_form, "Количество / Count", true);
-
-    lv_obj_t * unit = lv_dropdown_create(col_form);
-    lv_dropdown_set_options(unit, "кг\nл\nшт\nm");
-    lv_obj_set_width(unit, LV_PCT(100));
-    lv_obj_add_event_cb(unit, bridge_textarea_event_cb, LV_EVENT_FOCUSED, NULL);
-    bridge_group_add(unit);
+    form_kind_ta = add_field(col_form, "Название вида / Kind", false);
+    form_place_ta = add_field(col_form, "Код места / Place code", false);
+    form_qty_ta = add_field(col_form, "Количество / Count", true);
 
     lv_obj_t * save = lv_button_create(col_form);
     lv_obj_set_width(save, LV_PCT(100));
     lv_obj_t * save_label = lv_label_create(save);
-    lv_label_set_text(save_label, "Сохранить / Save");
+    lv_label_set_text(save_label, "Записать отсчёт / Record count");
     lv_obj_center(save_label);
     lv_obj_add_event_cb(save, save_clicked_cb, LV_EVENT_CLICKED, NULL);
     bridge_group_add(save);
+
+    form_status = lv_label_create(parent);
+    lv_obj_set_width(form_status, LV_PCT(100));
+    lv_label_set_long_mode(form_status, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(form_status, lv_palette_main(LV_PALETTE_GREY), 0);
+    form_set_status("Введите вид, код места и количество / Enter a kind, a place code and a count");
 }
 
 /* ---------------- photo ---------------- */

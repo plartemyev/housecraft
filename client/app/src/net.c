@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "hc_action.h"
 #include "hc_announce.h"
 #include "hc_buf.h"
 #include "hc_bundle.h"
@@ -34,6 +35,7 @@
 #include "hc_id.h"
 #include "hc_seal.h"
 #include "hc_store.h"
+#include "hc_view.h"
 #include "peers.h"
 #include "platform.h"
 #include "session.h"
@@ -1434,6 +1436,69 @@ void net_pair_request(uint32_t addr, const char *code)
         pair_wanted = true;
         pthread_mutex_unlock(&st_mu);
     }
+}
+
+/* ---------------- the interface's read side ---------------- */
+
+bool net_view_kinds(const hc_view_query *q, hc_arena *a,
+    const hc_view_kind **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_kinds(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_locations(const hc_view_query *q, hc_arena *a,
+    const hc_view_location **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_locations(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_find_kind(const hc_view_query *q, const char *text,
+    char *id, size_t cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_find_kind(store, q, text, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_find_location(const char *text, char *id, size_t cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_find_location(store, text, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_record_count(const char *kind, const char *loc, long long qty,
+    const char *counted_on, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_count(store, plat_unix_ms(), kind, NULL, loc, qty,
+        counted_on, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
 }
 
 
