@@ -932,14 +932,17 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      serial and status, in location code order; open accounts come with
      their type, currency, exponent and balance (their live splits sum),
      transactions come newest first with date, payee or origin and positive
-     total, lookups resolve account names, lots by batch code or id and
+     total, wishes list kind names in wanted/ordered/received/cancelled
+     order, lookups resolve account names, lots by batch code or id and
      units by serial or id, and the inbox is the first live inbox
      location. `hc_action_count`,
      `hc_action_stock_in`, `hc_action_stock_out` and `hc_action_move`
      check the kind, places, optional lot, reason and quantity and emit
      one signed event; `hc_action_lot_open` opens a live lot and
      `hc_action_unit_move` moves a live unit to a place with an optional
-     live holder and unit status. `hc_action_purchase` writes a one-item
+     live holder and unit status; `hc_action_wish_add` adds a wanted wish
+     and `hc_action_wish_status` changes its status while leaving optional
+     fields alone. `hc_action_purchase` writes a one-item
      purchase as one group and one transaction: order, line, transaction
      and two splits, payment link, delivery and line, the lot or unit the
      line creates, and `stock.in` with reason `purchase` for a bulk or lot
@@ -948,15 +951,15 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      client's Stock tab reads 64-row windows of `hc_view_kinds` and
      reloads when the event count moves; tapping a row shows that kind's
      places below the list; its Money tab shows the account balances and
-     the newest transactions in each currency's exponent. Its Entry tab
-     resolves the typed kind, places, accounts, lots and units and records
-     a count, a receipt, a write-off, a put-away move, a unit move, a lot
-     opening or a purchase, choosing the reason from the event's enum; a
-     purchase price is typed in major units and converted with the paying
-     account's currency exponent.
-     `test_view` covers the read side, every action and a purchase group;
-     the host ran the tabs on a store folded from the `tiny` profile (232
-     events), not yet on the baseline device.
+     the newest transactions in each currency's exponent; its Wishes tab
+     adds wanted items and lists them. Its Entry tab resolves the typed
+     kind, places, accounts, lots and units and records a count, a receipt,
+     a write-off, a put-away move, a unit move, a lot opening or a
+     purchase, choosing the reason from the event's enum; a purchase price
+     is typed in major units and converted with the paying account's
+     currency exponent. `test_view` covers the read side, every action, a
+     purchase group and wishes; the host ran the tabs on a store folded
+     from the `tiny` profile (232 events), not yet on the baseline device.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and
