@@ -40,6 +40,8 @@
 #define ACC2 U(4, 2)
 #define ACC3 U(4, 3)
 #define ACC4 U(4, 4)
+#define ACC5 U(4, 7)
+#define ACC6 U(4, 8)
 #define SUP0 U(4, 5)
 #define PERSON0 U(4, 6)
 
@@ -164,7 +166,9 @@ static bool setup(hc_store *s)
 		{ ACC1, "expense", "EUR", "Groceries", "Продукты", false },
 		{ ACC2, "asset", "USD", "Bank, dollars", "Банк, доллары", false },
 		{ ACC3, "expense", "USD", "Groceries, dollars", "Продукты, доллары", false },
-		{ ACC4, "asset", "EUR", "Old cash", "Старые наличные", true }
+		{ ACC4, "asset", "EUR", "Old cash", "Старые наличные", true },
+		{ ACC5, "in_transit", "EUR", "In transit", "В пути", false },
+		{ ACC6, "in_transit", "USD", "In transit, dollars", "В пути, доллары", false }
 	};
 	for(size_t i = 0; i < sizeof(accounts) / sizeof(accounts[0]); i++) {
 		(void)snprintf(pay, sizeof(pay),
@@ -633,7 +637,7 @@ static void test_accounts(hc_store *s)
 	q.limit = 10;
 	expect(hc_view_accounts(s, &q, &a, &rows, &n, &total),
 		"hc_view_accounts", hc_store_error(s));
-	expect(n == 4u && total == 4u, "open accounts", "not four open accounts");
+	expect(n == 6u && total == 6u, "open accounts", "not six open accounts");
 	const hc_view_account *r = find_account_row(rows, n, ACC0);
 	expect(r != NULL && strcmp(r->name, "Наличные") == 0
 		&& strcmp(r->name_lang, "ru") == 0 && strcmp(r->type, "asset") == 0
@@ -736,8 +740,8 @@ static void test_purchase(hc_store *s)
 	expect(hc_action_purchase(s, 7100u, &base, err, sizeof(err)),
 		"bulk purchase", err);
 	hc_store_info(s, &after);
-	expect(after.events == before.events + 9u,
-		"a bulk purchase is nine events", "wrong event count");
+	expect(after.events == before.events + 12u,
+		"a bulk purchase is twelve events", "wrong event count");
 	expect_level(s, K0, "", L1, 610, "the bulk purchase adds stock");
 	expect_text(s,
 		"SELECT status, currency, COALESCE(supplier_id, '') FROM purchase_order",
@@ -745,18 +749,19 @@ static void test_purchase(hc_store *s)
 	expect_text(s,
 		"SELECT qty, unit_price_minor, received_qty, currency FROM order_line",
 		"10\t25\t10\tEUR\n", "the order line row");
-	expect_text(s, "SELECT count(*) FROM \"transaction\"", "1\n",
-		"one transaction");
+	expect_text(s, "SELECT count(*) FROM \"transaction\"", "2\n",
+		"payment and delivery transactions");
 	expect_text(s,
-		"SELECT account_id, amount_minor FROM split ORDER BY amount_minor",
-		ACC0 "\t-250\n" ACC1 "\t250\n", "the two splits");
+		"SELECT account_id, amount_minor FROM split ORDER BY amount_minor, account_id",
+		ACC0 "\t-250\n" ACC5 "\t-250\n" ACC1 "\t250\n" ACC5 "\t250\n",
+		"payment into in transit and delivery out of it");
 	expect_text(s, "SELECT count(*) FROM order_payment", "1\n",
 		"the payment links the order");
 	expect_text(s, "SELECT count(*) FROM delivery", "2\n",
 		"the purchase adds a delivery");
 	expect_text(s,
 		"SELECT count(*) FROM event WHERE grp = (SELECT grp FROM event"
-		" WHERE type = 'stock.in' ORDER BY seq DESC LIMIT 1)", "9\n",
+		" WHERE type = 'stock.in' ORDER BY seq DESC LIMIT 1)", "12\n",
 		"the purchase shares one group");
 
 	hc_action_purchase_t lot = base;
@@ -769,8 +774,8 @@ static void test_purchase(hc_store *s)
 	expect(hc_action_purchase(s, 7200u, &lot, err, sizeof(err)),
 		"lot purchase", err);
 	hc_store_info(s, &after);
-	expect(after.events == before.events + 9u,
-		"a lot purchase is nine events", "wrong event count");
+	expect(after.events == before.events + 12u,
+		"a lot purchase is twelve events", "wrong event count");
 	expect_text(s,
 		"SELECT qty_initial, batch_code, expires_on, unit_cost_minor, currency"
 		" FROM lot WHERE id <> '" LOT1 "'",
@@ -789,7 +794,7 @@ static void test_purchase(hc_store *s)
 	expect(hc_action_purchase(s, 7300u, &unit, err, sizeof(err)),
 		"unit purchase", err);
 	hc_store_info(s, &after);
-	expect(after.events == before.events + 8u,
+	expect(after.events == before.events + 11u,
 		"a unit purchase has no stock.in", "wrong event count");
 	expect_text(s,
 		"SELECT serial, status, price_minor, currency, current_location_id"
@@ -809,20 +814,25 @@ static void test_purchase(hc_store *s)
 	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
 	expect(hc_view_transactions(s, &q, &a, &txns, &n, &total),
 		"hc_view_transactions", hc_store_error(s));
-	expect(n == 3u && total == 3u, "three purchase transactions",
+	expect(n == 6u && total == 6u, "six purchase transactions",
 		"wrong count");
-	if(n == 3u) {
-		expect(txns[0].amount_minor == 9900 && txns[1].amount_minor == 1500
-			&& txns[2].amount_minor == 250, "newest transactions first",
-			"wrong order or totals");
-		expect(strcmp(txns[0].on, "2026-12-19") == 0
-			&& strcmp(txns[0].currency, "EUR") == 0
-			&& txns[0].exponent == 2
-			&& strcmp(txns[0].payee_id, SUP0) == 0
-			&& strcmp(txns[0].payee_name, "Магазин у дома") == 0
-			&& strcmp(txns[0].payee_name_lang, "ru") == 0
-			&& strcmp(txns[0].origin, "order") == 0,
-			"purchase transaction fields", "wrong fields");
+	if(n == 6u) {
+		long long sum = 0;
+		bool fields = true;
+		for(size_t i = 0; i < n; i++) {
+			sum += txns[i].amount_minor;
+			if(strcmp(txns[i].on, "2026-12-19") != 0
+				|| strcmp(txns[i].currency, "EUR") != 0
+				|| txns[i].exponent != 2
+				|| strcmp(txns[i].payee_id, SUP0) != 0
+				|| strcmp(txns[i].payee_name, "Магазин у дома") != 0
+				|| strcmp(txns[i].payee_name_lang, "ru") != 0) {
+				fields = false;
+			}
+		}
+		expect(sum == 2ll * 11650ll, "purchase transaction totals",
+			"wrong total");
+		expect(fields, "purchase transaction fields", "wrong fields");
 	}
 	hc_arena_free(&a);
 
@@ -839,6 +849,9 @@ static void test_purchase(hc_store *s)
 	acc = find_account_row(accounts, n, ACC2);
 	expect(acc != NULL && acc->balance_minor == 0,
 		"an untouched account balance", "not zero");
+	acc = find_account_row(accounts, n, ACC5);
+	expect(acc != NULL && acc->balance_minor == 0,
+		"in-transit cleared by the delivery", "not zero");
 	hc_arena_free(&a);
 
 	const hc_view_order *orders = NULL;

@@ -96,7 +96,11 @@ Unicode case folding; the language button on the Stock tab switches it.
 Snapshots are state-plus-clock files compressed with zstd; a phone prunes
 its log at the D52 threshold (1 GB or a tenth of the free storage), folds
 later events over the snapshot baseline, and a sequence collision is
-recorded as a conflict for the user to decide on the Sync tab (D52, D54). The interface now
+recorded as a conflict for the user to decide on the Sync tab (D52, D54).
+Orders are first-class: create an open order, pay into the per-currency
+in-transit account, deliver later in whole or in part out of it; a basket
+is confirmed once (order, payment, delivery and stock in one group), and
+single-item purchase goes the same way (D23, 07 §2–4). The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances, the newest transactions and orders; the Wishes tab

@@ -65,6 +65,82 @@ typedef struct {
 bool hc_action_purchase(hc_store *s, uint64_t now_ms,
 	const hc_action_purchase_t *p, char *err, size_t errsz);
 
+/* A basket: several lines, one order, one payment transaction (paying
+ * account to the in-transit account) and one delivery transaction (each
+ * line's expense account from in-transit), and the stock received, all in
+ * one group of events (07 §4). The per-line expense account is optional
+ * and falls back to the basket's; batch/expiry only on a lot-tracked kind,
+ * a serial only on a unit-tracked one (qty 1 per line, as for a single
+ * purchase). */
+#define HC_ACTION_BASKET_MAX 64u
+typedef struct {
+	const char *kind;
+	long long qty;
+	long long unit_price_minor;
+	const char *expense_account; /* optional: the basket's */
+	const char *batch_code;      /* optional */
+	const char *expires_on;      /* optional */
+	const char *serial;          /* optional */
+} hc_action_basket_line_t;
+
+typedef struct {
+	const char *paying_account;
+	const char *expense_account;
+	const char *supplier; /* optional */
+	const char *inbox;
+	const char *on;       /* YYYY-MM-DD */
+	const hc_action_basket_line_t *lines;
+	size_t n_lines;
+} hc_action_basket_t;
+
+bool hc_action_basket(hc_store *s, uint64_t now_ms,
+	const hc_action_basket_t *b, char *err, size_t errsz);
+
+/* Orders paid before delivery (07 §2–3): create an open order with one or
+ * more lines, pay it (money into the in-transit account; amount_minor 0
+ * pays what is still unpaid), deliver all outstanding lines or one line
+ * and a quantity (one delivery with stock, lots/units and the expense from
+ * in-transit), or cancel it. */
+typedef struct {
+	const char *kind;
+	long long qty;
+	long long unit_price_minor;
+	const char *expense_account;
+} hc_action_order_line_in_t;
+
+typedef struct {
+	const char *on;
+	const char *supplier; /* optional */
+	const char *currency;
+	const hc_action_order_line_in_t *lines;
+	size_t n_lines;
+} hc_action_order_create_t;
+
+bool hc_action_order_create(hc_store *s, uint64_t now_ms,
+	const hc_action_order_create_t *o, char *order_id, size_t order_id_cap,
+	char *err, size_t errsz);
+bool hc_action_order_line_add(hc_store *s, uint64_t now_ms,
+	const char *order_id, const hc_action_order_line_in_t *line, char *err,
+	size_t errsz);
+bool hc_action_order_pay(hc_store *s, uint64_t now_ms, const char *order_id,
+	const char *paying_account, long long amount_minor, const char *on,
+	char *err, size_t errsz);
+typedef struct {
+	const char *order_line_id; /* NULL or empty: all outstanding lines */
+	long long qty;             /* 0: all remaining of the line */
+	const char *on;
+	const char *inbox;
+	const char *batch_code; /* optional */
+	const char *expires_on; /* optional */
+	const char *serial;     /* optional */
+} hc_action_deliver_t;
+
+bool hc_action_order_deliver(hc_store *s, uint64_t now_ms,
+	const char *order_id, const hc_action_deliver_t *d, char *err,
+	size_t errsz);
+bool hc_action_order_cancel(hc_store *s, uint64_t now_ms,
+	const char *order_id, char *err, size_t errsz);
+
 /* Start a lot's opened shelf life (02 §6.1) and move a durable unit to a
  * live location (02 §4.2): the optional holder must be a live person and
  * the optional status one of the unit states; both emit one signed event. */
@@ -115,6 +191,5 @@ bool hc_action_transform(hc_store *s, uint64_t now_ms,
 bool hc_action_conflict_resolve(hc_store *s, uint64_t now_ms,
 	const char *conflict, const char *choice, const char *note,
 	char *err, size_t errsz);
-
 
 #endif /* HC_ACTION_H */

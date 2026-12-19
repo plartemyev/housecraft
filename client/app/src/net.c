@@ -1781,6 +1781,116 @@ bool net_record_conflict_resolve(const char *conflict, const char *choice,
     return ok;
 }
 
+bool net_record_basket(const char *paying_account, const char *expense_account,
+    const char *inbox, const char *on, const char *const *kinds,
+    const long long *qtys, const long long *prices, size_t n_lines,
+    char *err, size_t errsz)
+{
+    hc_action_basket_line_t lines[HC_ACTION_BASKET_MAX];
+    hc_action_basket_t b;
+    bool ok;
+
+    if(store == NULL) return false;
+    if(n_lines == 0 || n_lines > HC_ACTION_BASKET_MAX) return false;
+    memset(lines, 0, sizeof(lines));
+    memset(&b, 0, sizeof(b));
+    for(size_t i = 0; i < n_lines; i++) {
+        lines[i].kind = kinds[i];
+        lines[i].qty = qtys[i];
+        lines[i].unit_price_minor = prices[i];
+    }
+    b.paying_account = paying_account;
+    b.expense_account = expense_account;
+    b.inbox = inbox;
+    b.on = on;
+    b.lines = lines;
+    b.n_lines = n_lines;
+    session_store_lock();
+    ok = hc_action_basket(store, plat_unix_ms(), &b, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_order_create(const char *on, const char *currency,
+    const char *kind, long long qty, long long unit_price_minor,
+    const char *expense_account, char *order_id, size_t cap,
+    char *err, size_t errsz)
+{
+    hc_action_order_create_t o;
+    hc_action_order_line_in_t line;
+    bool ok;
+
+    if(store == NULL) return false;
+    memset(&line, 0, sizeof(line));
+    memset(&o, 0, sizeof(o));
+    line.kind = kind;
+    line.qty = qty;
+    line.unit_price_minor = unit_price_minor;
+    line.expense_account = expense_account;
+    o.on = on;
+    o.currency = currency;
+    o.lines = &line;
+    o.n_lines = 1u;
+    session_store_lock();
+    ok = hc_action_order_create(store, plat_unix_ms(), &o, order_id, cap,
+        err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_order_pay(const char *order_id, const char *paying_account,
+    long long amount_minor, const char *on, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_order_pay(store, plat_unix_ms(), order_id, paying_account,
+        amount_minor, on, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_order_deliver(const char *order_id, const char *on,
+    const char *inbox, long long qty, const char *order_line_id,
+    const char *batch_code, const char *expires_on, const char *serial,
+    char *err, size_t errsz)
+{
+    hc_action_deliver_t d;
+    bool ok;
+
+    if(store == NULL) return false;
+    memset(&d, 0, sizeof(d));
+    d.order_line_id = order_line_id;
+    d.qty = qty;
+    d.on = on;
+    d.inbox = inbox;
+    d.batch_code = batch_code;
+    d.expires_on = expires_on;
+    d.serial = serial;
+    session_store_lock();
+    ok = hc_action_order_deliver(store, plat_unix_ms(), order_id, &d, err,
+        errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_order_cancel(const char *order_id, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_order_cancel(store, plat_unix_ms(), order_id, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
 /* Snapshot pruning (D52): called with the store lock held, after a change
  * and at start. The threshold is 1 GB or a tenth of the free space,
  * whichever is smaller; the snapshot file stays in the state directory. */

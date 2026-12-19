@@ -23,7 +23,7 @@
 #define MOCK_MODULE 2
 #define MOCK_CLASSES 4         /* food, household, workshop, tools */
 #define MOCK_CURRENCIES 2
-#define MOCK_ACCOUNTS 7
+#define MOCK_ACCOUNTS 9
 #define MOCK_LOCS 12
 #define MOCK_SUPPLIERS 2
 #define MOCK_KIND_MAX 20000

@@ -56,6 +56,14 @@ into the app afterwards.
   folds search text. The Stock tab has a language button (English /
   Русский) that stores the choice in `locale` in the state directory; a
   missing preference defaults to English (or `HC_LOCALE=ru` on the host).
+- Basket and Orders tabs (07 §4): Basket confirms a multiline list
+  `kind | qty | price` against a paying and expense account, with an
+  optional place; Orders creates an order from a kind, quantity, price,
+  expense account and currency, and acts on the newest open order (or one
+  matched by an id prefix): Pay, Deliver (all outstanding or one line,
+  with optional quantity, batch, expiry, serial and place), Cancel; the
+  list shows each order's id and status. Both pass through
+  `hc_action_basket`/`hc_action_order_*` and the in-transit account.
 - Snapshots and conflicts (D52, D54): the net thread prunes the log to
   `snapshot.hcs` in the state directory once the database passes the D52
   threshold (1 GB or a tenth of the free storage), and the Sync tab lists

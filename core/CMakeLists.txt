@@ -234,3 +234,8 @@ add_executable(test_snapshot tests/test_snapshot.c)
 target_link_libraries(test_snapshot PRIVATE hc_core hc_core_flags)
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tmp")
 add_test(NAME snapshot COMMAND test_snapshot "${CMAKE_BINARY_DIR}/tmp")
+
+# Orders, deliveries, basket and in-transit money (07 §2–4, D23).
+add_executable(test_orders tests/test_orders.c)
+target_link_libraries(test_orders PRIVATE hc_core hc_core_flags)
+add_test(NAME orders COMMAND test_orders)

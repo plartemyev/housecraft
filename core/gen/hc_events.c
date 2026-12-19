@@ -37,7 +37,7 @@ bool hc_ev_decode_account_delete(hc_arena *a, const char *json, size_t len, hc_e
 }
 
 /* ---- account.upsert ---- */
-static const char *const hc_ev_account_upsert_codec_type_enum[] = {"asset", "liability", "income", "expense", "equity"};
+static const char *const hc_ev_account_upsert_codec_type_enum[] = {"asset", "in_transit", "liability", "income", "expense", "equity"};
 static const hc_prop_t hc_ev_account_upsert_codec_props[] = {
 	{ .key = "id", .kind = HC_F_STRING,
 		.off = offsetof(hc_ev_account_upsert_t, id),
@@ -54,7 +54,7 @@ static const hc_prop_t hc_ev_account_upsert_codec_props[] = {
 	{ .key = "type", .kind = HC_F_STRING,
 		.off = offsetof(hc_ev_account_upsert_t, type),
 		.required = true,
-		.enum_vals = hc_ev_account_upsert_codec_type_enum, .n_enum = 5,
+		.enum_vals = hc_ev_account_upsert_codec_type_enum, .n_enum = 6,
 	},
 	{ .key = "currency", .kind = HC_F_STRING,
 		.off = offsetof(hc_ev_account_upsert_t, currency),

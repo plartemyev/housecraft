@@ -142,7 +142,7 @@ static void dropdown_set_keys(lv_obj_t *dd, const char *const *keys, size_t n)
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
-#define TAB_COUNT 7U
+#define TAB_COUNT 9U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -685,6 +685,15 @@ static const char * trim_copy(const char * s, char * out, size_t cap)
  * becomes 1250 minor units; no sign, no trailing dot, no extra decimals. */
 static bool parse_amount(const char * s, long long exponent, long long * out)
 {
+    char norm[32];
+    size_t slen = strlen(s);
+    if(slen >= sizeof(norm)) return false;
+    for(size_t k = 0; k <= slen; k++) norm[k] = s[k];
+    if(strchr(norm, '.') == NULL) {
+        char *comma = strchr(norm, ',');
+        if(comma != NULL) *comma = '.';
+    }
+    s = norm;
     const size_t len = strlen(s);
     long long whole = 0, frac = 0, pow10 = 1;
     size_t i = 0, frac_digits = 0;
@@ -1310,6 +1319,557 @@ static void build_money(lv_obj_t * parent)
     lv_label_set_long_mode(money_lbl, LV_LABEL_LONG_WRAP);
     ui_timer(money_refresh_cb, 500, NULL);
     money_refresh_cb(NULL);
+}
+
+/* ---------------- basket ---------------- */
+
+static lv_obj_t *basket_pay_ta, *basket_exp_ta, *basket_place_ta, *basket_lines_ta;
+static lv_obj_t *basket_status_lbl;
+
+static void basket_status(const char *text)
+{
+    if(basket_status_lbl != NULL) lv_label_set_text(basket_status_lbl, text);
+}
+
+static void basket_confirm_cb(lv_event_t * e)
+{
+    (void)e;
+    char pay_text[128], exp_text[128], place_text[128], err[256];
+    char pay_id[64], exp_id[64], inbox_id[64], date[11];
+    char kind_ids[64][64];
+    long long qtys[64], prices[64];
+    const char *kind_ptrs[64];
+    size_t n_lines = 0;
+    long long exponent = 0;
+
+    (void)trim_copy(lv_textarea_get_text(basket_pay_ta), pay_text, sizeof(pay_text));
+    (void)trim_copy(lv_textarea_get_text(basket_exp_ta), exp_text, sizeof(exp_text));
+    (void)trim_copy(lv_textarea_get_text(basket_place_ta), place_text, sizeof(place_text));
+    if(pay_text[0] == '\0' || exp_text[0] == '\0') {
+        basket_status(T("basket.enter"));
+        return;
+    }
+    hc_view_query q;
+    stock_query_init(&q, 0, 1);
+    if(!net_view_find_account(&q, pay_text, pay_id, sizeof(pay_id), &exponent)) {
+        basket_status(T("form.status.paying_account_not_found"));
+        return;
+    }
+    if(!net_view_find_account(&q, exp_text, exp_id, sizeof(exp_id), NULL)) {
+        basket_status(T("form.status.expense_account_not_found"));
+        return;
+    }
+    if(place_text[0] == '\0') {
+        if(!net_view_inbox(inbox_id, sizeof(inbox_id))) {
+            basket_status(T("form.status.inbox_not_found"));
+            return;
+        }
+    }
+    else if(!net_view_find_location(place_text, inbox_id, sizeof(inbox_id))) {
+        basket_status(T("form.status.place_not_found"));
+        return;
+    }
+    const char *all = lv_textarea_get_text(basket_lines_ta);
+    char line[256];
+    size_t used = 0;
+    long long total = 0;
+    for(const char *p = all;; p++) {
+        if(*p != '\n' && *p != '\0' && used + 1u < sizeof(line)) {
+            line[used++] = *p;
+            continue;
+        }
+        line[used] = '\0';
+        used = 0;
+        char *l = line;
+        while(*l == ' ' || *l == '\t' || *l == '\r') l++;
+        size_t ll = strlen(l);
+        while(ll > 0 && (l[ll - 1u] == ' ' || l[ll - 1u] == '\t' || l[ll - 1u] == '\r')) {
+            l[--ll] = '\0';
+        }
+        if(*l != '\0') {
+            if(n_lines >= 64u) {
+                basket_status(T("basket.too_many"));
+                return;
+            }
+            char *sep1 = strchr(l, '|');
+            if(sep1 == NULL) sep1 = strchr(l, ';');
+            char *sep2 = sep1 != NULL ? strchr(sep1 + 1, '|') : NULL;
+            if(sep2 == NULL && sep1 != NULL) sep2 = strchr(sep1 + 1, ';');
+            char nbuf[32], kbuf[64], qbuf[32], pbuf[32];
+            if(sep1 == NULL || sep2 == NULL) {
+                char msg[128];
+                const hc_i18n_arg a[] = { { "n", nbuf } };
+                (void)SDL_snprintf(nbuf, sizeof(nbuf), "%zu", n_lines + 1u);
+                ui_fmt(msg, sizeof(msg), "basket.line_bad", a, 1u);
+                basket_status(msg);
+                return;
+            }
+            *sep1 = '\0';
+            *sep2 = '\0';
+            (void)trim_copy(l, kbuf, sizeof(kbuf));
+            (void)trim_copy(sep1 + 1, qbuf, sizeof(qbuf));
+            (void)trim_copy(sep2 + 1, pbuf, sizeof(pbuf));
+            (void)SDL_snprintf(nbuf, sizeof(nbuf), "%zu", n_lines + 1u);
+            const hc_i18n_arg na[] = { { "n", nbuf } };
+            if(kbuf[0] == '\0' || qbuf[0] == '\0' || pbuf[0] == '\0') {
+                char msg[128];
+                ui_fmt(msg, sizeof(msg), "basket.line_bad", na, 1u);
+                basket_status(msg);
+                return;
+            }
+            if(!net_view_find_kind(&q, kbuf, kind_ids[n_lines], sizeof(kind_ids[n_lines]))) {
+                char msg[128];
+                ui_fmt(msg, sizeof(msg), "basket.kind_not_found", na, 1u);
+                basket_status(msg);
+                return;
+            }
+            char *end = NULL;
+            errno = 0;
+            long long qty = strtoll(qbuf, &end, 10);
+            if(errno != 0 || end == qbuf || *end != '\0' || qty <= 0) {
+                char msg[128];
+                ui_fmt(msg, sizeof(msg), "basket.bad_qty", na, 1u);
+                basket_status(msg);
+                return;
+            }
+            long long price = 0;
+            if(!parse_amount(pbuf, exponent, &price)) {
+                char msg[128];
+                ui_fmt(msg, sizeof(msg), "basket.bad_price", na, 1u);
+                basket_status(msg);
+                return;
+            }
+            kind_ptrs[n_lines] = kind_ids[n_lines];
+            qtys[n_lines] = qty;
+            prices[n_lines] = price;
+            total += qty * price;
+            n_lines++;
+        }
+        if(*p == '\0') break;
+    }
+    if(n_lines == 0) {
+        basket_status(T("basket.enter"));
+        return;
+    }
+    plat_today(date);
+    if(!net_record_basket(pay_id, exp_id, inbox_id, date, kind_ptrs, qtys,
+        prices, n_lines, err, sizeof(err))) {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        basket_status(why);
+        return;
+    }
+    char total_text[96], msg[160], currency[16] = "EUR";
+    {
+        hc_arena acc_a;
+        const hc_view_account *acc_rows = NULL;
+        size_t acc_n = 0, acc_total = 0;
+        hc_view_query aq;
+        stock_query_init(&aq, 0, 64);
+        (void)hc_arena_init(&acc_a, 16u * 1024u, 128u * 1024u);
+        if(net_view_accounts(&aq, &acc_a, &acc_rows, &acc_n, &acc_total)) {
+            for(size_t i = 0; i < acc_n; i++) {
+                if(strcmp(acc_rows[i].id, pay_id) == 0) {
+                    (void)SDL_snprintf(currency, sizeof(currency), "%s",
+                        acc_rows[i].currency);
+                    break;
+                }
+            }
+        }
+        hc_arena_free(&acc_a);
+    }
+    format_money(total_text, sizeof(total_text), total, currency, exponent);
+    const hc_i18n_arg ta[] = { { "total", total_text } };
+    ui_fmt(msg, sizeof(msg), "basket.done", ta, 1u);
+    basket_status(msg);
+    lv_textarea_set_text(basket_lines_ta, "");
+}
+
+static lv_obj_t * add_multiline(lv_obj_t * parent, const char * label, uint32_t max)
+{
+    lv_obj_t *cap = lv_label_create(parent);
+    lv_label_set_text(cap, label);
+    lv_obj_t *ta = lv_textarea_create(parent);
+    lv_textarea_set_one_line(ta, false);
+    lv_obj_set_width(ta, LV_PCT(100));
+    lv_obj_set_height(ta, 140);
+    lv_textarea_set_max_length(ta, max);
+    lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
+    bridge_group_add(ta);
+    return ta;
+}
+
+static void build_basket(lv_obj_t * parent)
+{
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+
+    basket_pay_ta = add_field(parent, T("basket.paying"), false, NULL);
+    basket_exp_ta = add_field(parent, T("basket.expense"), false, NULL);
+    basket_place_ta = add_field(parent, T("basket.place"), false, NULL);
+    basket_lines_ta = add_multiline(parent, T("basket.lines"), 4000);
+    lv_obj_t *btn = lv_button_create(parent);
+    lv_obj_set_width(btn, LV_PCT(100));
+    lv_obj_t *lbl = lv_label_create(btn);
+    lv_label_set_text(lbl, T("basket.confirm"));
+    lv_obj_center(lbl);
+    lv_obj_add_event_cb(btn, basket_confirm_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(btn);
+    basket_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(basket_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(basket_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(basket_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    basket_status(T("basket.enter"));
+}
+
+/* ---------------- orders ---------------- */
+
+static lv_obj_t *ord_kind_ta, *ord_qty_ta, *ord_price_ta, *ord_exp_ta, *ord_cur_ta;
+static lv_obj_t *ord_id_ta, *ord_pay_ta, *ord_amount_ta, *ord_place_ta, *ord_dqty_ta;
+static lv_obj_t *ord_line_ta, *ord_batch_ta, *ord_expires_ta, *ord_serial_ta;
+static lv_obj_t *ord_status_lbl, *ord_list_lbl;
+static bool orders_seen_valid;
+static uint64_t orders_seen_events;
+
+static void orders_status(const char *text)
+{
+    if(ord_status_lbl != NULL) lv_label_set_text(ord_status_lbl, text);
+}
+
+static bool resolve_order_id(const char *typed, char *out, size_t cap)
+{
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_order *rows = NULL;
+    size_t n = 0, total = 0;
+    bool found = false;
+
+    stock_query_init(&q, 0, 64);
+    (void)hc_arena_init(&a, 16u * 1024u, 128u * 1024u);
+    if(!net_view_orders(&q, &a, &rows, &n, &total)) {
+        hc_arena_free(&a);
+        return false;
+    }
+    for(size_t i = 0; i < n && !found; i++) {
+        const bool open = strcmp(rows[i].status, "open") == 0
+            || strcmp(rows[i].status, "partially delivered") == 0;
+        if(typed[0] == '\0') {
+            if(open) {
+                (void)SDL_snprintf(out, cap, "%s", rows[i].id);
+                found = true;
+            }
+        }
+        else if(strncmp(rows[i].id, typed, strlen(typed)) == 0) {
+            (void)SDL_snprintf(out, cap, "%s", rows[i].id);
+            found = true;
+        }
+    }
+    hc_arena_free(&a);
+    return found;
+}
+
+static void order_create_cb(lv_event_t * e)
+{
+    (void)e;
+    char kind_text[128], qty_text[32], price_text[32], exp_text[128], cur_text[32];
+    char kind_id[64], exp_id[64], oid[64], err[256], date[11];
+    long long exponent = 0;
+
+    (void)trim_copy(lv_textarea_get_text(ord_kind_ta), kind_text, sizeof(kind_text));
+    (void)trim_copy(lv_textarea_get_text(ord_qty_ta), qty_text, sizeof(qty_text));
+    (void)trim_copy(lv_textarea_get_text(ord_price_ta), price_text, sizeof(price_text));
+    (void)trim_copy(lv_textarea_get_text(ord_exp_ta), exp_text, sizeof(exp_text));
+    (void)trim_copy(lv_textarea_get_text(ord_cur_ta), cur_text, sizeof(cur_text));
+    if(kind_text[0] == '\0' || qty_text[0] == '\0' || price_text[0] == '\0'
+        || exp_text[0] == '\0' || cur_text[0] == '\0') {
+        orders_status(T("form.err.fill"));
+        return;
+    }
+    hc_view_query q;
+    stock_query_init(&q, 0, 1);
+    if(!net_view_find_kind(&q, kind_text, kind_id, sizeof(kind_id))) {
+        orders_status(T("form.status.kind_not_found"));
+        return;
+    }
+    if(!net_view_find_account(&q, exp_text, exp_id, sizeof(exp_id), &exponent)) {
+        orders_status(T("form.status.expense_account_not_found"));
+        return;
+    }
+    char *end = NULL;
+    errno = 0;
+    long long qty = strtoll(qty_text, &end, 10);
+    if(errno != 0 || end == qty_text || *end != '\0' || qty <= 0) {
+        orders_status(T("form.err.positive_qty"));
+        return;
+    }
+    long long price = 0;
+    if(!parse_amount(price_text, exponent, &price)) {
+        orders_status(T("form.status.bad_price"));
+        return;
+    }
+    plat_today(date);
+    if(!net_record_order_create(date, cur_text, kind_id, qty, price, exp_id,
+        oid, sizeof(oid), err, sizeof(err))) {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        orders_status(why);
+        return;
+    }
+    char msg[160];
+    const hc_i18n_arg oa[] = { { "id", oid } };
+    ui_fmt(msg, sizeof(msg), "orders.created", oa, 1u);
+    orders_status(msg);
+    orders_seen_valid = false;
+}
+
+static void order_pay_cb(lv_event_t * e)
+{
+    (void)e;
+    char typed[80], order_id[64], pay_text[128], amount_text[32], err[256], date[11];
+    char pay_id[64];
+    long long exponent = 0;
+
+    (void)trim_copy(lv_textarea_get_text(ord_id_ta), typed, sizeof(typed));
+    (void)trim_copy(lv_textarea_get_text(ord_pay_ta), pay_text, sizeof(pay_text));
+    (void)trim_copy(lv_textarea_get_text(ord_amount_ta), amount_text, sizeof(amount_text));
+    if(!resolve_order_id(typed, order_id, sizeof(order_id))) {
+        orders_status(T("orders.order_not_found"));
+        return;
+    }
+    hc_view_query q;
+    stock_query_init(&q, 0, 1);
+    if(!net_view_find_account(&q, pay_text, pay_id, sizeof(pay_id), &exponent)) {
+        orders_status(T("form.status.paying_account_not_found"));
+        return;
+    }
+    long long amount = 0;
+    if(amount_text[0] != '\0' && !parse_amount(amount_text, exponent, &amount)) {
+        orders_status(T("form.status.bad_price"));
+        return;
+    }
+    plat_today(date);
+    if(!net_record_order_pay(order_id, pay_id, amount, date, err, sizeof(err))) {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        orders_status(why);
+        return;
+    }
+    orders_status(T("orders.paid"));
+    orders_seen_valid = false;
+}
+
+static void order_deliver_cb(lv_event_t * e)
+{
+    (void)e;
+    char typed[80], order_id[64], place_text[128], qty_text[32], line_text[80];
+    char batch[64], expires[32], serial[64], err[256], date[11], inbox_id[64];
+
+    (void)trim_copy(lv_textarea_get_text(ord_id_ta), typed, sizeof(typed));
+    (void)trim_copy(lv_textarea_get_text(ord_place_ta), place_text, sizeof(place_text));
+    (void)trim_copy(lv_textarea_get_text(ord_dqty_ta), qty_text, sizeof(qty_text));
+    (void)trim_copy(lv_textarea_get_text(ord_line_ta), line_text, sizeof(line_text));
+    (void)trim_copy(lv_textarea_get_text(ord_batch_ta), batch, sizeof(batch));
+    (void)trim_copy(lv_textarea_get_text(ord_expires_ta), expires, sizeof(expires));
+    (void)trim_copy(lv_textarea_get_text(ord_serial_ta), serial, sizeof(serial));
+    if(!resolve_order_id(typed, order_id, sizeof(order_id))) {
+        orders_status(T("orders.order_not_found"));
+        return;
+    }
+    if(place_text[0] == '\0') {
+        if(!net_view_inbox(inbox_id, sizeof(inbox_id))) {
+            orders_status(T("form.status.inbox_not_found"));
+            return;
+        }
+    }
+    else if(!net_view_find_location(place_text, inbox_id, sizeof(inbox_id))) {
+        orders_status(T("form.status.place_not_found"));
+        return;
+    }
+    long long qty = 0;
+    if(qty_text[0] != '\0') {
+        char *end = NULL;
+        errno = 0;
+        qty = strtoll(qty_text, &end, 10);
+        if(errno != 0 || end == qty_text || *end != '\0' || qty <= 0) {
+            orders_status(T("form.err.positive_qty"));
+            return;
+        }
+    }
+    plat_today(date);
+    if(!net_record_order_deliver(order_id, date, inbox_id, qty,
+        line_text[0] != '\0' ? line_text : NULL,
+        batch[0] != '\0' ? batch : NULL,
+        expires[0] != '\0' ? expires : NULL,
+        serial[0] != '\0' ? serial : NULL, err, sizeof(err))) {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        orders_status(why);
+        return;
+    }
+    orders_status(T("orders.delivered"));
+    orders_seen_valid = false;
+}
+
+static void order_cancel_cb(lv_event_t * e)
+{
+    (void)e;
+    char typed[80], order_id[64], err[256];
+
+    (void)trim_copy(lv_textarea_get_text(ord_id_ta), typed, sizeof(typed));
+    if(!resolve_order_id(typed, order_id, sizeof(order_id))) {
+        orders_status(T("orders.order_not_found"));
+        return;
+    }
+    if(!net_record_order_cancel(order_id, err, sizeof(err))) {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        orders_status(why);
+        return;
+    }
+    orders_status(T("orders.cancelled"));
+    orders_seen_valid = false;
+}
+
+static void orders_render(void)
+{
+    char text[3000];
+    size_t used = 0;
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_order *rows = NULL;
+    size_t n = 0, total = 0;
+
+    if(ord_list_lbl == NULL) return;
+    stock_query_init(&q, 0, 24);
+    (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+    if(!net_view_orders(&q, &a, &rows, &n, &total)) {
+        lv_label_set_text(ord_list_lbl, T("money.no_data"));
+        hc_arena_free(&a);
+        return;
+    }
+    if(total == 0) {
+        lv_label_set_text(ord_list_lbl, T("orders.no_orders"));
+        hc_arena_free(&a);
+        return;
+    }
+    text[0] = '\0';
+    for(size_t i = 0; i < n; i++) {
+        char amt[64], got[64];
+        format_money(amt, sizeof(amt), rows[i].total_minor,
+            rows[i].currency, rows[i].exponent);
+        char skey[64], st_text[64];
+        (void)SDL_snprintf(skey, sizeof(skey), "status.%s", rows[i].status);
+        const char *st = T(skey);
+        if(strcmp(st, skey) == 0) {
+            (void)SDL_snprintf(st_text, sizeof(st_text), "%s", rows[i].status);
+            st = st_text;
+        }
+        if(rows[i].received_minor != rows[i].total_minor) {
+            format_money(got, sizeof(got), rows[i].received_minor,
+                rows[i].currency, rows[i].exponent);
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "%s\n  %s  %s  %s  %s  (%s)\n", rows[i].id, rows[i].on,
+                    rows[i].supplier_name, st, amt, got));
+        }
+        else {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "%s\n  %s  %s  %s  %s\n", rows[i].id, rows[i].on,
+                    rows[i].supplier_name, st, amt));
+        }
+    }
+    if(total > n) {
+        char more[96];
+        ui_fmt_n(more, sizeof(more), "orders.more", (long long)(total - n));
+        (void)text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used, "%s", more));
+    }
+    hc_arena_free(&a);
+    lv_label_set_text(ord_list_lbl, text);
+}
+
+static void orders_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+
+    net_status(&st);
+    if(orders_seen_valid && st.events == orders_seen_events) return;
+    orders_seen_events = st.events;
+    orders_seen_valid = true;
+    orders_render();
+}
+
+static lv_obj_t * order_button(lv_obj_t * parent, const char *text,
+    lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(100), 44);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(b);
+    return b;
+}
+
+static void build_orders(lv_obj_t * parent)
+{
+    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+
+    lv_obj_t *c1 = lv_label_create(parent);
+    lv_label_set_text(c1, T("orders.create"));
+    lv_obj_set_style_text_color(c1, lv_palette_main(LV_PALETTE_TEAL), 0);
+    ord_kind_ta = add_field(parent, T("form.label.kind"), false, NULL);
+    ord_qty_ta = add_field(parent, T("form.label.qty"), true, NULL);
+    ord_price_ta = add_field(parent, T("form.label.unit_price"), false, NULL);
+    ord_exp_ta = add_field(parent, T("form.label.expense_account"), false, NULL);
+    ord_cur_ta = add_field(parent, T("orders.currency"), false, NULL);
+    order_button(parent, T("orders.create"), order_create_cb);
+
+    lv_obj_t *c2 = lv_label_create(parent);
+    lv_label_set_text(c2, T("orders.list"));
+    lv_obj_set_style_text_color(c2, lv_palette_main(LV_PALETTE_TEAL), 0);
+    ord_id_ta = add_field(parent, T("orders.order_id"), false, NULL);
+    ord_pay_ta = add_field(parent, T("basket.paying"), false, NULL);
+    ord_amount_ta = add_field(parent, T("orders.amount"), false, NULL);
+    order_button(parent, T("orders.pay"), order_pay_cb);
+    ord_place_ta = add_field(parent, T("orders.place"), false, NULL);
+    ord_dqty_ta = add_field(parent, T("orders.qty"), true, NULL);
+    ord_line_ta = add_field(parent, T("orders.line"), false, NULL);
+    ord_batch_ta = add_field(parent, T("orders.batch"), false, NULL);
+    ord_expires_ta = add_field(parent, T("orders.expires"), false, NULL);
+    ord_serial_ta = add_field(parent, T("orders.serial"), false, NULL);
+    order_button(parent, T("orders.deliver"), order_deliver_cb);
+    order_button(parent, T("orders.cancel"), order_cancel_cb);
+
+    ord_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(ord_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(ord_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(ord_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    orders_status(T("orders.list"));
+
+    lv_obj_t *lcap = lv_label_create(parent);
+    lv_label_set_text(lcap, T("orders.list"));
+    lv_obj_set_style_text_color(lcap, lv_palette_main(LV_PALETTE_GREY), 0);
+    ord_list_lbl = lv_label_create(parent);
+    lv_obj_set_width(ord_list_lbl, LV_PCT(100));
+    lv_label_set_long_mode(ord_list_lbl, LV_LABEL_LONG_WRAP);
+    ui_timer(orders_refresh_cb, 500, NULL);
+    orders_refresh_cb(NULL);
 }
 
 /* ---------------- wishes ---------------- */
@@ -2168,6 +2728,7 @@ static void lang_toggle_cb(lv_event_t * e)
     wishes_seen_valid = false;
     conflict_seen_valid = false;
     conflict_first_id[0] = '\0';
+    orders_seen_valid = false;
     detail_id[0] = '\0';
     detail_title[0] = '\0';
     detail_unit[0] = '\0';
@@ -2199,8 +2760,14 @@ void screens_build(void)
     build_form(lv_tabview_add_tab(tv, T("tab.entry")));
     SDL_Log("build_form %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
+    build_basket(lv_tabview_add_tab(tv, T("tab.basket")));
+    SDL_Log("build_basket %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
     build_money(lv_tabview_add_tab(tv, T("tab.money")));
     SDL_Log("build_money %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
+    build_orders(lv_tabview_add_tab(tv, T("tab.orders")));
+    SDL_Log("build_orders %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
     build_wishes(lv_tabview_add_tab(tv, T("tab.wishes")));
     SDL_Log("build_wishes %u ms", (uint32_t)SDL_GetTicks() - t0);

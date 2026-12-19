@@ -83,8 +83,9 @@ the bundle — and the mock data generator (14).
   a purchase group and transforms, below), `test_i18n` (catalogs,
   fallback, plurals, formats, folding, collation) and `test_snapshot`
   (snapshots, pruning, folding over the baseline, adoption and a sequence
-  collision conflict); `state_text.h` is what two replicas must hold the
-  same.
+  collision conflict) and `test_orders` (basket, late delivery, partial
+  delivery, cancel, in-transit money); `state_text.h` is what two replicas
+  must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -244,6 +245,38 @@ original event. A user decides through `hc_action_conflict_resolve`
 `waiting`), and `hc_view_conflicts` lists what is open; the client's Sync
 tab shows them with Recount / Keep / Wait buttons. `kind.merge` remains
 stored and not folded until its redirect table arrives.
+
+## Orders, deliveries, basket and in-transit money (07 §2–4, D23)
+
+`hc_action_basket` writes a whole basket as one group of events: one
+order with its lines, a payment transaction that moves the paying account
+into the per-currency **in-transit** account (`account.type =
+'in_transit'`, added to the account.upsert enum), a delivery with its
+lines, lots or units and `stock.in`, and a delivery transaction that moves
+each line's expense account out of in-transit; `hc_action_purchase` is the
+same path with one line, and so `order_payment` links the payment, not the
+delivery. A line that is lot-tracked names a lot created by its
+delivery line; a unit-tracked line takes one unit (qty 1). A per-line
+expense account falls back to the basket's.
+
+Orders paid before delivery have their own actions: `hc_action_order_create`
+(open order with lines; an empty order may take lines through
+`hc_action_order_line_add`), `hc_action_order_pay` (amount 0 pays what is
+still unpaid; money leaves the paying account into in-transit),
+`hc_action_order_deliver` (all outstanding lines, or one line and a
+quantity; records the delivery, stock, lots/units, the expense from
+in-transit, updates `received_qty` and the order's status to partially
+delivered or delivered), and `hc_action_order_cancel`. The in-transit
+account is found by type and currency; a basket or payment without one is
+refused. `test_orders` covers the basket, a late order paid then delivered,
+a partial delivery, cancel and the locked balance.
+
+The mock generator sets up in-transit accounts for its two currencies
+(ids derived without touching its random stream) and posts every weekly
+run through them: the payment moves the bank into in-transit, the delivery
+moves the lines' expense accounts out of it. The number of events a run
+makes is therefore a few more than before (the profile table in 14 is
+updated with the measurements).
 
 ## The bundle (spike 3, 12 §13.3)
 
@@ -417,7 +450,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done

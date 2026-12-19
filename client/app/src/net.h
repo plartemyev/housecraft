@@ -173,6 +173,21 @@ bool net_record_transform(const char *in_kind, const char *in_lot,
     const char *out_loc, long long out_qty, char *err, size_t errsz);
 bool net_record_conflict_resolve(const char *conflict, const char *choice,
     const char *note, char *err, size_t errsz);
+bool net_record_basket(const char *paying_account, const char *expense_account,
+    const char *inbox, const char *on, const char *const *kinds,
+    const long long *qtys, const long long *prices, size_t n_lines,
+    char *err, size_t errsz);
+bool net_record_order_create(const char *on, const char *currency,
+    const char *kind, long long qty, long long unit_price_minor,
+    const char *expense_account, char *order_id, size_t cap,
+    char *err, size_t errsz);
+bool net_record_order_pay(const char *order_id, const char *paying_account,
+    long long amount_minor, const char *on, char *err, size_t errsz);
+bool net_record_order_deliver(const char *order_id, const char *on,
+    const char *inbox, long long qty, const char *order_line_id,
+    const char *batch_code, const char *expires_on, const char *serial,
+    char *err, size_t errsz);
+bool net_record_order_cancel(const char *order_id, char *err, size_t errsz);
 /* Build a snapshot now and prune the log to it (also triggered when the
  * database passes the D52 threshold); the log says what happened. */
 void net_snapshot_prune(void);

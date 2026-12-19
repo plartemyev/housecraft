@@ -17,6 +17,7 @@
       "type": "string",
       "enum": [
         "asset",
+        "in_transit",
         "liability",
         "income",
         "expense",

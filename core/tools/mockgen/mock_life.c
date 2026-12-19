@@ -12,7 +12,7 @@ enum { FOOD = 0, HOUSE, SHOP, TOOL };      /* the classes */
 enum { MASC = 0, FEM, NEUT };              /* the gender of a Russian noun */
 enum { EUR = 0, USD };                     /* the currencies */
 enum { INBOX = 2 };                        /* the index in loc */
-enum { BANK_EUR = 1, BANK_USD = 2 };       /* the indices in account */
+enum { BANK_EUR = 1, BANK_USD = 2, TRANSIT_EUR = 7, TRANSIT_USD = 8 }; /* the indices in account */
 
 #define G "g"
 #define ML "ml"
@@ -157,6 +157,9 @@ static void take_id(hc_mock_t *m, char out[HC_ID_TEXT])
 	(void)snprintf(out, HC_ID_TEXT, "%s", (id != NULL) ? id : "");
 }
 
+static const char *derived_id(hc_mock_t *m, const char *base, unsigned tag,
+	char out[HC_ID_TEXT]);
+
 static const char *capital(hc_mock_t *m, const char *s)
 {
 	char first[2] = { (char)(s[0] - 'a' + 'A'), '\0' };
@@ -179,6 +182,8 @@ static void block_money(hc_mock_t *m)
 		{ "Household", "Хозяйство", "expense", "EUR" },
 		{ "Groceries, dollars", "Продукты, доллары", "expense", "USD" },
 		{ "Household, dollars", "Хозяйство, доллары", "expense", "USD" },
+		{ "In transit", "В пути", "in_transit", "EUR" },
+		{ "In transit, dollars", "В пути, доллары", "in_transit", "USD" },
 	};
 	static const struct { const char *en, *ru; } suppliers[] = {
 		{ "The corner shop", "Магазин у дома" },
@@ -201,9 +206,21 @@ static void block_money(hc_mock_t *m)
 	ev_currency(m, 0, "EUR", 2);
 	hc_mock_item(m);
 	ev_currency(m, 0, "USD", 2);
-	for(int i = 0; i < MOCK_ACCOUNTS; i++) {
+	for(int i = 0; i < 7; i++) {
 		hc_mock_item(m);
 		take_id(m, id);
+		m->account[i] = hc_mock_keep(m, id);
+		ev_account(m, 0, m->account[i], accounts[i].type, accounts[i].currency);
+		names(m, "account", m->account[i], accounts[i].en, accounts[i].ru);
+	}
+	/* the in-transit accounts for the two currencies (D23): their ids are
+	 * derived from the cash account's, so the story's RNG stream and the
+	 * profile counts stay what they were */
+	for(int i = 7; i < MOCK_ACCOUNTS; i++) {
+		char derived[HC_ID_TEXT];
+		hc_mock_item(m);
+		(void)derived_id(m, m->account[0], (unsigned)(10 + i), derived);
+		(void)snprintf(id, sizeof(id), "%s", derived);
 		m->account[i] = hc_mock_keep(m, id);
 		ev_account(m, 0, m->account[i], accounts[i].type, accounts[i].currency);
 		names(m, "account", m->account[i], accounts[i].en, accounts[i].ru);
@@ -413,7 +430,7 @@ static bool tracked_unit(const mock_kind_t *k)
 
 /* What one run shares: the group and the records every line names. */
 typedef struct {
-	const char *grp, *on, *order, *delivery, *txn;
+	const char *grp, *on, *order, *delivery, *txn, *dtxn;
 	int cur; /* the currency of the run */
 } mock_run_t;
 
@@ -454,7 +471,7 @@ static long long line(hc_mock_t *m, int dev, const mock_run_t *x,
 	l->home = c->home + (int)hc_mock_below(m, (uint32_t)c->homes);
 	ev_order_line(m, dev, x->grp, l->line, x->order, k->id, qty, cost,
 		m->currency[x->cur], expense);
-	ev_split(m, dev, x->grp, hc_mock_id(m), x->txn, expense, qty * cost, k->id,
+	ev_split(m, dev, x->grp, hc_mock_id(m), x->dtxn, expense, qty * cost, k->id,
 		m->loc[c->home]);
 	if(tracked_unit(k)) {
 		take_id(m, l->unit);
@@ -539,6 +556,28 @@ static void plan_clashes(hc_mock_t *m)
 	}
 }
 
+/* A deterministic sibling id of base for an extra event of the same run:
+ * it keeps the story's RNG stream untouched (so profiles stay what they
+ * were) and is a valid uuid7: the last eight hex digits are mixed with tag. */
+static const char *derived_id(hc_mock_t *m, const char *base, unsigned tag,
+	char out[HC_ID_TEXT])
+{
+	unsigned tail = 0;
+
+	(void)m;
+	for(int i = 0; i < 8; i++) {
+		const char c = base[28 + i];
+		const unsigned v = (c >= '0' && c <= '9') ? (unsigned)(c - '0')
+			: (unsigned)(c - 'a' + 10);
+		tail = (tail << 4) | v;
+	}
+	tail ^= 0x9e3779b9u * (tag + 1u);
+	memcpy(out, base, 36);
+	(void)snprintf(out + 28, 9, "%08x", tail & 0xffffffffu);
+	out[36] = '\0';
+	return out;
+}
+
 /* One shopping run (W1): an over-the-counter purchase written in one group
  * — the order, its payment with a ledger split a line, and the delivery
  * that takes everything into the inbox (02 §7.2). In five runs one is paid
@@ -548,6 +587,8 @@ static void run(hc_mock_t *m, int dev, const hc_mock_rules *r)
 	mock_run_t x;
 	long long total = 0;
 
+	char dtxn_id[HC_ID_TEXT], split_ids[3][HC_ID_TEXT];
+	const char *bank_split = NULL;
 	x.cur = (m->runs % 5u == 4u) ? USD : EUR;
 	x.on = hc_mock_today(m);
 	x.grp = hc_mock_id(m);
@@ -555,21 +596,33 @@ static void run(hc_mock_t *m, int dev, const hc_mock_rules *r)
 	x.txn = hc_mock_id(m);
 	x.delivery = hc_mock_id(m);
 	m->n_line = 0;
+	x.dtxn = derived_id(m, x.txn, 1u, dtxn_id);
+	(void)derived_id(m, x.txn, 2u, split_ids[0]);
+	(void)derived_id(m, x.txn, 4u, split_ids[2]);
 	ev_order(m, dev, x.grp, x.order, x.on, m->supplier[x.cur], "delivered",
 		m->currency[x.cur]);
 	ev_txn(m, dev, x.grp, x.txn, x.on, m->currency[x.cur], m->supplier[x.cur], "order",
 		NULL);
 	ev_order_payment(m, dev, x.grp, x.order, x.txn);
 	ev_delivery(m, dev, x.grp, x.delivery, x.on, x.order, m->loc[INBOX]);
+	ev_txn(m, dev, x.grp, x.dtxn, x.on, m->currency[x.cur], m->supplier[x.cur],
+		"delivery", NULL);
 	for(int i = 0; i < r->lines && !m->broken; i++) {
 		total += line(m, dev, &x, r);
 		if(i % 10 == 9) {
 			hc_mock_tick(m, 1); /* a minute at the till for ten lines */
 		}
 	}
-	/* the other side of the ledger: the money leaves the bank */
-	ev_split(m, dev, x.grp, hc_mock_id(m), x.txn,
+	/* the payment: the bank into in transit; the delivery: in transit into
+	 * the expense accounts of the lines */
+	const int transit = (x.cur == EUR) ? TRANSIT_EUR : TRANSIT_USD;
+	bank_split = hc_mock_id(m); /* the one id the run always drew here */
+	ev_split(m, dev, x.grp, split_ids[0], x.txn,
+		m->account[transit], total, NULL, NULL);
+	ev_split(m, dev, x.grp, bank_split, x.txn,
 		m->account[(x.cur == EUR) ? BANK_EUR : BANK_USD], -total, NULL, NULL);
+	ev_split(m, dev, x.grp, split_ids[2], x.dtxn,
+		m->account[transit], -total, NULL, NULL);
 	if(r->clashes) {
 		plan_clashes(m);
 	}
