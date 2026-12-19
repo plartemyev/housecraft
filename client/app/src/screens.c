@@ -1111,6 +1111,7 @@ static void build_photo(lv_obj_t * parent)
 static lv_obj_t *sync_status, *sync_peers, *sync_log;
 static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
 static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
+static lv_obj_t *backup_file_ta, *backup_pass_ta, *backup_status_lbl;
 #define AGGR_TEXT "Сеть\nAggressive"
 #define AGGR_CONFIRM "Точно?\nConfirm"
 
@@ -1181,6 +1182,73 @@ static lv_obj_t *sync_button(lv_obj_t * parent, const char * text, uintptr_t cmd
     lv_obj_add_event_cb(b, sync_command_cb, LV_EVENT_CLICKED, (void *)cmd);
     bridge_group_add(b);
     return b;
+}
+
+static lv_obj_t * sync_textarea(lv_obj_t * parent, const char * initial,
+    uint32_t max)
+{
+    lv_obj_t * ta = lv_textarea_create(parent);
+    lv_textarea_set_one_line(ta, true);
+    lv_obj_set_width(ta, LV_PCT(100));
+    if(initial != NULL) lv_textarea_set_text(ta, initial);
+    if(max > 0) lv_textarea_set_max_length(ta, max);
+    lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
+    bridge_group_add(ta);
+    return ta;
+}
+
+static void backup_clicked_cb(lv_event_t * e)
+{
+    const uintptr_t which = (uintptr_t)(void *)lv_event_get_user_data(e);
+    char file[200], pass[64];
+
+    (void)trim_copy(lv_textarea_get_text(backup_file_ta), file, sizeof(file));
+    (void)trim_copy(lv_textarea_get_text(backup_pass_ta), pass, sizeof(pass));
+    if(file[0] == '\0') {
+        lv_label_set_text(backup_status_lbl,
+            "Введите имя файла / Enter a file name");
+        return;
+    }
+    if(pass[0] == '\0') {
+        lv_label_set_text(backup_status_lbl,
+            "Введите пароль / Enter a passphrase");
+        return;
+    }
+    if(which == 0) {
+        net_bundle_export(file, pass);
+    }
+    else {
+        net_bundle_import(file, pass);
+    }
+    lv_textarea_set_text(backup_pass_ta, "");
+    lv_label_set_text(backup_status_lbl, which == 0
+        ? "Экспорт запрошен; результат в журнале / Export requested; see the log"
+        : "Импорт запрошен; результат в журнале / Import requested; see the log");
+}
+
+static lv_obj_t * backup_button(lv_obj_t * parent, const char * text,
+    uintptr_t which)
+{
+    lv_obj_t * b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(48), 48);
+    lv_obj_t * l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, backup_clicked_cb, LV_EVENT_CLICKED, (void *)which);
+    bridge_group_add(b);
+    return b;
+}
+
+static lv_obj_t * sync_row(lv_obj_t * parent)
+{
+    lv_obj_t * row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    return row;
 }
 
 static void sync_refresh_cb(lv_timer_t * t)
@@ -1308,6 +1376,29 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_width(aggr_warn, LV_PCT(100));
     lv_label_set_long_mode(aggr_warn, LV_LABEL_LONG_WRAP);
     lv_obj_set_hidden(aggr_warn, true);
+
+    lv_obj_t * bcap = lv_label_create(parent);
+    lv_label_set_text(bcap, "Резервная копия / Backup");
+    lv_obj_set_style_text_color(bcap, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_obj_t * bf_cap = lv_label_create(parent);
+    lv_label_set_text(bf_cap, "Файл / File");
+    char today[11], default_file[64];
+    plat_today(today);
+    (void)SDL_snprintf(default_file, sizeof(default_file), "backup-%s.hcb", today);
+    backup_file_ta = sync_textarea(parent, default_file, 199);
+    lv_obj_t * bp_cap = lv_label_create(parent);
+    lv_label_set_text(bp_cap, "Пароль / Passphrase");
+    backup_pass_ta = sync_textarea(parent, NULL, 63);
+    lv_textarea_set_password_mode(backup_pass_ta, true);
+    lv_obj_t * brow = sync_row(parent);
+    (void)backup_button(brow, "Экспорт\nExport", 0);
+    (void)backup_button(brow, "Импорт\nImport", 1);
+    backup_status_lbl = lv_label_create(parent);
+    lv_obj_set_width(backup_status_lbl, LV_PCT(100));
+    lv_label_set_long_mode(backup_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(backup_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_label_set_text(backup_status_lbl,
+        "Копия пишется в каталог приложения / The copy goes to the app's directory");
 
     lv_obj_t * cap = lv_label_create(parent);
     lv_label_set_text(cap, "Устройства / Peers");

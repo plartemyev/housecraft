@@ -455,6 +455,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
+- **Backup controls on the Sync tab.** The Backup section takes a file name
+  (defaulting to `backup-YYYY-MM-DD.hcb`) and a masked passphrase, with
+  Export and Import buttons calling the net thread's bundle path; the
+  passphrase field clears after the request and the result lands in the
+  log. A bare name goes to the state directory and a name with a slash is
+  taken as it is; choosing a place outside the application still waits on
+  the share sheet shim.
 - **The interface reads the store (14 §6).** The Money tab shows the open
   accounts and their balances from `hc_view_accounts`, and the newest
   transactions from `hc_view_transactions`, formatted in each currency's
