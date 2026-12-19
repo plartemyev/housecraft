@@ -927,12 +927,15 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      stock levels summed, units counted for unit-tracked kinds and the number
      of places holding some; locations come in code order; lookups resolve a
      typed kind name, alias or place code ignoring ASCII and Cyrillic case.
-     `hc_action_count` checks the kind, place and optional lot and emits a
-     signed `stock.count`. The client's Stock tab reads 64-row windows of
-     `hc_view_kinds` and reloads when the event count moves; its Entry tab
-     resolves the typed pair and records the count. `test_view` covers the
-     read side and the action; the host ran the tabs on a store folded from
-     the `tiny` profile (232 events), not yet on the baseline device.
+     `hc_action_count`, `hc_action_stock_in`, `hc_action_stock_out` and
+     `hc_action_move` check the kind, places, optional lot, reason and
+     quantity and emit one signed event. The client's Stock tab reads
+     64-row windows of `hc_view_kinds` and reloads when the event count
+     moves; its Entry tab resolves the typed kind and places and records a
+     count, a receipt, a write-off or a put-away move, choosing the reason
+     from the event's enum. `test_view` covers the read side and all four
+     actions; the host ran the tabs on a store folded from the `tiny`
+     profile (232 events), not yet on the baseline device.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and
