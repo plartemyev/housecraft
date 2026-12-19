@@ -167,7 +167,7 @@ static void tabs_timer_cb(lv_timer_t * t)
  * when the store's event count moves (14 §6: the tiny profile replaces
  * the spike's placeholder rows). */
 
-#define ROW_H 56
+#define ROW_H bridge_dp(56)
 #define POOL_ROWS 40U   /* covers the viewport plus a margin, bounded */
 #define STOCK_WINDOW 64U
 
@@ -543,8 +543,8 @@ static lv_obj_t * build_list(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(parent, false);
-    lv_obj_set_style_pad_all(parent, 6, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(6), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
 
     lv_obj_t *lang_row = lv_obj_create(parent);
     lv_obj_set_size(lang_row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -552,7 +552,7 @@ static lv_obj_t * build_list(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(lang_row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(lang_row, 0, 0);
     lv_obj_t *lang_btn = lv_button_create(lang_row);
-    lv_obj_set_size(lang_btn, LV_PCT(60), 36);
+    lv_obj_set_size(lang_btn, LV_PCT(60), bridge_dp(36));
     char lang_text[96];
     const char *lang_name = T(strcmp(ui_locale, "ru") == 0 ? "lang.ru" : "lang.en");
     const hc_i18n_arg lang_arg[] = { { "lang", lang_name } };
@@ -599,13 +599,13 @@ static lv_obj_t * build_list(lv_obj_t * parent)
         lv_obj_set_hidden(row, true);
 
         pool[i].name = lv_label_create(row);
-        lv_obj_set_pos(pool[i].name, 8, 6);
-        lv_obj_set_width(pool[i].name, 220);
+        lv_obj_set_pos(pool[i].name, bridge_dp(8), bridge_dp(6));
+        lv_obj_set_width(pool[i].name, bridge_dp(220));
         lv_label_set_long_mode(pool[i].name, LV_LABEL_LONG_DOT);
 
         pool[i].qty = lv_label_create(row);
-        lv_obj_set_pos(pool[i].qty, 232, 6);
-        lv_obj_set_width(pool[i].qty, 116);
+        lv_obj_set_pos(pool[i].qty, bridge_dp(232), bridge_dp(6));
+        lv_obj_set_width(pool[i].qty, bridge_dp(116));
         lv_obj_set_style_text_align(pool[i].qty, LV_TEXT_ALIGN_RIGHT, 0);
         lv_label_set_long_mode(pool[i].qty, LV_LABEL_LONG_DOT);
 
@@ -1058,8 +1058,8 @@ static lv_obj_t * add_dropdown(lv_obj_t * parent, const char * options)
 static void build_form(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(8), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -1068,23 +1068,23 @@ static void build_form(lv_obj_t * parent)
     lv_obj_set_style_border_width(row, 0, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row, 0, 0);
-    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_set_style_pad_column(row, bridge_dp(10), 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
 
     /* the photograph beside the form */
     lv_obj_t * col_photo = lv_obj_create(row);
-    lv_obj_set_size(col_photo, 150, LV_SIZE_CONTENT);
+    lv_obj_set_size(col_photo, bridge_dp(150), LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(col_photo, 0, 0);
     lv_obj_set_style_bg_opa(col_photo, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(col_photo, 0, 0);
     lv_obj_set_flex_flow(col_photo, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(col_photo, 6, 0);
+    lv_obj_set_style_pad_row(col_photo, bridge_dp(6), 0);
 
     lv_obj_t * img = lv_image_create(col_photo);
     lv_image_set_src(img, PHOTO_PATH);
-    lv_obj_set_size(img, 150, 120);
+    lv_obj_set_size(img, bridge_dp(150), bridge_dp(120));
     lv_image_set_inner_align(img, LV_IMAGE_ALIGN_COVER);
 
     lv_obj_t * cap = lv_label_create(col_photo);
@@ -1092,12 +1092,12 @@ static void build_form(lv_obj_t * parent)
 
     /* the fields */
     lv_obj_t * col_form = lv_obj_create(row);
-    lv_obj_set_size(col_form, 180, LV_SIZE_CONTENT);
+    lv_obj_set_size(col_form, bridge_dp(180), LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(col_form, 0, 0);
     lv_obj_set_style_bg_opa(col_form, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(col_form, 0, 0);
     lv_obj_set_flex_flow(col_form, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(col_form, 6, 0);
+    lv_obj_set_style_pad_row(col_form, bridge_dp(6), 0);
 
     lv_obj_t * op_cap = lv_label_create(col_form);
     lv_label_set_text(op_cap, T("form.label.operation"));
@@ -1469,8 +1469,8 @@ static void transfer_cb(lv_event_t * e)
 static void build_money(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
     money_lbl = lv_label_create(parent);
@@ -1866,7 +1866,7 @@ static lv_obj_t * add_multiline(lv_obj_t * parent, const char * label, uint32_t 
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_textarea_set_one_line(ta, false);
     lv_obj_set_width(ta, LV_PCT(100));
-    lv_obj_set_height(ta, 140);
+    lv_obj_set_height(ta, bridge_dp(140));
     lv_textarea_set_max_length(ta, max);
     lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
     bridge_group_add(ta);
@@ -1876,8 +1876,8 @@ static lv_obj_t * add_multiline(lv_obj_t * parent, const char * label, uint32_t 
 static void build_basket(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -2211,7 +2211,7 @@ static lv_obj_t * order_button(lv_obj_t * parent, const char *text,
     lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), 44);
+    lv_obj_set_size(b, LV_PCT(100), bridge_dp(44));
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_center(l);
@@ -2223,8 +2223,8 @@ static lv_obj_t * order_button(lv_obj_t * parent, const char *text,
 static void build_orders(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -2393,8 +2393,8 @@ static void wish_add_clicked_cb(lv_event_t * e)
 static void build_wishes(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -2678,8 +2678,8 @@ static lv_obj_t * catalog_label(lv_obj_t * parent)
 static void build_catalog(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(parent, 8, 0);
-    lv_obj_set_style_pad_row(parent, 6, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(6), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -2842,7 +2842,7 @@ static void aggressive_cb(lv_event_t * e)
 static lv_obj_t *sync_button(lv_obj_t * parent, const char * text, uintptr_t cmd)
 {
     lv_obj_t * b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(31), 52); /* the row is shared equally, whatever the text */
+    lv_obj_set_size(b, LV_PCT(31), bridge_dp(52)); /* the row is shared equally, whatever the text */
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_center(l);
@@ -2930,7 +2930,7 @@ static lv_obj_t * backup_button(lv_obj_t * parent, const char * text,
     uintptr_t which)
 {
     lv_obj_t * b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(48), 48);
+    lv_obj_set_size(b, LV_PCT(48), bridge_dp(48));
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_center(l);
@@ -2947,7 +2947,7 @@ static lv_obj_t * sync_row(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_set_style_pad_column(row, bridge_dp(6), 0);
     return row;
 }
 
@@ -3100,9 +3100,9 @@ static void conflict_choice_cb(lv_event_t * e)
 
 static void build_sync(lv_obj_t * parent)
 {
-    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(8), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -3149,7 +3149,7 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(clock_row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(clock_row, 0, 0);
     lv_obj_set_flex_flow(clock_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(clock_row, 6, 0);
+    lv_obj_set_style_pad_column(clock_row, bridge_dp(6), 0);
     lv_obj_t *clock_set_btn = sync_button(clock_row, T("sync.time_settings"), 'T');
     clock_repair_btn = sync_button(clock_row, T("sync.repair"), 'R');
     lv_obj_set_width(clock_set_btn, LV_PCT(48));
@@ -3162,7 +3162,7 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_set_style_pad_column(row, bridge_dp(6), 0);
     (void)sync_button(row, T("sync.announce"), 'a');
     (void)sync_button(row, T("sync.knock"), 'k');
     (void)sync_button(row, T("sync.search"), 's');
@@ -3173,11 +3173,11 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(row2, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(row2, 0, 0);
     lv_obj_set_flex_flow(row2, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row2, 6, 0);
+    lv_obj_set_style_pad_column(row2, bridge_dp(6), 0);
     (void)sync_button(row2, T("sync.more_events"), '1');
     (void)sync_button(row2, T("sync.more_events_big"), '5');
     aggr_btn = lv_button_create(row2);
-    lv_obj_set_size(aggr_btn, LV_PCT(31), 52);
+    lv_obj_set_size(aggr_btn, LV_PCT(31), bridge_dp(52));
     aggr_lbl = lv_label_create(aggr_btn);
     lv_label_set_text(aggr_lbl, AGGR_TEXT);
     lv_obj_center(aggr_lbl);
@@ -3207,7 +3207,7 @@ static void build_sync(lv_obj_t * parent)
     (void)backup_button(brow, T("sync.export"), 0);
     (void)backup_button(brow, T("sync.import"), 1);
     backup_schedule_btn = lv_button_create(parent);
-    lv_obj_set_size(backup_schedule_btn, LV_PCT(100), 48);
+    lv_obj_set_size(backup_schedule_btn, LV_PCT(100), bridge_dp(48));
     backup_schedule_lbl = lv_label_create(backup_schedule_btn);
     lv_obj_center(backup_schedule_lbl);
     lv_obj_add_event_cb(backup_schedule_btn, backup_schedule_cb, LV_EVENT_CLICKED, NULL);
@@ -3368,7 +3368,7 @@ static lv_obj_t * pair_button(lv_obj_t * parent, const char * text,
     lv_event_cb_t cb, void *user)
 {
     lv_obj_t * b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(48), 48);
+    lv_obj_set_size(b, LV_PCT(48), bridge_dp(48));
     lv_obj_t * l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_center(l);
@@ -3379,9 +3379,9 @@ static lv_obj_t * pair_button(lv_obj_t * parent, const char * text,
 
 static void build_pairing(lv_obj_t * parent)
 {
-    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_style_pad_row(parent, bridge_dp(8), 0);
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
@@ -3413,7 +3413,7 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(offer_row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(offer_row, 0, 0);
     lv_obj_set_flex_flow(offer_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(offer_row, 6, 0);
+    lv_obj_set_style_pad_column(offer_row, bridge_dp(6), 0);
     (void)pair_button(offer_row, T("pair.offer"), pair_offer_cb, NULL);
     (void)pair_button(offer_row, T("pair.cancel"), pair_cancel_cb, NULL);
 
@@ -3437,7 +3437,7 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_style_bg_opa(answer_row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(answer_row, 0, 0);
     lv_obj_set_flex_flow(answer_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(answer_row, 6, 0);
+    lv_obj_set_style_pad_column(answer_row, bridge_dp(6), 0);
     pair_match_btn = pair_button(answer_row, T("pair.match"), pair_answer_cb,
         (void *)(uintptr_t)1);
     pair_reject_btn = pair_button(answer_row, T("pair.reject"), pair_answer_cb, NULL);
@@ -3463,7 +3463,7 @@ static void scroll_timer_cb(lv_timer_t * t)
         return;
     }
     scroll_ticks_left--;
-    lv_obj_scroll_by(list_obj, 0, -8, LV_ANIM_OFF);
+    lv_obj_scroll_by(list_obj, 0, -bridge_dp(8), LV_ANIM_OFF);
 }
 
 static bool ui_loaded;
@@ -3541,7 +3541,7 @@ void screens_build(void)
     build_pairing(lv_tabview_add_tab(tv, T("tab.pairing")));
     SDL_Log("build_pairing %u ms", (uint32_t)SDL_GetTicks() - t0);
 
-    /* nine tabs in 360 logical pixels: a 10 px font, no button padding and
+    /* nine tabs in 360 dp: a 10 dp font, no button padding and
      * clipping the label to its cell keeps every tab name readable */
     lv_obj_t * tabbar = lv_tabview_get_tab_bar(tv);
     if(tabbar != NULL) {
@@ -3554,7 +3554,7 @@ void screens_build(void)
             lv_obj_t * btn = lv_tabview_get_tab_button(tv, i);
             if(btn == NULL) continue;
             lv_obj_set_style_pad_all(btn, 0, 0);
-            lv_obj_set_style_pad_hor(btn, 1, 0);
+            lv_obj_set_style_pad_hor(btn, bridge_dp(1), 0);
             lv_obj_t * lbl = lv_obj_get_child(btn, 0);
             if(lbl != NULL) {
                 lv_obj_set_width(lbl, LV_PCT(100));

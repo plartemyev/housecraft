@@ -1,6 +1,6 @@
 # Housecraft — overview
 
-Status: draft v7 (2026-12-18). The decision log (§7) records what is settled; §8
+Status: draft v8 (2026-12-20). The decision log (§7) records what is settled; §8
 lists what is open and deferred.
 
 ## 1. Purpose
@@ -215,6 +215,7 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D63 | `stock.transform` output lots are explicit `lot.upsert` events in the same group; an output names its lot id and bulk outputs omit it | Accepted | 02 §4.1, §6.1 |
 | D64 | Lots and units created by delivery lines are soft-deleted when their latest creator is tombstoned or reassigned, and revived by a later creator; both old and new ids are recomputed | Accepted | 02 §4.1–4.2, §7.2 |
 | D65 | What-if preview budget raised from 50 ms to 150 ms on the baseline phone; performance remains a goal | Accepted | 04 §5.2 |
+| D66 | Low-resolution rendering with a GPU-scaled texture is parked; the interface renders at the window's pixel resolution with layout and fonts scaled by the display density | Parked (2026-12-20) | 12 §13.1 |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked
@@ -228,10 +229,11 @@ D38 by D45 and D47 by D52; their rows keep the original text.
 
 The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
-14); event signing was decided on 2026-12-18 (D60), and clock skew, transform
-lots and lot/unit lifecycle on 2026-12-19 (D62–D64). What remains are checks,
-which the spikes
-and the first linking of each library settle: whether each phone's network chip
+14); event signing was decided on 2026-12-18 (D60), clock skew, transform
+lots and lot/unit lifecycle on 2026-12-19 (D62–D64), and the low-resolution
+render with a scaled texture was parked on 2026-12-20 (D66). What remains are
+checks, which the spikes and the first linking of each library settle:
+whether each phone's network chip
 wakes it for a knock and what the listener costs (12 §7.3) — answered in
 light doze for the baseline device (12 §13.2), open for deep sleep and a
 real battery; the multicast
@@ -274,6 +276,8 @@ owner's decision:
   model.
 - The first implementation spike of the parked web client (06 §15), and the
   growth measurements of 10 §7 (on the native client).
+- The low-resolution render with a GPU-scaled texture (D66); the interface
+  renders at the window's pixel resolution in the display density.
 - Research: deriving age-specific nutrition norms as coefficients of adult norms
   (D22).
 - Implementation choices: meter and sensor hardware classes and the on-site MQTT

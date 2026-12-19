@@ -1,7 +1,7 @@
 /* bridge.c — the SDL3 glue that LVGL does not ship (as of v9.6.0 its SDL
  * driver speaks SDL2 only): a window, a software-rendered display buffer
- * handed to a GLES2 renderer texture, input, a filesystem over SDL_IOStream,
- * and the DejaVu fonts with Cyrillic.
+ * flushed directly onto the window surface at its pixel resolution, input,
+ * a filesystem over SDL_IOStream, and the DejaVu fonts with Cyrillic.
  */
 
 #include "bridge.h"
@@ -22,26 +22,17 @@ static uint8_t * draw_buf;
 static uint32_t draw_stride;
 static int32_t remake_w = -1;   /* the size the display buffer was made for */
 static int32_t remake_h = -1;
-
-/* The GLES2 renderer path: LVGL flushes every area into a persistent
- * 360x640 ARGB8888 texture, and the present lets the GPU scale it onto
- * the window (1080x1704 on the baseline device) — the full-window
- * surface update that dominated the frame time disappears. The old
- * surface-blit path stays selectable for the on-device A/B through
- * HC_RENDER=blit (a SDL_ENV.HC_RENDER meta-data entry on Android). */
-static bool use_texture = true;
-static SDL_Renderer * rnd;
-static SDL_Texture * tex;
-static uint32_t upload_ms;
-static bool frame_open;
+static int32_t display_w = HC_WINDOW_W;
+static int32_t display_h = HC_WINDOW_H;
+static float ui_scale = 1.0f;   /* display density: logical pixel -> native pixel */
 
 static lv_indev_t * indev_mouse;
 static lv_indev_t * indev_keypad;
 static lv_group_t * group;
 
-static lv_font_t * font_body;   /* DejaVu Sans 18: Latin and Cyrillic */
-static lv_font_t * font_title;  /* DejaVu Sans 24 */
-static lv_font_t * font_tab;    /* DejaVu Sans 10: the nine tabs fit 360 px */
+static lv_font_t * font_body;   /* DejaVu Sans 18 dp: Latin and Cyrillic */
+static lv_font_t * font_title;  /* DejaVu Sans 24 dp */
+static lv_font_t * font_tab;    /* DejaVu Sans 10 dp: the nine tabs fit 360 dp */
 
 /* Keyboard events arrive as SDL events; the keypad read callback drains
  * this ring buffer. SDL_AppEvent and the read callback run on one thread. */
@@ -86,12 +77,15 @@ static void present_account(void)
     log_frames();
 }
 
-/* The LVGL display stays at the design's logical resolution (the mockups
- * are 360×640); the flush blits every area onto the window surface scaled
- * to the real screen, which on the baseline device is 1080×1704 — nine
- * times the pixels. */
-#define HC_LOGICAL_W 360
-#define HC_LOGICAL_H 640
+/* The design's logical pixels become native pixels by the display density:
+ * 360x640 dp on a 3x phone fills 1080x1920 physical pixels. LVGL renders at
+ * the window's real pixel resolution; the flush is 1:1 and nothing is
+ * scaled (the low-resolution render with a scaled texture is parked, D66). */
+int32_t bridge_dp(int32_t n)
+{
+    if(n == 0) return 0;
+    return (int32_t)((float)n * ui_scale + (n > 0 ? 0.5f : -0.5f));
+}
 
 static void flush_cb(lv_display_t * d, const lv_area_t * area, uint8_t * px_map)
 {
@@ -109,64 +103,28 @@ static void flush_cb(lv_display_t * d, const lv_area_t * area, uint8_t * px_map)
     uint32_t pitch = lv_draw_buf_width_to_stride(
         lv_area_get_width(area), LV_COLOR_FORMAT_ARGB8888);
 
-    if(use_texture) {
-        if(!frame_open) {
-            upload_ms = 0;
-            frame_open = true;
-        }
-        SDL_Rect r = {
-            (int)area->x1, (int)area->y1,
-            (int)(area->x2 - area->x1 + 1), (int)(area->y2 - area->y1 + 1),
-        };
-        uint32_t t0_up = (uint32_t)SDL_GetTicks();
-        if(!SDL_UpdateTexture(tex, &r, px_map, (int)pitch)) {
-            SDL_Log("texture update failed: %s", SDL_GetError());
-        }
-        upload_ms += (uint32_t)SDL_GetTicks() - t0_up;
-        if(lv_display_flush_is_last(d)) {
-            uint32_t t0_present = (uint32_t)SDL_GetTicks();
-            SDL_RenderTexture(rnd, tex, NULL, NULL);
-            SDL_RenderPresent(rnd);
-            uint32_t now = (uint32_t)SDL_GetTicks();
-            frame_open = false;
-            if(now - t0_flush > 50) {
-                SDL_Log("frame: upload=%u ms, present=%u ms",
-                        upload_ms, now - t0_present);
-            }
-            present_account();
-        }
-        lv_display_flush_ready(d);
-        return;
-    }
-
     SDL_Rect src_r = {
         (int)area->x1, (int)area->y1,
         (int)(area->x2 - area->x1 + 1), (int)(area->y2 - area->y1 + 1),
     };
+    SDL_Rect dst_r = src_r;
 
-    /* Blit the flushed area scaled onto the window surface. LVGL's ARGB8888
-     * byte layout (blue, green, red, alpha) is what SDL calls
-     * SDL_PIXELFORMAT_ARGB8888 on a little-endian host; the blit converts
-     * to whatever the window surface wants, with no renderer in between
-     * (this VM's texture paths mangled channels). */
+    /* Blit the flushed area 1:1 onto the window surface at the same pixel
+     * coordinates. LVGL's ARGB8888 byte layout (blue, green, red, alpha) is
+     * what SDL calls SDL_PIXELFORMAT_ARGB8888 on a little-endian host; the
+     * blit converts to whatever the window surface wants. */
     SDL_Surface * src = SDL_CreateSurfaceFrom(src_r.w, src_r.h, SDL_PIXELFORMAT_ARGB8888,
                                               px_map, (int)pitch);
     if(src != NULL) {
         SDL_Surface * dst = SDL_GetWindowSurface(win);
         if(dst != NULL) {
-            SDL_Rect dst_r = {
-                (int)((float)src_r.x * dst->w / HC_LOGICAL_W),
-                (int)((float)src_r.y * dst->h / HC_LOGICAL_H),
-                (int)((float)src_r.w * dst->w / HC_LOGICAL_W) + 1,
-                (int)((float)src_r.h * dst->h / HC_LOGICAL_H) + 1,
-            };
-            SDL_BlitSurfaceScaled(src, NULL, dst, &dst_r, SDL_SCALEMODE_LINEAR);
+            SDL_BlitSurface(src, NULL, dst, &dst_r);
             if(lv_display_flush_is_last(d)) {
                 uint32_t t_blit = (uint32_t)SDL_GetTicks();
                 SDL_UpdateWindowSurface(win);
                 uint32_t now = (uint32_t)SDL_GetTicks();
                 if(now - t_blit > 200 || now - t0_flush > 200) {
-                    SDL_Log("frame: blit+scale=%u ms, update=%u ms",
+                    SDL_Log("frame: blit=%u ms, update=%u ms",
                             t_blit - t0_flush, now - t_blit);
                 }
                 present_account();
@@ -179,51 +137,31 @@ static void flush_cb(lv_display_t * d, const lv_area_t * area, uint8_t * px_map)
 
 static void display_remake(int32_t w, int32_t h)
 {
-    (void)w;   /* the window size only matters for the blit scaling */
-    (void)h;
-    if(remake_w == HC_LOGICAL_W && remake_h == HC_LOGICAL_H) return;
-    SDL_Log("display_remake %dx%d at t=%u", HC_LOGICAL_W, HC_LOGICAL_H,
-            (uint32_t)SDL_GetTicks());
-    uint32_t stride = lv_draw_buf_width_to_stride(HC_LOGICAL_W, LV_COLOR_FORMAT_ARGB8888);
-    uint8_t *fresh = malloc(stride * (uint32_t)HC_LOGICAL_H);
+    if(w < 1 || h < 1 || (remake_w == w && remake_h == h)) return;
+    uint32_t stride = lv_draw_buf_width_to_stride(w, LV_COLOR_FORMAT_ARGB8888);
+    uint8_t *fresh = malloc((size_t)stride * (size_t)h);
     if(fresh == NULL) {
         SDL_Log("display buffer allocation failed");
         return;
     }
-    remake_w = HC_LOGICAL_W;
-    remake_h = HC_LOGICAL_H;
+    SDL_Log("display_remake %dx%d at t=%u", (int)w, (int)h,
+            (uint32_t)SDL_GetTicks());
+    remake_w = w;
+    remake_h = h;
+    display_w = w;
+    display_h = h;
     free(draw_buf);
     draw_stride = stride;
     draw_buf = fresh;
-    lv_display_set_resolution(disp, HC_LOGICAL_W, HC_LOGICAL_H);
+    lv_display_set_resolution(disp, w, h);
     lv_display_set_buffers(disp, draw_buf, NULL,
-                           draw_stride * (uint32_t)HC_LOGICAL_H,
+                           draw_stride * (uint32_t)h,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
-    if(use_texture) {
-        if(tex == NULL) {
-            tex = SDL_CreateTexture(rnd, SDL_PIXELFORMAT_ARGB8888,
-                                    SDL_TEXTUREACCESS_STREAMING,
-                                    HC_LOGICAL_W, HC_LOGICAL_H);
-            if(tex == NULL) SDL_Log("texture failed: %s", SDL_GetError());
-        }
-        /* probe: paint the whole target magenta once, so any later
-         * magenta marks a region LVGL never flushed */
-        SDL_SetRenderDrawColor(rnd, 255, 0, 255, 255);
-        SDL_RenderClear(rnd);
-        SDL_RenderPresent(rnd);
-    }
-    else {
-        SDL_Surface * ws = SDL_GetWindowSurface(win);
-        if(ws != NULL && SDL_LockSurface(ws)) {
-            uint8_t * p = (uint8_t *)ws->pixels;
-            for(size_t i = 0; i + 3 < (size_t)ws->h * (size_t)ws->pitch; i += 4) {
-                p[i + 0] = 255;
-                p[i + 1] = 0;
-                p[i + 2] = 255;
-                p[i + 3] = 255;
-            }
-            SDL_UnlockSurface(ws);
-        }
+    /* probe: paint the whole target magenta once, so any later magenta
+     * marks a region LVGL never flushed */
+    SDL_Surface * ws = SDL_GetWindowSurface(win);
+    if(ws != NULL) {
+        (void)SDL_FillSurfaceRect(ws, NULL, SDL_MapSurfaceRGB(ws, 255, 0, 255));
     }
 }
 
@@ -235,13 +173,13 @@ static void mouse_read_cb(lv_indev_t * indev, lv_indev_data_t * data)
     float x = 0.0f;
     float y = 0.0f;
     SDL_MouseButtonFlags b = SDL_GetMouseState(&x, &y);
-    /* window pixels -> logical pixels */
-    int pw = 0;
-    int ph = 0;
-    SDL_GetWindowSizeInPixels(win, &pw, &ph);
-    if(pw > 0 && ph > 0) {
-        x = x * (float)HC_LOGICAL_W / (float)pw;
-        y = y * (float)HC_LOGICAL_H / (float)ph;
+    /* window coordinates -> display pixels */
+    int ww = 0;
+    int wh = 0;
+    SDL_GetWindowSize(win, &ww, &wh);
+    if(ww > 0 && wh > 0) {
+        x = x * (float)display_w / (float)ww;
+        y = y * (float)display_h / (float)wh;
     }
     data->point.x = (int32_t)x;
     data->point.y = (int32_t)y;
@@ -432,34 +370,19 @@ bool bridge_open(void)
     /* the Android IME is the only keyboard this device has; without the
      * hint SDL may decide no screen keyboard is needed */
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
-    const char * rm = SDL_getenv("HC_RENDER");
-    use_texture = (rm == NULL || SDL_strcmp(rm, "blit") != 0);
-    Uint32 flags = SDL_WINDOW_RESIZABLE;
-    if(use_texture) flags |= SDL_WINDOW_OPENGL;
-    win = SDL_CreateWindow("housecraft", HC_WINDOW_W, HC_WINDOW_H, flags);
+    win = SDL_CreateWindow("housecraft", HC_WINDOW_W, HC_WINDOW_H,
+                           SDL_WINDOW_RESIZABLE);
     if(win == NULL) {
         SDL_Log("window failed: %s", SDL_GetError());
         return false;
     }
-    if(use_texture) {
-        /* the point of the exercise: the GPU (GLES2 on Android) owns the
-         * scale-and-present; the software renderer is the fallback where
-         * no GLES2 driver exists */
-        rnd = SDL_CreateRenderer(win, "opengles2");
-        if(rnd == NULL) rnd = SDL_CreateRenderer(win, NULL);
-        if(rnd == NULL) {
-            SDL_Log("no renderer, surface blit instead: %s", SDL_GetError());
-            use_texture = false;
-        }
-        else {
-            SDL_Log("renderer: %s", SDL_GetRendererName(rnd));
-        }
-    }
-    if(!use_texture) {
-        SDL_Surface * ws = SDL_GetWindowSurface(win);
-        if(ws != NULL) {
-            SDL_Log("window surface: %s", SDL_GetPixelFormatName(ws->format));
-        }
+    SDL_DisplayID display_id = SDL_GetDisplayForWindow(win);
+    ui_scale = SDL_GetDisplayContentScale(display_id);
+    if(ui_scale < 1.0f) ui_scale = 1.0f;
+    SDL_Surface * ws = SDL_GetWindowSurface(win);
+    if(ws != NULL) {
+        SDL_Log("window surface: %s, UI scale %.2f",
+                SDL_GetPixelFormatName(ws->format), (double)ui_scale);
     }
     /* SDL3 starts with text input enabled; the keyboard belongs to the
      * focused field only (bridge_textarea_event_cb raises and lowers it). */
@@ -467,21 +390,23 @@ bool bridge_open(void)
 
     int w = 0;
     int h = 0;
-    SDL_GetWindowSize(win, &w, &h);
+    SDL_GetWindowSizeInPixels(win, &w, &h);
     if(w < 1 || h < 1) {
         w = HC_WINDOW_W;
         h = HC_WINDOW_H;
     }
 
-    disp = lv_display_create(HC_LOGICAL_W, HC_LOGICAL_H);
+    disp = lv_display_create(w, h);
     lv_display_set_flush_cb(disp, flush_cb);
-    display_remake(HC_LOGICAL_W, HC_LOGICAL_H);
+    /* Keep the theme's dp-based metrics in step with the UI scale. */
+    lv_display_set_dpi(disp, (int32_t)(130.0f * ui_scale + 0.5f));
+    display_remake(w, h);
     if(draw_buf == NULL) return false;
 
     fs_register();
-    font_body = font_open(18);
-    font_title = font_open(24);
-    font_tab = font_open(10);
+    font_body = font_open(bridge_dp(18));
+    font_title = font_open(bridge_dp(24));
+    font_tab = font_open(bridge_dp(10));
     /* DejaVu has no glyphs for LVGL's symbols (the dropdown arrow and
      * friends live in the private-use area); the built-in Montserrat
      * carries them, chained as the fallback. */
@@ -534,16 +459,11 @@ void bridge_handle_event(SDL_Event * e)
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         {
-            int32_t w = (int32_t)e->window.data1;
-            int32_t h = (int32_t)e->window.data2;
-            if(w > 0 && h > 0 && disp != NULL) {
-                int32_t cw, ch;
-                SDL_GetWindowSize(win, &cw, &ch);
-                if(w != cw || h != ch) {
-                    w = cw;
-                    h = ch;
-                }
-                display_remake(w, h);
+            if(disp != NULL) {
+                int w = 0;
+                int h = 0;
+                SDL_GetWindowSizeInPixels(win, &w, &h);
+                if(w > 0 && h > 0) display_remake(w, h);
             }
             break;
         }
@@ -570,8 +490,6 @@ void bridge_close(void)
     if(group != NULL) lv_group_delete(group);
     lv_display_delete(disp);
     lv_deinit();
-    SDL_DestroyTexture(tex);
-    SDL_DestroyRenderer(rnd);
     if(win != NULL) SDL_DestroyWindow(win);
     free(draw_buf);
     draw_buf = NULL;
@@ -608,8 +526,8 @@ void bridge_group_clear(void)
 }
 
 /* HC_BARS: eight bands of known bytes shown the same way a flushed frame
- * is (window surface, or the renderer texture), to pin down the channel
- * mapping without LVGL. Each band is an eighth of the height. */
+ * is (window surface), to pin down the channel mapping without LVGL. Each
+ * band is an eighth of the height. */
 void bridge_color_bars(void)
 {
     static const uint8_t bars[8][4] = {
@@ -622,27 +540,6 @@ void bridge_color_bars(void)
         { 0x00, 0xff, 0xff, 0xff },
         { 0xff, 0xff, 0xff, 0xff },
     };
-    if(use_texture) {
-        static uint8_t px[HC_LOGICAL_W * HC_LOGICAL_H * 4];
-        int bh = HC_LOGICAL_H / 8;
-        for(int row = 0; row < 8; row++) {
-            for(int y = 0; y < bh; y++) {
-                uint8_t * p = px + (size_t)((row * bh + y) * HC_LOGICAL_W) * 4;
-                for(int x = 0; x < HC_LOGICAL_W; x++) {
-                    p[x * 4 + 0] = bars[row][0];
-                    p[x * 4 + 1] = bars[row][1];
-                    p[x * 4 + 2] = bars[row][2];
-                    p[x * 4 + 3] = bars[row][3];
-                }
-            }
-        }
-        SDL_Rect r = { 0, 0, HC_LOGICAL_W, HC_LOGICAL_H };
-        if(SDL_UpdateTexture(tex, &r, px, HC_LOGICAL_W * 4)) {
-            SDL_RenderTexture(rnd, tex, NULL, NULL);
-            SDL_RenderPresent(rnd);
-        }
-        return;
-    }
     SDL_Surface * ws = SDL_GetWindowSurface(win);
     if(ws == NULL) return;
     int bw = ws->w;
@@ -678,18 +575,19 @@ void bridge_textarea_event_cb(lv_event_t * e)
         (code == LV_EVENT_FOCUSED ||
          (code == LV_EVENT_CLICKED && target == lv_group_get_focused(group)));
     if(raise) {
-        /* the IME cursor follows the text input area: window pixels */
-        int pw = 0;
-        int ph = 0;
-        SDL_GetWindowSizeInPixels(win, &pw, &ph);
-        if(pw > 0 && ph > 0) {
+        /* the IME cursor follows the text input area: display pixels ->
+         * window coordinates (identical on Android) */
+        int ww = 0;
+        int wh = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        if(ww > 0 && wh > 0 && display_w > 0 && display_h > 0) {
             lv_area_t a;
             lv_obj_get_coords(target, &a);
             SDL_Rect r = {
-                (int)((float)a.x1 * (float)pw / HC_LOGICAL_W),
-                (int)((float)a.y1 * (float)ph / HC_LOGICAL_H),
-                (int)((float)(a.x2 - a.x1 + 1) * (float)pw / HC_LOGICAL_W),
-                (int)((float)(a.y2 - a.y1 + 1) * (float)ph / HC_LOGICAL_H),
+                (int)((float)a.x1 * (float)ww / (float)display_w),
+                (int)((float)a.y1 * (float)wh / (float)display_h),
+                (int)((float)(a.x2 - a.x1 + 1) * (float)ww / (float)display_w),
+                (int)((float)(a.y2 - a.y1 + 1) * (float)wh / (float)display_h),
             };
             SDL_SetTextInputArea(win, &r, 0);
         }

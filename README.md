@@ -49,11 +49,14 @@ each other directly. Implementation has started: the first interface spike
 (12 §13.1) ran on the host and on the baseline device; the record, with the
 numbers, is in `docs/design/12-native-client.md` — its one open question,
 the Android keyboard on focus, is resolved there — the code in `client/`.
-A second round the same day moved the flush onto a GLES2 renderer texture
-and the font into RAM: on the baseline device the first paint fell from
-~26 s to ~0.25 s and a scrolled frame to ~35 ms average; the "seconds to
-decode a tiny image" of the first round turned out to be the font, not
-the PNG. The core tree has begun the same way: `core/` holds the single
+A second round the same day put the font into RAM and moved the flush onto a
+GLES2 renderer texture scaled up from 360×640: on the baseline device the
+first paint fell from ~26 s to ~0.25 s and a scrolled frame to ~35 ms
+average; the "seconds to decode a tiny image" of the first round turned out
+to be the font, not the PNG. That low-resolution scaled-texture optimization
+is parked (D66): the interface renders at the window's pixel resolution with
+its layout and fonts scaled by the display density. The core tree has begun
+the same way: `core/` holds the single
 definitions — `schema.sql`, the JSON Schema payloads and the D49 generator
 that derives the physical diagrams and the C codecs from them — with its
 own record in `core/README.md`. The second spike ran the same day

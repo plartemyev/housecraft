@@ -1,6 +1,6 @@
 # Native client in C
 
-Status: draft v5 (2026-12-18). The owner's decisions of 2026-12-16 are in
+Status: draft v6 (2026-12-20). The owner's decisions of 2026-12-16 are in
 §12; what remains to check is at the end of it. The owner started the first
 two spikes on 2026-12-17 and the third on 2026-12-18; their records are in
 §13. Related decisions: D1,
@@ -553,21 +553,26 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      return value; the client raises the keyboard also on a CLICKED of
      the focused field. The keyboard rises on every field on the
      baseline device; typed text reaches the textareas.
-   - *The GLES2 renderer round of 2026-12-17 (on the device).* The
-     flush is now an upload into a persistent 360×640 ARGB8888 streaming
-     texture (`SDL_UpdateTexture` per area) and the last flush of a
-     frame presents the whole texture stretched over the window: the
-     GPU (SDL's `opengles2` renderer on Android) scales, and the
-     7.4 MB window-surface update is gone. The old surface-blit path
-     stays selectable with `HC_RENDER=blit`; SDL reads such switches
-     from `SDL_ENV.*` meta-data entries in the manifest
-     (`SDLActivity.getManifestEnvironmentVariables`). The channel
-     mapping was verified byte-exact with the color-bars probe through
-     the texture path on the host and on the device — the mangling once
-     seen on the dev VM did not reproduce with the explicit
+   - *The GLES2 renderer round of 2026-12-17 (on the device; parked
+     2026-12-20, D66).* The flush uploaded into a persistent 360×640
+     ARGB8888 streaming texture (`SDL_UpdateTexture` per area) and the
+     last flush of a frame presented the whole texture stretched over the
+     window: the GPU (SDL's `opengles2` renderer on Android) scaled, and
+     the 7.4 MB window-surface update was gone. The old surface-blit path
+     stayed selectable with `HC_RENDER=blit`. The channel mapping was
+     verified byte-exact with the color-bars probe through the texture
+     path on the host and on the device — the mangling once seen on the
+     dev VM did not reproduce with the explicit
      `SDL_PIXELFORMAT_ARGB8888` texture. A/B under the instrumented
      scroll, both after the font fix below: texture **35 ms avg, 39 max**;
-     blit 50 ms avg, 54 max. The texture path is the default.
+     blit 50 ms avg, 54 max. The texture path was the default until
+     D66: the low-resolution render with a scaled texture looked washed
+     and did not scale with the display. LVGL now renders at the window's
+     pixel resolution (1080×1704 on the baseline device), with layout and
+     fonts multiplied by the display density
+     (`SDL_GetDisplayContentScale`: 3 on the phone, 1 on the mdpi guest),
+     and the flush blits 1:1 onto the window surface; `HC_RENDER` is
+     gone. The numbers above stay as the record of the parked experiment.
    - *First paint round of 2026-12-17 — the "5 s PNG decode" was
      misattributed.* Step timing showed `lv_image_set_src` at 1 ms and
      the decode of the spike's photograph (640×480, 14.5 kB PNG) at

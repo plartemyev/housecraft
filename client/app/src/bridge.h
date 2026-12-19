@@ -19,6 +19,10 @@ void bridge_close(void);
 /* The LVGL tick callback (lv_tick_set_cb). */
 uint32_t tick_cb(void);
 
+/* Convert a design dp (360x640 logical pixels) to native pixels at the
+ * display density (the window content scale; 1 on the host). */
+int32_t bridge_dp(int32_t n);
+
 /* The DejaVu fonts; NULL falls back to the built-in Latin font. */
 lv_font_t * bridge_font_body(void);
 lv_font_t * bridge_font_title(void);
@@ -35,7 +39,7 @@ void bridge_textarea_event_cb(lv_event_t * e);
 /* Lower the system keyboard (after the build's auto-focus). */
 void bridge_keyboard_down(void);
 
-/* HC_BARS calibration: fill the texture with eight known byte patterns. */
+/* HC_BARS calibration: fill the window surface with eight known byte patterns. */
 void bridge_color_bars(void);
 
 #endif /*HC_BRIDGE_H*/

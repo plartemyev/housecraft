@@ -35,9 +35,7 @@
         android:hardwareAccelerated="true">
         <!-- SDL reads these into the process environment at startup
              (SDLActivity.getManifestEnvironmentVariables). HC_AUTOSCROLL=1
-             drives the reproducible frame-time load; HC_RENDER selects the
-             render path ("texture" is the default; "blit" is the old
-             surface path) for the on-device A/B. -->
+             drives the reproducible frame-time load. -->
         <meta-data android:name="SDL_ENV.HC_AUTOSCROLL" android:value="0" />
         <activity
             android:name="org.housecraft.client.LauncherActivity"

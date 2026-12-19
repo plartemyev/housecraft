@@ -13,8 +13,9 @@ into the app afterwards.
   SDL's own (`third_party/SDL/cmake/android/`): aapt2, javac, d8, zip,
   zipalign, apksigner as CMake custom commands.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
-  (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
-  the flush uploads into, input, filesystem, fonts), `screens.c` (the
+  (the SDL3 glue LVGL does not ship: window, the software display buffer
+  flushed 1:1 at the window's pixel resolution, input, filesystem, fonts),
+  `screens.c` (the
   tabs: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync and
   Pairing, reading and writing the store through the core's `hc_view` and
   `hc_action`; Catalog has kind suggestions and the merge form); and the net code of spike 2:
@@ -166,9 +167,7 @@ directory.
 reproducible frame-time measurement; frame intervals are logged once a
 second. On Android these switches travel as `SDL_ENV.*` meta-data
 entries in `android/AndroidManifest.xml` (SDL reads them into the
-process environment at startup); `HC_RENDER` selects the render path
-("texture" is the default, "blit" is the old surface path) for the
-on-device A/B.
+process environment at startup).
 
 ## Third-party sources (PIN)
 
@@ -226,8 +225,9 @@ Re-apply it after `third_party/update.sh SDL …`.
   scroll: 9 ms to build on the host, 622 ms on the device.
 - The Android action bar covered the top of the surface; the manifest
   sets `Theme.Material.NoActionBar`.
-- The device renders at 1080×1704; LVGL draws at the design's logical
-  360×640 and the flush scales the blit — nine times fewer pixels.
+- The device renders at 1080×1704; the first spike drew LVGL at the design's
+  logical 360×640 and scaled the flush — nine times fewer pixels (parked
+  2026-12-20, D66).
 - APK, stripped at packaging (symbols kept in the build tree for
   ndk-stack): **1.72 MB** armeabi-v7a, 1.90 MB arm64-v8a; unstripped
   5.73 MB / 6.12 MB. No Gradle anywhere in the chain.
@@ -271,17 +271,26 @@ Re-apply it after `third_party/update.sh SDL …`.
 - *API floor aligned with D34:* `MIN_SDK_VERSION 24` and
   `-DANDROID_PLATFORM=android-24` (the build previously said API 21 while
   the supported floor is Android 7).
-- *The GLES2 renderer round of 2026-12-17.* The flush uploads each area
-  into a persistent 360×640 ARGB8888 streaming texture and the last
-  flush of a frame presents it stretched over the window — the GPU
-  scales, the 7.4 MB window-surface update is gone. The old blit path
-  stays selectable (`HC_RENDER=blit`). Channel mapping verified
-  byte-exact through the texture path with the HC_BARS probe on the
-  host and the device — the mangling once seen on the dev VM did not
+- *The GLES2 renderer round of 2026-12-17 (parked 2026-12-20, D66).* The
+  flush uploaded each area into a persistent 360×640 ARGB8888 streaming
+  texture and the last flush of a frame presented it stretched over the
+  window — the GPU scaled, the 7.4 MB window-surface update was gone. The
+  old blit path stayed selectable (`HC_RENDER=blit`). Channel mapping
+  verified byte-exact through the texture path with the HC_BARS probe on
+  the host and the device — the mangling once seen on the dev VM did not
   reproduce with the explicit `SDL_PIXELFORMAT_ARGB8888` texture.
   On-device A/B under HC_AUTOSCROLL, both after the font fix below:
-  texture 35 ms avg / 39 max; blit 50 ms avg / 54 max. Texture is the
-  default.
+  texture 35 ms avg / 39 max; blit 50 ms avg / 54 max. Texture was the
+  default until D66.
+- *Native-resolution render of 2026-12-20 (D66).* The low-resolution render
+  with a scaled texture was turned off: the interface looked washed and
+  did not scale with the display. LVGL now renders at the window's pixel
+  resolution (1080×1704 on the baseline device) and multiplies its layout
+  and font sizes by the display density (`SDL_GetDisplayContentScale`: 3
+  on the phone, 1 on the mdpi guest); `bridge_dp()` converts design dp to
+  native pixels. The flush blits 1:1 onto the window surface. The 360×640
+  texture path and `HC_RENDER` are gone; the measurements above stay as
+  the record of the parked experiment.
 - *First paint round — the "5 s PNG decode" was misattributed.* The
   photograph (640×480, 14.5 kB PNG) decodes in ~18 ms with lodepng on
   the device; `lv_image_set_src` costs 1 ms. The seconds sat in the
