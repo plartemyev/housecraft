@@ -942,7 +942,9 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      `hc_action_unit_move` moves a live unit to a place with an optional
      live holder and unit status; `hc_action_wish_add` adds a wanted wish
      and `hc_action_wish_status` changes its status while leaving optional
-     fields alone. `hc_action_purchase` writes a one-item
+     fields alone; `hc_action_transform` converts bulk/lot inputs to outputs
+     with a `lot.upsert` per lot output in one group. `hc_action_purchase`
+     writes a one-item
      purchase as one group and one transaction: order, line, transaction
      and two splits, payment link, delivery and line, the lot or unit the
      line creates, and `stock.in` with reason `purchase` for a bulk or lot
@@ -954,12 +956,13 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      the newest transactions in each currency's exponent; its Wishes tab
      adds wanted items and lists them. Its Entry tab resolves the typed
      kind, places, accounts, lots and units and records a count, a receipt,
-     a write-off, a put-away move, a unit move, a lot opening or a
-     purchase, choosing the reason from the event's enum; a purchase price
-     is typed in major units and converted with the paying account's
+     a write-off, a put-away move, a unit move, a lot opening, a purchase
+     or a transform, choosing the reason from the event's enum; a purchase
+     price is typed in major units and converted with the paying account's
      currency exponent. `test_view` covers the read side, every action, a
-     purchase group and wishes; the host ran the tabs on a store folded
-     from the `tiny` profile (232 events), not yet on the baseline device.
+     purchase group, wishes and transforms; the host ran the tabs on a
+     store folded from the `tiny` profile (232 events), not yet on the
+     baseline device.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and

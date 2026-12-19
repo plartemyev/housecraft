@@ -208,9 +208,9 @@ and the host tool `mockgen`; `core/README.md` says how to run them.
   and tapping a kind shows its places, lots and units from `hc_view_stock`;
   the Money tab shows account balances and newest transactions; the Wishes
   tab adds and lists wanted items; the Entry tab records stock counts,
-  receipts, write-offs, put-away moves, unit moves, lot openings and
-  one-item purchases through `hc_action`; a host run on a store folded
-  from `tiny` (232 events) painted the list.
+  receipts, write-offs, put-away moves, unit moves, lot openings, one-item
+  purchases and transforms through `hc_action`; a host run on a store
+  folded from `tiny` (232 events) painted the list.
 - **Not yet**: menus, meter readings and reversing transactions (§4); names
   in five languages for the search test of 10 §7 (two today); the snapshot
   prefixes and the events behind a snapshot boundary of §5, for no snapshot
