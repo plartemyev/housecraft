@@ -338,7 +338,7 @@ static void test_whatif(hc_store *s)
 	}
 	clock_t t1 = clock();
 	const double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC / 100.0;
-	(void)printf("what-if: %.3f ms a preview on the host (budget 150 ms)\n", ms);
+	(void)printf("what-if: %.3f ms a preview on this device (budget 150 ms)\n", ms);
 	expect(ms < 150.0, "what-if budget", "over 150 ms");
 }
 

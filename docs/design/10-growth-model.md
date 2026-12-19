@@ -1,10 +1,10 @@
 # Growth model: one year, ten years
 
-Status: draft v2 (2026-12-20). Back-of-envelope numbers under a stated workload.
-They are here to shape the design; §7 now records the first measurements from
-the implementation (host, 2026-12-20; the baseline phone was not attached for
-that round). Related decision: D30 (retention). The hub of §4 and §6 is parked
-(D44); without one the full log lives on the phones (13 §4).
+Status: draft v3 (2026-12-20). Back-of-envelope numbers under a stated workload.
+They are here to shape the design; §7 records the measurements from the
+implementation on the host and on the baseline phone. Related decision: D30
+(retention). The hub of §4 and §6 is parked (D44); without one the full log
+lives on the phones (13 §4).
 
 ## 1. Question
 
@@ -139,35 +139,42 @@ built first.
 - Time and memory to adopt a snapshot on a phone.
 - Search latency over 18,000 kinds with names in five languages.
 
-### Measured (2026-12-20, host)
+### Measured (2026-12-20, host and baseline phone)
 
 The host is an x86_64 Linux VM, four cores, 15 GiB RAM, Release build, bundled
-SQLite 3.55.0 (the same engine as the phones). The baseline phone was not
-attached for this round; the phone numbers already recorded in 12 §13.3 are
-quoted where they exist. `core/tools/bench` (`hcbench`) is the harness: it
-folds a mockgen file into a memory or file store, writes and adopts snapshots,
-and times search; the `search` profile carries 18,000 numbered kinds named in
-English, Russian, German, French and Spanish.
+SQLite 3.55.0; the baseline phone is the lab XT1562 (Android 7.1.1, API 25,
+armeabi-v7a, 8 cores) with the same engine and the signed events of D60. Both
+use `core/tools/bench` (`hcbench`): it folds a mockgen file into a memory or
+file store, writes and adopts snapshots, and times search; the `search`
+profile carries 18,000 numbered kinds named in English, Russian, German,
+French and Spanish (18,074 kinds, 90,240 names, 108,210 events).
 
 | Measure | Result |
 | --- | --- |
 | Wire size per event | `year` profile: 368,554 signed events in 167,083,284 bytes — 453 bytes an event |
-| Database bytes per event, indexes included | `year` profile in a file store: 600,027,136 bytes — 1,628 bytes an event (the week test on the baseline phone measured 1.29 KB); the file fold was I/O-bound on this VM |
-| Fold time per event | host memory store: about 0.4 ms an event (the 108,210-event `search` profile folded in 41.1 s; `test_mock`'s week in 0.43 ms); host file store `year`: 927 s (2.52 ms an event, with 600 MB written and synced); baseline phone: 0.28 ms an event for a rebuild and 0.84 ms an event for the week's file fold (12 §13.3) |
-| Snapshot at 0.37 million events (`year`) | written in 2.45 s; 9,779,520 bytes compressed (9.4 MiB), from a 573 MiB database after the log was dropped from the snapshot; adopted into a fresh memory store in 3.29 s with 143.6 MB peak RSS |
+| Database bytes per event, indexes included | host `year` in a file store: 600,027,136 bytes — 1,628 bytes an event; baseline phone `week` (7,345 events): 12,480,512 bytes — 1,699 bytes an event. The earlier 1.29 KB a phone event was measured before signatures, tight on a small store. |
+| Fold time per event | host memory: about 0.4 ms (108,210 `search` events in 41.1 s; `test_mock`'s week 0.43 ms); baseline phone memory: 1.59 ms (`search`, 108,210 events in 172.2 s) and 1.90 ms (`test_mock`'s week, 7,259 events in 13.8 s); baseline phone file store `week`: 15.58 s, 2.12 ms an event (including 12.5 MB written); host file store `year`: 927 s, 2.52 ms an event (I/O-bound on this VM). The 0.28 ms a event rebuild of 12 §13.3 predates signed events and the newer projections. |
+| Snapshot at week scale (7,345 events, baseline phone) | written in 191 ms, 147,044 bytes compressed (144 KiB); adopted into a fresh memory store in 337 ms, 8.9 MB peak RSS |
+| Snapshot at 0.37 million events (`year`, host) | written in 2.45 s; 9,779,520 bytes compressed (9.4 MiB), from a 573 MiB database; adopted into a fresh memory store in 3.29 s with 143.6 MB peak RSS. The baseline phone was not put through the year profile (~10 min for the file fold) |
 | Snapshot at 3.65 million events (`ten-year`) | not run in this round: the `ten-year` profile would take about an hour to generate and fold on this host (~2.5 h in the file store by the linear rate), so the ten-year measurement stays open; at the same state growth the compressed snapshot would be about 10× the year's (~95–100 MB, an estimate only) |
-| Search latency over 18,000 kinds × 5 languages | 18,074 kinds, 90,240 names: `hc_view_find_kind` about 0.30 s a query (287–319 ms best over the measured set) and `hc_view_suggest_kinds` about 0.70 s a query (665–729 ms best) on the host. Both scan and ICU-fold every translation on each call; the baseline phone was not measured. A folded search index or column is the next step before the device test. |
-| What-if preview | 0.65 ms on the host (`test_money`), against the 150 ms budget (D65); baseline phone not attached |
+| Search latency over 18,000 kinds × 5 languages | host: `hc_view_find_kind` about 0.30 s a query (287–319 ms best) and `hc_view_suggest_kinds` about 0.70 s a query (665–729 ms best); baseline phone: find 1.08–1.10 s and suggest 2.52–2.61 s a query. Both scan and ICU-fold every translation on each call; a folded search index or column is the next step before the UI can use this scale. |
+| What-if preview | host: 0.65 ms; baseline phone: **1.26 ms** (`test_money`), against the 150 ms budget (D65) |
+
+All thirteen core test entries pass on the baseline phone as well (including
+the new snapshot, orders, money, kinds and labels tests), the Android build
+links both APIs, and the search and snapshot defects found by the week
+profile are covered by `test_snapshot`.
 
 The search result is the main finding: at one year's two names it is fine, but
 at ten years and five languages the linear scan of `translation` with ICU
-folding per row is a visible cost; it is recorded here rather than hidden.
+folding per row is a visible cost — 2.5 s a suggestion on the baseline phone;
+it is recorded here rather than hidden.
 
 ## 8. Deferred to later sessions
 
 By the owner's decision of 2026-12-16: benchmarks of the vision model on the hub
 (Vulkan against CPU). The real-phone experiments ran on 2026-12-16 (06 §3.4, 11).
-The first growth measurements are recorded in §7 (host, 2026-12-20); the
-baseline phone runs for the new snapshot and search measurements, the ten-year
-fold and the what-if timing on the phone remain for a later session. Until then
-§4 rests on the assumptions in §2 and the measured rows above.
+The first growth measurements are recorded in §7 (host and baseline phone,
+2026-12-20); the ten-year fold and a year-scale snapshot run on the phone
+remain for a later session. Until then §4 rests on the assumptions in §2 and
+the measured rows above.

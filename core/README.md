@@ -314,9 +314,9 @@ extra expense stream once / daily / weekly (weekday mask) / monthly over
 the horizons 1, 3, 6, 12, 24, 36, 60 and 120 months with the same
 inflation, and returns the first month the balance falls below
 `projection.reserve_floor_minor` before and after. `test_money` checks
-the arithmetic and prints the host timing (0.65 ms a preview on the host,
-well inside the 150 ms budget; the baseline device was not attached for
-this round — see the growth measurements in 10 §7). The client's Money tab shows the overview, locked
+the arithmetic and prints the timing of a preview: 0.65 ms on the host and
+1.26 ms on the baseline phone, well inside the 150 ms budget (the growth
+measurements are in 10 §7). The client's Money tab shows the overview, locked
 money, open-order ages/flags, rates and transfers, and the Basket tab has
 the what-if preview (amount defaults to the basket total).
 
@@ -515,8 +515,9 @@ to the same tables, and then to the overlaps as the merge rules settle them:
 the pack both phones set is the later edit's while the other's
 specifications stand, ten lots both phones emptied are below zero, eight
 counts over another phone's older consumption stand at the counted level.
-The week folds in 1.7 s on the host and 6.1 s on the baseline device, 0.84
-ms an event. Its first run found three defects that a hundred-event scenario
+The week folds in 3.1 s of processor time on the host and 13.8 s on the
+baseline phone with signed events, 0.43 and 1.90 ms an event (10 §7); the
+earlier 1.7 s and 6.1 s measured before signatures. Its first run found three defects that a hundred-event scenario
 could not (12 §13.3): the store refused an event over 8 KiB, and two
 statements of the fold scanned the log for every event — the week took 62 s.
 

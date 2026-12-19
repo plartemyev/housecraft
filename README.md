@@ -112,7 +112,8 @@ of the place id (02 §5). Backups export through the Android share sheet to a
 place the user chooses, and the Sync tab can enable a daily encrypted copy
 into the app's folder (13 §4). The growth measurements of 10 §7 are recorded:
 the year profile's bytes and fold time, snapshot build/adopt and the
-five-language 18,000-kind search latency on the host (10 §7). The interface now
+five-language 18,000-kind search latency on the host and the baseline
+phone; what-if is 1.26 ms a preview on the phone (10 §7). The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances, the newest transactions and orders; the Wishes tab
