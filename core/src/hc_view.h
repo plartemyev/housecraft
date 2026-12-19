@@ -62,6 +62,23 @@ typedef struct {
 	long long balance_minor;
 } hc_view_account;
 
+/* An order, newest first: its supplier's localized name when it names one,
+ * its currency exponent, the totals of its live lines (ordered and
+ * received) and how many lines it has. */
+typedef struct {
+	const char *id;
+	const char *on;
+	const char *status;
+	const char *currency;
+	long long exponent;
+	const char *supplier_id;
+	const char *supplier_name;
+	const char *supplier_name_lang;
+	long long total_minor;
+	long long received_minor;
+	size_t lines;
+} hc_view_order;
+
 /* A wish item with its kind's localized name: active first (wanted,
  * ordered, received, cancelled), then needed-by date and id. */
 typedef struct {
@@ -141,6 +158,10 @@ bool hc_view_transactions(hc_store *s, const hc_view_query *q, hc_arena *a,
  * each group ordered by needed-by date (none last) and id. */
 bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_wish **rows, size_t *n, size_t *total);
+
+/* Orders in pages, newest first (business date, then id). */
+bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_order **rows, size_t *n, size_t *total);
 
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties

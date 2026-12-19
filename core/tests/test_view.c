@@ -4,8 +4,8 @@
  * alias and code, counts, receipts, write-offs and moves that check their
  * references and fold, where a kind is (stock levels, lots and units),
  * accounts and balances, the inbox, a one-item purchase written as one
- * group, transactions, the lookup, opening and moving of lots and units,
- * the wish list, and stock transforms.
+ * group, transactions, orders, the lookup, opening and moving of lots and
+ * units, the wish list, and stock transforms.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -840,6 +840,28 @@ static void test_purchase(hc_store *s)
 	expect(acc != NULL && acc->balance_minor == 0,
 		"an untouched account balance", "not zero");
 	hc_arena_free(&a);
+
+	const hc_view_order *orders = NULL;
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_orders(s, &q, &a, &orders, &n, &total),
+		"hc_view_orders", hc_store_error(s));
+	expect(n == 3u && total == 3u, "three orders", "wrong count");
+	if(n == 3u) {
+		expect(orders[0].total_minor == 9900
+			&& orders[1].total_minor == 1500
+			&& orders[2].total_minor == 250, "newest orders first",
+			"wrong order or totals");
+		expect(strcmp(orders[0].on, "2026-12-19") == 0
+			&& strcmp(orders[0].status, "delivered") == 0
+			&& strcmp(orders[0].currency, "EUR") == 0
+			&& orders[0].exponent == 2
+			&& strcmp(orders[0].supplier_id, SUP0) == 0
+			&& strcmp(orders[0].supplier_name, "Магазин у дома") == 0
+			&& orders[0].supplier_name_lang[0] != '\0'
+			&& orders[0].received_minor == 9900 && orders[0].lines == 1u,
+			"order fields", "wrong fields");
+	}
+	hc_arena_free(&a);
 }
 
 static void test_lot_unit_actions(hc_store *s)
@@ -1092,7 +1114,7 @@ int main(void)
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, lookup, actions, places, purchases, lots, units, money, wishes and transforms — all pass\n");
+		(void)printf("view: names, lookup, actions, places, purchases, lots, units, money, orders, wishes and transforms — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

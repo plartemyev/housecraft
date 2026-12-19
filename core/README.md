@@ -57,9 +57,9 @@ the bundle — and the mock data generator (14).
   and the pairing of the third spike: `hc_identity` (the device's key
   pair), `hc_handshake` (the signed handshake of a session, the pairing
   code, the safety number). The interface's read side is `hc_view` (the
-  localized, paged lists of kinds, locations, open accounts, transactions
-  and wishes, lookup by name, alias or code, lots and units, where a kind
-  is: its lot and bulk stock levels and its units, and the inbox); the
+  localized, paged lists of kinds, locations, open accounts, transactions,
+  orders and wishes, lookup by name, alias or code, lots and units, where a
+  kind is: its lot and bulk stock levels and its units, and the inbox); the
   entry checks and payloads of common actions are `hc_action` (a stock
   count, receipt, write-off, move, lot opening, unit move or wish update as
   one signed event, a one-item purchase or stock transform as one group of
@@ -72,8 +72,8 @@ the bundle — and the mock data generator (14).
   the store, below), `test_bundle` (the bundle, below), `test_mock` (the
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
-  actions, accounts, balances, transactions, lots, units, wishes, a
-  purchase group and transforms, below); `state_text.h` is what two
+  actions, accounts, balances, transactions, orders, lots, units, wishes,
+  a purchase group and transforms, below); `state_text.h` is what two
   replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
@@ -242,9 +242,11 @@ status, or unplaced) — ordered by location code, then lot and unit id.
 Open accounts come in localized-name pages with type, currency, minor-unit
 exponent and balance (the sum of their live splits); transactions come
 newest first with date, payee's localized name or origin, currency exponent
-and the positive total of their splits; wishes come with their kind's
-localized name, ordered wanted then ordered, received and cancelled, each
-by needed-by date (none last) and id; `hc_view_find_account` resolves a
+and the positive total of their splits; orders come newest first with
+status, supplier's localized name, currency exponent, ordered and received
+totals of their live lines and the line count; wishes come with their
+kind's localized name, ordered wanted then ordered, received and cancelled,
+each by needed-by date (none last) and id; `hc_view_find_account` resolves a
 typed name or id alike; `hc_view_inbox` names the first live inbox
 location; `hc_view_find_lot` and `hc_view_find_unit` resolve a batch code
 or serial (or id) within a kind. The rows and strings live in the caller's
@@ -284,9 +286,10 @@ supplier, and lot/unit fields that do not fit the kind's tracking; a
 failure rolls the whole group back. The client's Stock tab reads
 `hc_view_kinds` a window of 64 rows at a time and refreshes when the event
 count moves; tapping a kind reads `hc_view_stock` and shows its places,
-lots and units below the list; its Money tab shows account balances and the
-newest transactions, formatted in each currency's exponent; its Wishes tab
-adds wanted items and lists them. Its Entry tab looks up the typed kind,
+lots and units below the list; its Money tab shows account balances, the
+newest transactions and the newest orders, formatted in each currency's
+exponent; its Wishes tab adds wanted items and lists them. Its Entry tab
+looks up the typed kind,
 places, accounts, lots and units and records a count, a receipt, a
 write-off, a put-away move, a unit move, a lot opening, a purchase or a
 transform, choosing the reason from the event's enum.

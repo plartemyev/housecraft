@@ -1333,3 +1333,127 @@ bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 	*n = c.n;
 	return true;
 }
+
+/* ─────────────────────────── orders ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_order *rows;
+	size_t n, limit;
+	bool failed;
+} order_ctx;
+
+static bool order_row(void *v, hc_stmt *st)
+{
+	order_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *on = hc_stmt_text(st, 1);
+	const char *status = hc_stmt_text(st, 2);
+	const char *currency = hc_stmt_text(st, 3);
+	const char *supplier = hc_stmt_text(st, 5);
+	char supplier_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	if(id == NULL || on == NULL || status == NULL || currency == NULL
+		|| supplier == NULL) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_order *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, id);
+	r->on = dup_text(c->a, on);
+	r->status = dup_text(c->a, status);
+	r->currency = dup_text(c->a, currency);
+	r->exponent = hc_stmt_int(st, 4);
+	r->supplier_id = dup_text(c->a, supplier);
+	r->total_minor = hc_stmt_int(st, 6);
+	r->received_minor = hc_stmt_int(st, 7);
+	r->lines = (size_t)hc_stmt_int(st, 8);
+	if(r->id == NULL || r->on == NULL || r->status == NULL
+		|| r->currency == NULL || r->supplier_id == NULL) {
+		c->failed = true;
+		return false;
+	}
+	if(supplier[0] != '\0') {
+		if(!copy_str(supplier_buf, sizeof(supplier_buf), supplier)
+			|| !lookup_name(c->s, c->q, c->a, "supplier", supplier_buf,
+				&r->supplier_name, &r->supplier_name_lang)) {
+			c->failed = true;
+			return false;
+		}
+	}
+	else {
+		r->supplier_name = dup_text(c->a, "");
+		r->supplier_name_lang = dup_text(c->a, "");
+		if(r->supplier_name == NULL || r->supplier_name_lang == NULL) {
+			c->failed = true;
+			return false;
+		}
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_order **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] = "SELECT count(*) FROM purchase_order";
+	static const char PAGE_SQL[] =
+		"SELECT o.id, o.\"on\", o.status, o.currency,"
+		" COALESCE(c.exponent, 0), COALESCE(o.supplier_id, ''),"
+		" COALESCE((SELECT SUM(ol.qty * ol.unit_price_minor)"
+		"   FROM order_line ol WHERE ol.order_id = o.id"
+		"   AND ol.deleted_at IS NULL), 0),"
+		" COALESCE((SELECT SUM(COALESCE(ol.received_qty, 0) * ol.unit_price_minor)"
+		"   FROM order_line ol WHERE ol.order_id = o.id"
+		"   AND ol.deleted_at IS NULL), 0),"
+		" (SELECT COUNT(*) FROM order_line ol WHERE ol.order_id = o.id"
+		"   AND ol.deleted_at IS NULL)"
+		" FROM purchase_order o LEFT JOIN currency c ON c.code = o.currency"
+		" ORDER BY o.\"on\" DESC, o.id DESC LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[1024];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_order *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	order_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, order_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
