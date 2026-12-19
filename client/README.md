@@ -455,7 +455,10 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
-- **The interface reads the store (14 §6).** The Stock tab's placeholder
+- **The interface reads the store (14 §6).** The Money tab shows the open
+  accounts and their balances from `hc_view_accounts`, and the newest
+  transactions from `hc_view_transactions`, formatted in each currency's
+  exponent and refreshed when the event count moves. The Stock tab's placeholder
   rows are gone: it shows the live kinds from `hc_view_kinds` (Russian name
   with English fallback, base unit, stock on hand summed over locations;
   units counted for unit-tracked kinds), a window of 64 rows at a time,

@@ -6,10 +6,11 @@
  *      purchase forms whose typed kind, places, lots and units resolve
  *      through the store and whose save emits a signed event or purchase
  *      group (hc_action.h);
- *   3. the photograph of the interface spike, full width;
- *   4. the synchronisation of spike 2: what the net thread does, and
+ *   3. Money: account balances and the newest transactions;
+ *   4. the photograph of the interface spike, full width;
+ *   5. the synchronisation of spike 2: what the net thread does, and
  *      the commands that can be given to it;
- *   5. pairing.
+ *   6. pairing.
  *
  * All names here are generic inventory words, nothing from private/.
  */
@@ -31,7 +32,7 @@
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
-#define TAB_COUNT 5U
+#define TAB_COUNT 6U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -952,6 +953,131 @@ static void build_form(lv_obj_t * parent)
     form_apply_op(FORM_COUNT);
 }
 
+/* ---------------- money ---------------- */
+
+static lv_obj_t * money_lbl;
+static bool money_seen_valid;
+static uint64_t money_seen_events;
+
+static void format_money(char * out, size_t cap, long long amount, long long exponent)
+{
+    const bool neg = amount < 0;
+    const unsigned long long mag = neg
+        ? (unsigned long long)(-(amount + 1)) + 1u
+        : (unsigned long long)amount;
+    long long exp = exponent < 0 ? 0 : (exponent > 6 ? 6 : exponent);
+    unsigned long long pow10 = 1;
+
+    for(long long i = 0; i < exp; i++) pow10 *= 10;
+    if(exp == 0) {
+        (void)SDL_snprintf(out, cap, "%s%llu", neg ? "-" : "", mag);
+        return;
+    }
+    char frac[8];
+    unsigned long long f = mag % pow10;
+    for(int i = (int)exp - 1; i >= 0; i--) {
+        frac[i] = (char)('0' + (int)(f % 10u));
+        f /= 10u;
+    }
+    frac[exp] = '\0';
+    (void)SDL_snprintf(out, cap, "%s%llu.%s", neg ? "-" : "", mag / pow10, frac);
+}
+
+static void money_render(void)
+{
+    char text[3000];
+    size_t used = 0;
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_account *ar = NULL;
+    const hc_view_transaction *tr = NULL;
+    size_t an = 0, at = 0, tn = 0, tt = 0;
+
+    if(money_lbl == NULL) return;
+    text[0] = '\0';
+    stock_query_init(&q, 0, 24);
+    (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+    if(!net_view_accounts(&q, &a, &ar, &an, &at)) {
+        lv_label_set_text(money_lbl, "Нет данных / No data");
+        hc_arena_free(&a);
+        return;
+    }
+    used = text_append(sizeof(text), used,
+        SDL_snprintf(text, sizeof(text), "Счета / Accounts\n"));
+    if(at == 0) {
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "Счетов нет / No accounts\n"));
+    }
+    for(size_t i = 0; i < an; i++) {
+        char amt[48];
+        format_money(amt, sizeof(amt), ar[i].balance_minor, ar[i].exponent);
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "%s: %s %s\n", ar[i].name, amt, ar[i].currency));
+    }
+    if(at > an) {
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "… ещё %zu / %zu more accounts\n", at - an, at - an));
+    }
+    hc_arena_free(&a);
+
+    stock_query_init(&q, 0, 10);
+    (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+    if(net_view_transactions(&q, &a, &tr, &tn, &tt)) {
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "\nОперации / Transactions\n"));
+        if(tt == 0) {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "Операций нет / No transactions\n"));
+        }
+        for(size_t i = 0; i < tn; i++) {
+            char amt[48];
+            const char * who = tr[i].payee_id[0] != '\0'
+                ? tr[i].payee_name
+                : (tr[i].origin[0] != '\0' ? tr[i].origin : "—");
+            format_money(amt, sizeof(amt), tr[i].amount_minor, tr[i].exponent);
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "%s  %s  %s %s\n", tr[i].on, who, amt, tr[i].currency));
+        }
+        if(tt > tn) {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "… ещё %zu / %zu more transactions", tt - tn, tt - tn));
+        }
+    }
+    hc_arena_free(&a);
+    lv_label_set_text(money_lbl, text);
+}
+
+static void money_refresh_cb(lv_timer_t * t)
+{
+    (void)t;
+    hc_net_status st;
+
+    net_status(&st);
+    if(money_seen_valid && st.events == money_seen_events) return;
+    money_seen_events = st.events;
+    money_seen_valid = true;
+    money_render();
+}
+
+static void build_money(lv_obj_t * parent)
+{
+    lv_obj_set_style_pad_all(parent, 8, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
+    money_lbl = lv_label_create(parent);
+    lv_obj_set_width(money_lbl, LV_PCT(100));
+    lv_label_set_long_mode(money_lbl, LV_LABEL_LONG_WRAP);
+    lv_timer_create(money_refresh_cb, 500, NULL);
+    money_refresh_cb(NULL);
+}
+
 /* ---------------- photo ---------------- */
 
 static void build_photo(lv_obj_t * parent)
@@ -1448,6 +1574,9 @@ void screens_build(void)
     t0 = (uint32_t)SDL_GetTicks();
     build_form(lv_tabview_add_tab(tv, "Ввод / Entry"));
     SDL_Log("build_form %u ms", (uint32_t)SDL_GetTicks() - t0);
+    t0 = (uint32_t)SDL_GetTicks();
+    build_money(lv_tabview_add_tab(tv, "Деньги / Money"));
+    SDL_Log("build_money %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
     build_photo(lv_tabview_add_tab(tv, "Фото / Photo"));
     SDL_Log("build_photo %u ms", (uint32_t)SDL_GetTicks() - t0);

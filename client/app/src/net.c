@@ -1534,6 +1534,30 @@ bool net_view_find_unit(const char *kind_id, const char *text,
     return ok;
 }
 
+bool net_view_transactions(const hc_view_query *q, hc_arena *a,
+    const hc_view_transaction **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_transactions(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_accounts(const hc_view_query *q, hc_arena *a,
+    const hc_view_account **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_accounts(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap)
 {

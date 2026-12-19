@@ -137,6 +137,10 @@ bool net_view_find_lot(const char *kind_id, const char *text,
     char *id, size_t cap);
 bool net_view_find_unit(const char *kind_id, const char *text,
     char *id, size_t cap);
+bool net_view_transactions(const hc_view_query *q, hc_arena *a,
+    const hc_view_transaction **rows, size_t *n, size_t *total);
+bool net_view_accounts(const hc_view_query *q, hc_arena *a,
+    const hc_view_account **rows, size_t *n, size_t *total);
 
 /* Stock entries typed on the phone (../core/src/hc_action.h): the core
  * checks the references and emits the signed event. */
