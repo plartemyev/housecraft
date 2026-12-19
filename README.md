@@ -89,7 +89,9 @@ over, and an empty session between them now costs 139–266 ms against 21–52
 ms on plain TCP. Events are signed individually by their authoring device
 (D60), the pairing screens are on the Pairing tab, clock skew beyond 30
 minutes is refused and recoverable (D62), and transform lots and lot/unit
-lifecycles are explicit and soft-deleted (D63, D64).
+lifecycles are explicit and soft-deleted (D63, D64). The interface now
+reads the store: the Stock tab lists the live kinds from the core's
+localized view and the Entry tab records a stock count as a signed event.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

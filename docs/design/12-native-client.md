@@ -921,6 +921,18 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      system time settings (Android `NetBridge.openTimeSettings`) and a Repair
      button. `test_store` covers the refusal and the repair; `test_session`
      covers the handshake refusal and the two sides' offsets.
+   - **The interface reads the store (14 §6).** The core's read side
+     (`hc_view.h`) lists live kinds in pages ordered by the name the caller's
+     locales pick (then English, then any translation, then the id), with
+     stock levels summed, units counted for unit-tracked kinds and the number
+     of places holding some; locations come in code order; lookups resolve a
+     typed kind name, alias or place code ignoring ASCII and Cyrillic case.
+     `hc_action_count` checks the kind, place and optional lot and emits a
+     signed `stock.count`. The client's Stock tab reads 64-row windows of
+     `hc_view_kinds` and reloads when the event count moves; its Entry tab
+     resolves the typed pair and records the count. `test_view` covers the
+     read side and the action; the host ran the tabs on a store folded from
+     the `tiny` profile (232 events), not yet on the baseline device.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and

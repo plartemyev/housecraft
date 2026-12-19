@@ -14,7 +14,7 @@ One engine, four consumers:
 
 | Consumer | What it needs | Where it is asked for |
 | --- | --- | --- |
-| Interface development | a few hundred realistic events folded into state; names in Russian and English | the client spikes; 12 §13.1 fills its list with 24 hardcoded placeholder rows today |
+| Interface development | a few hundred realistic events folded into state; names in Russian and English | the client's Stock and Entry tabs, which read the store through `hc_view` (§9) |
 | Merge convergence | fixture streams delivered shuffled, partitioned, duplicated, with conflicts and late arrivals | 06: "the same event fixtures are folded by the hub and by the client and must give identical tables" |
 | Storage and sync measurements | year and ten-year volumes, 0.42 M and 4.2 M events at the mix of 10 §3 | 10 §7 already calls for "a synthetic event generator that implements §3" |
 | Restore and bundle tests | bundles carrying event ranges; snapshots to adopt | 12 §13.3; 10 §6 |
@@ -119,7 +119,7 @@ snapshot prefixes cut at the 10 §6 boundaries.
 
 | Profile | Events, about | For |
 | --- | --- | --- |
-| `tiny` | 200 | the interface spike's list, form and photo screens, once they read from the store |
+| `tiny` | 200 | the interface's Stock list and Entry form, read from the store (§9) |
 | `week` | 8,000 | one shopping run end to end; the phase-1 acceptance day (01 §4) |
 | `year` | 416,000 | the 10 §7 measurements at 0.4 M events |
 | `ten-year` | 4.2 M | the 10 §7 measurements at scale; snapshot build and adopt |
@@ -136,7 +136,7 @@ events a line — "lot created" has no event of its own — so `week` is about
 With spike 3 (12 §13.3, "storage and pairing"): by then `schema.sql`, the
 JSON Schema files and the D49 generator exist, and mockgen is a consumer of
 that pipeline — writing it earlier would invent payloads no schema describes.
-Its `tiny` profile replaces the placeholder rows of the interface spike then.
+Its `tiny` profile feeds the interface's list and form (§9).
 The growth measurements of 10 §7 stay deferred as they are today; mockgen is
 their feedstock, not their excuse to start early.
 
@@ -203,10 +203,13 @@ and the host tool `mockgen`; `core/README.md` says how to run them.
   8 KiB, and two statements of the fold scanned the log for every event. The
   week folded in 62 s on the host; it folds in 1.7 s now, and in 6.1 s on
   the baseline device.
+- **The interface's lists read the store:** the Stock tab shows the live
+  kinds from `hc_view_kinds` (localized names, stock on hand, paged windows)
+  and the Entry tab records a stock count through `hc_action_count`; a host
+  run on a store folded from `tiny` (232 events) painted the list.
 - **Not yet**: menus, meter readings and reversing transactions (§4); names
   in five languages for the search test of 10 §7 (two today); the snapshot
   prefixes and the events behind a snapshot boundary of §5, for no snapshot
   is built yet; `stock.transform` and transfers between currencies in the
-  rules; the interface's lists reading the `tiny` profile, which still hold
-  the spike's placeholder rows; and the measurements of 10 §7 — the
-  generator is their feedstock, and folds once here to show that it folds.
+  rules; and the measurements of 10 §7 — the generator is their feedstock,
+  and folds once here to show that it folds.
