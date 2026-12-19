@@ -62,7 +62,8 @@ the bundle — and the mock data generator (14).
   is: its lot and bulk stock levels and its units, and the inbox); the
   entry checks and payloads of common actions are `hc_action` (a stock
   count, receipt, write-off, move, lot opening, unit move or wish update as
-  one signed event, and a one-item purchase as one group of events).
+  one signed event, a one-item purchase or stock transform as one group of
+  events).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
@@ -71,9 +72,9 @@ the bundle — and the mock data generator (14).
   the store, below), `test_bundle` (the bundle, below), `test_mock` (the
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
-  actions, accounts, balances, transactions, lots, units, wishes and a
-  purchase group, below); `state_text.h` is what two replicas must hold the
-  same.
+  actions, accounts, balances, transactions, lots, units, wishes, a
+  purchase group and transforms, below); `state_text.h` is what two
+  replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -264,8 +265,11 @@ event's reasons, and that a move names two different places;
 and unit status; `hc_action_wish_add` checks a live kind, a positive
 quantity and an optional date and files a `wanted` wish, while
 `hc_action_wish_status` re-writes a live wish's required fields with a new
-status, leaving its optional fields alone. They encode the event with the
-generated codec and emit it as its own group of one event.
+status, leaving its optional fields alone; `hc_action_transform` converts
+one or more bulk/lot inputs to outputs (up to sixteen each), emitting a
+`lot.upsert` for each lot-tracked output and one `stock.transform` in one
+group (a transform cannot target a unit-tracked kind). They encode the
+event with the generated codec and emit it as its own group of one event.
 `hc_action_purchase` writes a one-item
 over-the-counter purchase as one transaction and one group: the order and
 line for `delivered`, the
@@ -284,8 +288,8 @@ lots and units below the list; its Money tab shows account balances and the
 newest transactions, formatted in each currency's exponent; its Wishes tab
 adds wanted items and lists them. Its Entry tab looks up the typed kind,
 places, accounts, lots and units and records a count, a receipt, a
-write-off, a put-away move, a unit move, a lot opening or a purchase,
-choosing the reason from the event's enum.
+write-off, a put-away move, a unit move, a lot opening, a purchase or a
+transform, choosing the reason from the event's enum.
 
 ## The mock data generator (14)
 

@@ -1108,3 +1108,210 @@ bool hc_action_wish_status(hc_store *s, uint64_t now_ms, const char *id,
 	hc_buf_free(&pay);
 	return ok;
 }
+
+/* ─────────────────────────── stock transform ─────────────────────────── */
+
+static bool check_stock_kind(hc_store *s, const char *kind, bool *lot,
+	char *err, size_t errsz)
+{
+	char tracking[64];
+
+	if(!check_kind_tracking(s, kind, tracking, err, errsz)) {
+		return false;
+	}
+	const bool is_lot = strcmp(tracking, "lot") == 0;
+	if(!is_lot && strcmp(tracking, "bulk") != 0) {
+		set_err(err, errsz, "stock.transform works on bulk and lot kinds");
+		return false;
+	}
+	*lot = is_lot;
+	return true;
+}
+
+typedef struct {
+	const hc_action_transform_in_t *inputs;
+	size_t n_inputs;
+	const hc_action_transform_out_t *outputs;
+	size_t n_outputs;
+	bool out_lot[HC_ACTION_TRANSFORM_MAX];
+	char lot_ids[HC_ACTION_TRANSFORM_MAX][HC_ID_TEXT];
+} transform_plan;
+
+static bool transform_validate(hc_store *s, transform_plan *plan,
+	uint64_t now_ms, char *err, size_t errsz)
+{
+	if(plan->n_inputs == 0u || plan->n_inputs > HC_ACTION_TRANSFORM_MAX
+		|| plan->n_outputs == 0u || plan->n_outputs > HC_ACTION_TRANSFORM_MAX) {
+		set_err(err, errsz, "a transform needs one to %u inputs and outputs",
+			(unsigned)HC_ACTION_TRANSFORM_MAX);
+		return false;
+	}
+	for(size_t i = 0; i < plan->n_inputs; i++) {
+		const hc_action_transform_in_t *in = &plan->inputs[i];
+		bool lot = false;
+		if(in->qty <= 0) {
+			set_err(err, errsz, "the input quantity must be positive");
+			return false;
+		}
+		if(!check_stock_kind(s, in->kind, &lot, err, errsz)
+			|| !check_refs(s, in->kind, in->lot, in->loc, err, errsz)) {
+			return false;
+		}
+	}
+	for(size_t i = 0; i < plan->n_outputs; i++) {
+		const hc_action_transform_out_t *out = &plan->outputs[i];
+		const bool has_batch = optional(out->batch_code) != NULL;
+		const bool has_expires = optional(out->expires_on) != NULL;
+		if(out->qty <= 0) {
+			set_err(err, errsz, "the output quantity must be positive");
+			return false;
+		}
+		if(!check_stock_kind(s, out->kind, &plan->out_lot[i], err, errsz)
+			|| !check_location(s, out->loc, err, errsz)) {
+			return false;
+		}
+		if(!plan->out_lot[i] && (has_batch || has_expires)) {
+			set_err(err, errsz, "the output kind is not tracked by lot");
+			return false;
+		}
+		if(has_expires && !hc_valid_date(out->expires_on)) {
+			set_err(err, errsz, "the expiry date is not a valid date");
+			return false;
+		}
+		if(plan->out_lot[i]
+			&& !hc_id_uuid7(now_ms, plan->lot_ids[i])) {
+			set_err(err, errsz, "cannot make a lot id");
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool emit_transform_lot(const transform_plan *plan, size_t i,
+	hc_store *s, uint64_t now_ms, const char *grp, char *err, size_t errsz)
+{
+	const hc_action_transform_out_t *out = &plan->outputs[i];
+	const char *batch = optional(out->batch_code);
+	const char *expires = optional(out->expires_on);
+	hc_ev_lot_upsert_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = plan->lot_ids[i];
+	ev.kind_id = out->kind;
+	ev.qty_initial = out->qty;
+	ev.batch_code = batch;
+	ev.has_batch_code = (batch != NULL);
+	ev.expires_on = expires;
+	ev.has_expires_on = (expires != NULL);
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_lot_upsert(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the lot.upsert payload did not encode");
+	}
+	else {
+		ok = emit_in_group(s, now_ms, grp, "lot.upsert", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool emit_transform_event(const transform_plan *plan, hc_store *s,
+	uint64_t now_ms, const char *grp, char *err, size_t errsz)
+{
+	hc_ev_stock_transform_inputs_item_t ins[HC_ACTION_TRANSFORM_MAX];
+	hc_ev_stock_transform_outputs_item_t outs[HC_ACTION_TRANSFORM_MAX];
+	hc_ev_list_t in_list, out_list;
+	hc_ev_stock_transform_t ev;
+	hc_buf pay;
+
+	memset(ins, 0, sizeof(ins));
+	memset(outs, 0, sizeof(outs));
+	for(size_t i = 0; i < plan->n_inputs; i++) {
+		ins[i].kind = plan->inputs[i].kind;
+		ins[i].lot = optional(plan->inputs[i].lot);
+		ins[i].loc = plan->inputs[i].loc;
+		ins[i].qty = plan->inputs[i].qty;
+	}
+	for(size_t i = 0; i < plan->n_outputs; i++) {
+		outs[i].kind = plan->outputs[i].kind;
+		outs[i].loc = plan->outputs[i].loc;
+		outs[i].qty = plan->outputs[i].qty;
+		outs[i].lot = plan->out_lot[i] ? plan->lot_ids[i] : NULL;
+	}
+	in_list.data = ins;
+	in_list.n = plan->n_inputs;
+	out_list.data = outs;
+	out_list.n = plan->n_outputs;
+	memset(&ev, 0, sizeof(ev));
+	ev.inputs = &in_list;
+	ev.outputs = &out_list;
+	if(!hc_buf_init(&pay, 1024u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_stock_transform(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the stock.transform payload did not encode");
+	}
+	else {
+		ok = emit_in_group(s, now_ms, grp, "stock.transform", &pay,
+			err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_transform(hc_store *s, uint64_t now_ms,
+	const hc_action_transform_in_t *inputs, size_t n_inputs,
+	const hc_action_transform_out_t *outputs, size_t n_outputs,
+	char *err, size_t errsz)
+{
+	transform_plan plan;
+	char grp[HC_ID_TEXT];
+
+	assert(s != NULL);
+	assert(inputs != NULL || n_inputs == 0u);
+	assert(outputs != NULL || n_outputs == 0u);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	memset(&plan, 0, sizeof(plan));
+	plan.inputs = inputs;
+	plan.n_inputs = n_inputs;
+	plan.outputs = outputs;
+	plan.n_outputs = n_outputs;
+	if(!transform_validate(s, &plan, now_ms, err, errsz)
+		|| !hc_id_uuid7(now_ms, grp)) {
+		if(err != NULL && errsz > 0u && err[0] == '\0') {
+			set_err(err, errsz, "cannot make a group id");
+		}
+		return false;
+	}
+	if(!hc_store_tx_begin(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	bool ok = true;
+	for(size_t i = 0; ok && i < plan.n_outputs; i++) {
+		if(plan.out_lot[i]) {
+			ok = emit_transform_lot(&plan, i, s, now_ms, grp, err, errsz);
+		}
+	}
+	if(ok) {
+		ok = emit_transform_event(&plan, s, now_ms, grp, err, errsz);
+	}
+	if(!ok) {
+		hc_store_tx_rollback(s);
+		return false;
+	}
+	if(!hc_store_tx_commit(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	return true;
+}

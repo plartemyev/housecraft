@@ -5,7 +5,7 @@
  * references and fold, where a kind is (stock levels, lots and units),
  * accounts and balances, the inbox, a one-item purchase written as one
  * group, transactions, the lookup, opening and moving of lots and units,
- * and the wish list.
+ * the wish list, and stock transforms.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -997,6 +997,76 @@ static void test_wishes(hc_store *s)
 	hc_arena_free(&a);
 }
 
+static void test_transform(hc_store *s)
+{
+	char err[256];
+	hc_store_stats before, after;
+	hc_action_transform_in_t in = { K0, NULL, L0, 100 };
+	hc_action_transform_out_t out = {
+		K1, L1, 80, "JAM-1", "2027-12-31"
+	};
+	hc_action_transform_in_t bad_in = in;
+	hc_action_transform_out_t bad_out = out;
+
+	hc_store_info(s, &before);
+	expect(!hc_action_transform(s, 7600u, &in, 0u, &out, 1u,
+		err, sizeof(err)), "a transform with no inputs", "was accepted");
+	expect(!hc_action_transform(s, 7600u, &in, 1u, &out, 0u,
+		err, sizeof(err)), "a transform with no outputs", "was accepted");
+	bad_in = in; bad_in.qty = 0;
+	expect(!hc_action_transform(s, 7600u, &bad_in, 1u, &out, 1u,
+		err, sizeof(err)), "a zero input quantity", "was accepted");
+	bad_in = in; bad_in.kind = "no-such-kind";
+	expect(!hc_action_transform(s, 7600u, &bad_in, 1u, &out, 1u,
+		err, sizeof(err)), "an input of an unknown kind", "was accepted");
+	bad_out = out; bad_out.kind = K2;
+	expect(!hc_action_transform(s, 7600u, &in, 1u, &bad_out, 1u,
+		err, sizeof(err)), "a unit output of a transform", "was accepted");
+	bad_out = out; bad_out.kind = K0;
+	expect(!hc_action_transform(s, 7600u, &in, 1u, &bad_out, 1u,
+		err, sizeof(err)), "a batch on a bulk output", "was accepted");
+	bad_out = out; bad_out.expires_on = "not-a-date";
+	expect(!hc_action_transform(s, 7600u, &in, 1u, &bad_out, 1u,
+		err, sizeof(err)), "a bad expiry date", "was accepted");
+	bad_out = out; bad_out.loc = "no-such-loc";
+	expect(!hc_action_transform(s, 7600u, &in, 1u, &bad_out, 1u,
+		err, sizeof(err)), "an unknown output location", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events,
+		"refused transforms write nothing", "an event was kept");
+
+	hc_store_info(s, &before);
+	expect(hc_action_transform(s, 7601u, &in, 1u, &out, 1u, err,
+		sizeof(err)), "lot output transform", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 2u,
+		"a lot transform is a lot and a transform", "wrong event count");
+	expect_level(s, K0, "", L0, 450, "the transform takes the input");
+	expect_text(s,
+		"SELECT qty_initial, batch_code, expires_on FROM lot"
+		" WHERE kind_id = '" K1 "' AND batch_code = 'JAM-1'",
+		"80\tJAM-1\t2027-12-31\n", "the output lot");
+	expect_text(s,
+		"SELECT sl.qty FROM stock_level sl JOIN lot l ON l.id = sl.lot_id"
+		" WHERE l.kind_id = '" K1 "' AND l.batch_code = 'JAM-1'"
+		" AND sl.location_id = '" L1 "'", "80\n", "the output stock level");
+	expect_text(s,
+		"SELECT count(*) FROM event WHERE grp = (SELECT grp FROM event"
+		" WHERE type = 'stock.transform' ORDER BY seq DESC LIMIT 1)",
+		"2\n", "the transform shares one group");
+
+	hc_action_transform_in_t lot_in = { K1, LOT1, L0, 10 };
+	hc_action_transform_out_t bulk_out = { K0, L1, 5, NULL, NULL };
+	hc_store_info(s, &before);
+	expect(hc_action_transform(s, 7602u, &lot_in, 1u, &bulk_out, 1u, err,
+		sizeof(err)), "lot input to bulk output", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 1u,
+		"a bulk transform is one event", "wrong event count");
+	expect_level(s, K1, LOT1, L0, 90, "the lot input leaves L0");
+	expect_level(s, K0, "", L1, 615, "the bulk output arrives at L1");
+}
+
 int main(void)
 {
 	hc_store *s;
@@ -1018,10 +1088,11 @@ int main(void)
 		test_purchase(s);
 		test_lot_unit_actions(s);
 		test_wishes(s);
+		test_transform(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, lookup, actions, places, purchases, lots, units, money and wishes — all pass\n");
+		(void)printf("view: names, lookup, actions, places, purchases, lots, units, money, wishes and transforms — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

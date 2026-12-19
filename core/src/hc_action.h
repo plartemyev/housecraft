@@ -82,4 +82,30 @@ bool hc_action_wish_add(hc_store *s, uint64_t now_ms, const char *kind,
 bool hc_action_wish_status(hc_store *s, uint64_t now_ms, const char *id,
 	const char *status, char *err, size_t errsz);
 
+/* Convert stock (02 §6.1): one group of a lot.upsert per lot-tracked output
+ * (the lot id the transform names) and one stock.transform event. Inputs
+ * and outputs are limited to HC_ACTION_TRANSFORM_MAX entries; every kind
+ * must be bulk or lot tracked, every location and optional input lot live,
+ * quantities positive, and batch/expiry only on a lot-tracked output. */
+#define HC_ACTION_TRANSFORM_MAX 16u
+typedef struct {
+	const char *kind;
+	const char *lot; /* optional */
+	const char *loc;
+	long long qty;
+} hc_action_transform_in_t;
+
+typedef struct {
+	const char *kind;
+	const char *loc;
+	long long qty;
+	const char *batch_code; /* optional */
+	const char *expires_on; /* optional */
+} hc_action_transform_out_t;
+
+bool hc_action_transform(hc_store *s, uint64_t now_ms,
+	const hc_action_transform_in_t *inputs, size_t n_inputs,
+	const hc_action_transform_out_t *outputs, size_t n_outputs,
+	char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */
