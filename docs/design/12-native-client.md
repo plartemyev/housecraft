@@ -930,9 +930,11 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      `hc_view_stock` answers where a kind is — its non-zero stock levels
      per lot and location with batch and expiry, and its live units with
      serial and status, in location code order; open accounts come with
-     their type, currency and exponent, lookups resolve their names, lots
-     resolve by batch code or id and units by serial or id, and the inbox
-     is the first live inbox location. `hc_action_count`,
+     their type, currency, exponent and balance (their live splits sum),
+     transactions come newest first with date, payee or origin and positive
+     total, lookups resolve account names, lots by batch code or id and
+     units by serial or id, and the inbox is the first live inbox
+     location. `hc_action_count`,
      `hc_action_stock_in`, `hc_action_stock_out` and `hc_action_move`
      check the kind, places, optional lot, reason and quantity and emit
      one signed event; `hc_action_lot_open` opens a live lot and
@@ -945,11 +947,13 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      a mixed tracking field, and a failure rolls the group back. The
      client's Stock tab reads 64-row windows of `hc_view_kinds` and
      reloads when the event count moves; tapping a row shows that kind's
-     places below the list. Its Entry tab resolves the typed kind, places,
-     accounts, lots and units and records a count, a receipt, a write-off,
-     a put-away move, a unit move, a lot opening or a purchase, choosing
-     the reason from the event's enum; a purchase price is typed in major
-     units and converted with the paying account's currency exponent.
+     places below the list; its Money tab shows the account balances and
+     the newest transactions in each currency's exponent. Its Entry tab
+     resolves the typed kind, places, accounts, lots and units and records
+     a count, a receipt, a write-off, a put-away move, a unit move, a lot
+     opening or a purchase, choosing the reason from the event's enum; a
+     purchase price is typed in major units and converted with the paying
+     account's currency exponent.
      `test_view` covers the read side, every action and a purchase group;
      the host ran the tabs on a store folded from the `tiny` profile (232
      events), not yet on the baseline device.
