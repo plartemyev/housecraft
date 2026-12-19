@@ -26,6 +26,7 @@
 #include <stdint.h>
 
 #include "hc_buf.h"
+#include "hc_db.h"
 #include "hc_hlc.h"
 #include "hc_sync.h"
 #include "hc_vc.h"
@@ -131,6 +132,13 @@ bool hc_store_rebuild(hc_store *s);
 /* Rows of a query as text — a column per tab, NULL as \N, a row per line
  * — for a report, a test or a look. */
 bool hc_store_dump(hc_store *s, const char *sql, hc_buf * out);
+
+/* Run one read statement with ?1..?n_args bound as text (NULL for SQL
+ * NULL), calling row on each row until it returns false. The read views
+ * (hc_view.h) use this; false when the statement does not prepare, fails,
+ * or the callback stopped it (hc_store_error says why). */
+bool hc_store_read(hc_store *s, const char *sql, const char *const *args,
+	size_t n_args, bool (*row)(void *ctx, hc_stmt *st), void *ctx);
 
 /* The message of the last thing that failed. */
 const char *hc_store_error(const hc_store *s);

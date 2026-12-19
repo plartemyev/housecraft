@@ -1715,3 +1715,39 @@ bool hc_store_dump(hc_store *s, const char *sql, hc_buf *out)
 	hc_stmt_free(st);
 	return ok || fail(s, "the query failed");
 }
+
+bool hc_store_read(hc_store *s, const char *sql, const char *const *args,
+	size_t n_args, bool (*row)(void *ctx, hc_stmt *st), void *ctx)
+{
+	hc_stmt *st = NULL;
+	const char *tail = NULL;
+
+	assert(s != NULL);
+	assert(sql != NULL);
+	assert(args != NULL || n_args == 0);
+	assert(row != NULL);
+
+	if(!hc_db_prepare(s->db, sql, &tail, &st)) {
+		return fail(s, "the read does not prepare");
+	}
+	if(st == NULL || *tail != '\0') {
+		hc_stmt_free(st);
+		return refuse(s, "a read statement is not one whole statement");
+	}
+	bool ok = true;
+	for(size_t i = 0; ok && i < n_args; i++) {
+		ok = (args[i] != NULL)
+			? hc_stmt_bind_text(st, (int)i + 1, args[i])
+			: hc_stmt_bind_null(st, (int)i + 1);
+	}
+	while(ok && hc_stmt_step(st)) {
+		if(!row(ctx, st)) {
+			hc_stmt_reset(st);
+			hc_stmt_free(st);
+			return refuse(s, "the read's callback stopped the query");
+		}
+	}
+	ok = hc_stmt_reset(st) && ok;
+	hc_stmt_free(st);
+	return ok || fail(s, "the read failed");
+}

@@ -78,6 +78,8 @@ add_library(hc_core STATIC
 	src/hc_bundle.c
 	src/hc_identity.c
 	src/hc_handshake.c
+	src/hc_view.c
+	src/hc_action.c
 )
 target_include_directories(hc_core PUBLIC src gen)
 target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite)
@@ -167,3 +169,9 @@ add_test(NAME bundle COMMAND test_bundle "${CMAKE_BINARY_DIR}/tmp")
 add_executable(test_pair tests/test_pair.c)
 target_link_libraries(test_pair PRIVATE hc_core hc_core_flags)
 add_test(NAME pair COMMAND test_pair "${CMAKE_BINARY_DIR}/tmp")
+
+# The interface's read side (hc_view.h): localized names, stock on hand,
+# pages, lookup; and one entry action (hc_action.h).
+add_executable(test_view tests/test_view.c)
+target_link_libraries(test_view PRIVATE hc_core hc_core_flags)
+add_test(NAME view COMMAND test_view)

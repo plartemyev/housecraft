@@ -1,0 +1,72 @@
+/* hc_view.h — the read side the interface's lists are built from (09 §4,
+ * 14 §6): the folded state as localized rows, in pages.
+ *
+ * A view is a query over the state tables, not a new projection. Names come
+ * from the translation table with the fallback chain of 09 §4 — the
+ * caller's locales in order, then English, then any translation, then the
+ * record's own key. A kind's on-hand figure is the sum of its stock levels,
+ * plus the units of a kind tracked as units; the places count is what
+ * distinct locations hold some of it. Rows are paged so a phone can hold a
+ * catalog of thousands without one query putting all of it on a screen.
+ *
+ * The rows and their strings live in the caller's arena until it is freed;
+ * a store shared between threads is the caller's to lock around the call.
+ */
+#ifndef HC_VIEW_H
+#define HC_VIEW_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "hc_arena.h"
+#include "hc_store.h"
+
+#define HC_VIEW_LANGS_MAX 8u
+#define HC_VIEW_PAGE_MAX 256u
+
+typedef struct {
+	const char *langs[HC_VIEW_LANGS_MAX]; /* the caller's locales, best first */
+	size_t n_langs;
+	size_t offset;
+	size_t limit; /* 0, or more than HC_VIEW_PAGE_MAX: HC_VIEW_PAGE_MAX */
+} hc_view_query;
+
+typedef struct {
+	const char *id;
+	const char *name;      /* the translation chosen, or the id when none */
+	const char *name_lang; /* the language of name; empty when none existed */
+	const char *base_unit;
+	const char *tracking;
+	long long on_hand;     /* stock levels summed; units for a unit-tracked kind */
+	size_t places;         /* distinct locations holding some of it */
+} hc_view_kind;
+
+typedef struct {
+	const char *id;
+	const char *code;
+	const char *name;
+	const char *name_lang;
+	const char *parent_id; /* empty when root */
+	bool is_inbox;
+} hc_view_location;
+
+/* A page of the live kinds, in the catalog's time order, and how many live
+ * kinds there are in all. */
+bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_kind **rows, size_t *n, size_t *total);
+
+/* A page of the live storage locations, in code order, and the total. */
+bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_location **rows, size_t *n, size_t *total);
+
+/* Find a live kind whose name in any language, or whose alias, equals text,
+ * ignoring case for ASCII and Cyrillic; the caller's locales break ties
+ * between equal names. Ids end up NUL-terminated in id. */
+bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
+	char *id, size_t cap);
+
+/* Find a live location by its code (preferred) or its name in any language,
+ * ignoring case alike. */
+bool hc_view_find_location(hc_store *s, const char *text, char *id, size_t cap);
+
+#endif /* HC_VIEW_H */

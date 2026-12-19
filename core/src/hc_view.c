@@ -1,0 +1,622 @@
+/* hc_view.c — see hc_view.h. */
+
+#include "hc_view.h"
+
+#include <assert.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define VIEW_TEXT_MAX 256u
+#define VIEW_RANK_EN 1000
+#define VIEW_RANK_ANY 2000
+#define VIEW_RANK_ALIAS 3000
+#define VIEW_RANK_NONE 4000
+
+/* ─────────────────────────── names and locales ─────────────────────────── */
+
+static int lang_rank(const hc_view_query *q, const char *lang)
+{
+	for(size_t i = 0; i < q->n_langs && i < HC_VIEW_LANGS_MAX; i++) {
+		if(strcmp(q->langs[i], lang) == 0) {
+			return (int)i;
+		}
+	}
+	if(strcmp(lang, "en") == 0) {
+		return VIEW_RANK_EN;
+	}
+	return VIEW_RANK_ANY;
+}
+
+typedef struct {
+	const hc_view_query *q;
+	hc_arena *a;
+	int best;
+	const char *lang;
+	const char *text;
+	bool failed;
+} name_ctx;
+
+static bool name_row(void *v, hc_stmt *st)
+{
+	name_ctx *c = v;
+	const char *lang = hc_stmt_text(st, 0);
+	const char *text = hc_stmt_text(st, 1);
+
+	if(lang == NULL || text == NULL) {
+		return true;
+	}
+	const int rank = lang_rank(c->q, lang);
+	if(rank >= c->best) {
+		return true;
+	}
+	const char *l = hc_arena_strdup(c->a, lang, strlen(lang));
+	const char *t = hc_arena_strdup(c->a, text, strlen(text));
+	if(l == NULL || t == NULL) {
+		c->failed = true;
+		return false;
+	}
+	c->best = rank;
+	c->lang = l;
+	c->text = t;
+	return true;
+}
+
+/* The name of one record in the caller's locales (09 §4), or its id when
+ * it has none. */
+static bool lookup_name(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *entity, const char *id, const char **name, const char **lang)
+{
+	static const char SQL[] =
+		"SELECT lang, text FROM translation"
+		" WHERE entity = ?1 AND entity_id = ?2 AND field = 'name' ORDER BY lang";
+	name_ctx c;
+	const char *args[2] = { entity, id };
+
+	memset(&c, 0, sizeof(c));
+	c.q = q;
+	c.a = a;
+	c.best = VIEW_RANK_NONE;
+	if(!hc_store_read(s, SQL, args, 2, name_row, &c) || c.failed) {
+		return false;
+	}
+	if(c.text == NULL) {
+		*name = hc_arena_strdup(a, id, strlen(id));
+		*lang = hc_arena_strdup(a, "", 0);
+		return *name != NULL && *lang != NULL;
+	}
+	*name = c.text;
+	*lang = c.lang;
+	return true;
+}
+
+static bool copy_str(char *dst, size_t cap, const char *src)
+{
+	const size_t len = strlen(src);
+
+	if(len + 1u > cap) {
+		return false;
+	}
+	memcpy(dst, src, len + 1u);
+	return true;
+}
+
+/* ─────────────────────────── kinds and locations ─────────────────────────── */
+
+typedef struct {
+	long long total;
+} count_ctx;
+
+static bool count_row(void *v, hc_stmt *st)
+{
+	count_ctx *c = v;
+
+	c->total = hc_stmt_int(st, 0);
+	return true;
+}
+
+static bool count_query(hc_store *s, const char *sql, long long *out)
+{
+	count_ctx c = { 0 };
+
+	if(!hc_store_read(s, sql, NULL, 0, count_row, &c)) {
+		return false;
+	}
+	*out = c.total;
+	return true;
+}
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_kind *rows;
+	size_t n, limit;
+	bool failed;
+} kind_ctx;
+
+static bool kind_row(void *v, hc_stmt *st)
+{
+	kind_ctx *c = v;
+	const char *id, *unit, *tracking;
+	char id_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	id = hc_stmt_text(st, 0);
+	unit = hc_stmt_text(st, 1);
+	tracking = hc_stmt_text(st, 2);
+	if(id == NULL || unit == NULL || tracking == NULL
+		|| !copy_str(id_buf, sizeof(id_buf), id)) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_kind *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = hc_arena_strdup(c->a, id, strlen(id));
+	r->base_unit = hc_arena_strdup(c->a, unit, strlen(unit));
+	r->tracking = hc_arena_strdup(c->a, tracking, strlen(tracking));
+	r->on_hand = hc_stmt_int(st, 3);
+	r->places = (size_t)hc_stmt_int(st, 4);
+	if(r->id == NULL || r->base_unit == NULL || r->tracking == NULL
+		|| !lookup_name(c->s, c->q, c->a, "kind", id_buf, &r->name, &r->name_lang)) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+static bool catf(char *out, size_t cap, size_t *used, const char *fmt, ...)
+{
+	va_list ap;
+	int w;
+
+	if(*used >= cap) {
+		return false;
+	}
+	va_start(ap, fmt);
+	w = vsnprintf(out + *used, cap - *used, fmt, ap);
+	va_end(ap);
+	if(w < 0 || (size_t)w >= cap - *used) {
+		return false;
+	}
+	*used += (size_t)w;
+	return true;
+}
+
+/* The kinds page, ordered by the name the caller's locales pick (09 §4),
+ * then the id, so the list reads like a catalog rather than an id table. */
+static bool kind_page_sql(char *sql, size_t cap, const hc_view_query *q,
+	const char **args, size_t *n_args, size_t limit, size_t offset)
+{
+	size_t used = 0, n = 0;
+
+	bool ok = catf(sql, cap, &used,
+		"SELECT k.id, k.base_unit, k.tracking,"
+		" (SELECT COALESCE(SUM(sl.qty), 0) FROM stock_level sl WHERE sl.kind_id = k.id)"
+		" + CASE WHEN k.tracking IN ('unit', 'lot+unit') THEN"
+		"   (SELECT COUNT(*) FROM unit u WHERE u.kind_id = k.id AND u.deleted_at IS NULL)"
+		"   ELSE 0 END,"
+		" (SELECT COUNT(*) FROM ("
+		"   SELECT sl.location_id AS loc FROM stock_level sl"
+		"    WHERE sl.kind_id = k.id AND sl.qty <> 0"
+		"   UNION"
+		"   SELECT u.current_location_id AS loc FROM unit u"
+		"    WHERE u.kind_id = k.id AND u.deleted_at IS NULL"
+		"      AND u.current_location_id IS NOT NULL))"
+		" FROM kind k WHERE k.deleted_at IS NULL ORDER BY COALESCE(");
+	for(size_t i = 0; ok && i < q->n_langs && i < HC_VIEW_LANGS_MAX; i++) {
+		ok = catf(sql, cap, &used, "%s(SELECT t.text FROM translation t"
+			" WHERE t.entity = 'kind' AND t.entity_id = k.id"
+			" AND t.field = 'name' AND t.lang = ?%zu LIMIT 1)", (n > 0) ? "," : "",
+			n + 1u);
+		if(ok) {
+			args[n++] = q->langs[i];
+		}
+	}
+	ok = ok && catf(sql, cap, &used, "%s(SELECT t.text FROM translation t"
+		" WHERE t.entity = 'kind' AND t.entity_id = k.id"
+		" AND t.field = 'name' AND t.lang = ?%zu LIMIT 1)", (n > 0) ? "," : "",
+		n + 1u);
+	if(ok) {
+		args[n++] = "en";
+	}
+	ok = ok && catf(sql, cap, &used, ",(SELECT t.text FROM translation t"
+		" WHERE t.entity = 'kind' AND t.entity_id = k.id"
+		" AND t.field = 'name' ORDER BY t.lang LIMIT 1), k.id) COLLATE NOCASE,"
+		" k.id LIMIT %zu OFFSET %zu", limit, offset);
+	if(ok) {
+		*n_args = n;
+	}
+	return ok;
+}
+
+bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_kind **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM kind WHERE deleted_at IS NULL";
+	long long total_ll = 0;
+	char sql[4096];
+	const char *args[HC_VIEW_LANGS_MAX + 1u];
+	size_t n_args = 0;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_kind *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	if(!kind_page_sql(sql, sizeof(sql), q, args, &n_args, limit, q->offset)) {
+		return false;
+	}
+	kind_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, args, n_args, kind_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_location *rows;
+	size_t n, limit;
+	bool failed;
+} loc_ctx;
+
+static bool loc_row(void *v, hc_stmt *st)
+{
+	loc_ctx *c = v;
+	const char *id, *code, *parent;
+	char id_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	id = hc_stmt_text(st, 0);
+	code = hc_stmt_text(st, 1);
+	parent = hc_stmt_text(st, 3);
+	if(id == NULL || code == NULL || parent == NULL
+		|| !copy_str(id_buf, sizeof(id_buf), id)) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_location *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = hc_arena_strdup(c->a, id, strlen(id));
+	r->code = hc_arena_strdup(c->a, code, strlen(code));
+	r->parent_id = hc_arena_strdup(c->a, parent, strlen(parent));
+	r->is_inbox = (hc_stmt_int(st, 2) != 0);
+	if(r->id == NULL || r->code == NULL || r->parent_id == NULL
+		|| !lookup_name(c->s, c->q, c->a, "location", id_buf, &r->name, &r->name_lang)) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_location **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM location WHERE deleted_at IS NULL";
+	static const char PAGE_SQL[] =
+		"SELECT id, code, is_inbox, COALESCE(parent_id, '')"
+		" FROM location WHERE deleted_at IS NULL ORDER BY code LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[320];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) {
+		return false;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_location *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	loc_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, loc_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
+/* ─────────────────────────── lookup by name or code ─────────────────────────── */
+
+/* Fold a UTF-8 string to lower case for ASCII and Cyrillic — the two
+ * languages shipped now (09 §11); full Unicode folding comes with ICU4C.
+ * False when the string is malformed or its folded form does not fit. */
+static bool cp_next(const char **p, uint32_t *cp)
+{
+	const unsigned char *s = (const unsigned char *)*p;
+	size_t n;
+	uint32_t v;
+
+	if(s[0] < 0x80u) {
+		*cp = s[0];
+		*p += 1;
+		return true;
+	}
+	if((s[0] & 0xe0u) == 0xc0u) {
+		n = 2;
+		v = s[0] & 0x1fu;
+	}
+	else if((s[0] & 0xf0u) == 0xe0u) {
+		n = 3;
+		v = s[0] & 0x0fu;
+	}
+	else if((s[0] & 0xf8u) == 0xf0u) {
+		n = 4;
+		v = s[0] & 0x07u;
+	}
+	else {
+		return false;
+	}
+	for(size_t i = 1; i < n; i++) {
+		if((s[i] & 0xc0u) != 0x80u) {
+			return false;
+		}
+		v = (v << 6) | (s[i] & 0x3fu);
+	}
+	*cp = v;
+	*p += n;
+	return true;
+}
+
+static uint32_t cp_fold(uint32_t cp)
+{
+	if(cp >= 'A' && cp <= 'Z') {
+		return cp + 0x20u;
+	}
+	if(cp >= 0x0410u && cp <= 0x042fu) {
+		return cp + 0x20u;
+	}
+	if(cp == 0x0401u) {
+		return 0x0451u; /* Ё -> ё */
+	}
+	return cp;
+}
+
+static bool cp_put(uint32_t cp, char *out, size_t cap, size_t *used)
+{
+	size_t n;
+	unsigned char b[4];
+
+	if(cp < 0x80u) {
+		n = 1;
+		b[0] = (unsigned char)cp;
+	}
+	else if(cp < 0x800u) {
+		n = 2;
+		b[0] = (unsigned char)(0xc0u | (cp >> 6));
+		b[1] = (unsigned char)(0x80u | (cp & 0x3fu));
+	}
+	else if(cp < 0x10000u) {
+		n = 3;
+		b[0] = (unsigned char)(0xe0u | (cp >> 12));
+		b[1] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
+		b[2] = (unsigned char)(0x80u | (cp & 0x3fu));
+	}
+	else {
+		n = 4;
+		b[0] = (unsigned char)(0xf0u | (cp >> 18));
+		b[1] = (unsigned char)(0x80u | ((cp >> 12) & 0x3fu));
+		b[2] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
+		b[3] = (unsigned char)(0x80u | (cp & 0x3fu));
+	}
+	if(*used + n + 1u > cap) {
+		return false;
+	}
+	memcpy(out + *used, b, n);
+	*used += n;
+	return true;
+}
+
+static bool fold_utf8(const char *s, char *out, size_t cap)
+{
+	const char *p = s;
+	size_t used = 0;
+
+	for(size_t i = 0; i < VIEW_TEXT_MAX && *p != '\0'; i++) {
+		uint32_t cp;
+		if(!cp_next(&p, &cp) || !cp_put(cp_fold(cp), out, cap, &used)) {
+			return false;
+		}
+	}
+	if(*p != '\0') {
+		return false;
+	}
+	out[used] = '\0';
+	return true;
+}
+
+static bool fold_equal(const char *a, const char *b)
+{
+	char fa[VIEW_TEXT_MAX], fb[VIEW_TEXT_MAX];
+
+	return fold_utf8(a, fa, sizeof(fa)) && fold_utf8(b, fb, sizeof(fb))
+		&& strcmp(fa, fb) == 0;
+}
+
+typedef struct {
+	const hc_view_query *q;
+	char qfold[VIEW_TEXT_MAX];
+	char best_id[HC_ID_TEXT];
+	int best_rank;
+	bool failed;
+} find_ctx;
+
+static void find_consider(find_ctx *c, const char *id, int rank)
+{
+	const size_t len = strlen(id);
+
+	if(len >= sizeof(c->best_id)) {
+		return;
+	}
+	if(rank < c->best_rank || (rank == c->best_rank
+		&& (c->best_id[0] == '\0' || strcmp(id, c->best_id) < 0))) {
+		memcpy(c->best_id, id, len + 1u);
+		c->best_rank = rank;
+	}
+}
+
+static bool find_kind_tr_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *lang = hc_stmt_text(st, 1);
+	const char *text = hc_stmt_text(st, 2);
+
+	if(id == NULL || lang == NULL || text == NULL || !fold_equal(text, c->qfold)) {
+		return true;
+	}
+	find_consider(c, id, lang_rank(c->q, lang));
+	return true;
+}
+
+static bool find_kind_alias_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *value = hc_stmt_text(st, 1);
+
+	if(id != NULL && value != NULL && fold_equal(value, c->qfold)) {
+		find_consider(c, id, VIEW_RANK_ALIAS);
+	}
+	return true;
+}
+
+bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
+	char *id, size_t cap)
+{
+	static const char NAME_SQL[] =
+		"SELECT t.entity_id, t.lang, t.text"
+		" FROM translation t JOIN kind k ON k.id = t.entity_id"
+		" WHERE t.entity = 'kind' AND t.field = 'name' AND k.deleted_at IS NULL"
+		" ORDER BY t.entity_id, t.lang";
+	static const char ALIAS_SQL[] =
+		"SELECT a.kind_id, a.value FROM kind_alias a JOIN kind k ON k.id = a.kind_id"
+		" WHERE a.deleted_at IS NULL AND k.deleted_at IS NULL"
+		" ORDER BY a.kind_id, a.id";
+	find_ctx c;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(text != NULL);
+	assert(id != NULL);
+	memset(&c, 0, sizeof(c));
+	c.q = q;
+	c.best_rank = VIEW_RANK_NONE;
+	if(!fold_utf8(text, c.qfold, sizeof(c.qfold))) {
+		return false;
+	}
+	if(!hc_store_read(s, NAME_SQL, NULL, 0, find_kind_tr_row, &c)
+		|| !hc_store_read(s, ALIAS_SQL, NULL, 0, find_kind_alias_row, &c)
+		|| c.failed) {
+		return false;
+	}
+	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+}
+
+static bool find_loc_code_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *code = hc_stmt_text(st, 1);
+
+	if(id != NULL && code != NULL && fold_equal(code, c->qfold)) {
+		find_consider(c, id, 0);
+	}
+	return true;
+}
+
+static bool find_loc_tr_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *text = hc_stmt_text(st, 1);
+
+	if(id != NULL && text != NULL && fold_equal(text, c->qfold)) {
+		find_consider(c, id, VIEW_RANK_EN);
+	}
+	return true;
+}
+
+bool hc_view_find_location(hc_store *s, const char *text, char *id, size_t cap)
+{
+	static const char CODE_SQL[] =
+		"SELECT id, code FROM location WHERE deleted_at IS NULL ORDER BY code";
+	static const char NAME_SQL[] =
+		"SELECT t.entity_id, t.text"
+		" FROM translation t JOIN location l ON l.id = t.entity_id"
+		" WHERE t.entity = 'location' AND t.field = 'name' AND l.deleted_at IS NULL"
+		" ORDER BY t.entity_id, t.lang";
+	find_ctx c;
+
+	assert(s != NULL);
+	assert(text != NULL);
+	assert(id != NULL);
+	memset(&c, 0, sizeof(c));
+	c.best_rank = VIEW_RANK_NONE;
+	if(!fold_utf8(text, c.qfold, sizeof(c.qfold))) {
+		return false;
+	}
+	if(!hc_store_read(s, CODE_SQL, NULL, 0, find_loc_code_row, &c)
+		|| !hc_store_read(s, NAME_SQL, NULL, 0, find_loc_tr_row, &c)
+		|| c.failed) {
+		return false;
+	}
+	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+}

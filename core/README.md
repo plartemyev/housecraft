@@ -56,16 +56,20 @@ the bundle — and the mock data generator (14).
   the fold), `hc_bundle` (the log in a file under a passphrase, and back),
   and the pairing of the third spike: `hc_identity` (the device's key
   pair), `hc_handshake` (the signed handshake of a session, the pairing
-  code, the safety number).
+  code, the safety number). The interface's read side is `hc_view` (the
+  localized, paged lists of kinds and locations, and lookup by name, alias
+  or code); the entry checks and payloads of common actions are
+  `hc_action`.
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
   `test_net` (sealing, the announcement, ids, the clocks, the envelope and
   the message, each rejected where it must be), `test_store` (the fold and
   the store, below), `test_bundle` (the bundle, below), `test_mock` (the
-  generator's profiles on the store, below) and `test_pair` (the device
-  identity and the handshake, below); `state_text.h` is what two replicas
-  must hold the same.
+  generator's profiles on the store, below), `test_pair` (the device
+  identity and the handshake, below) and `test_view` (the read side and a
+  stock count action, below); `state_text.h` is what two replicas must hold
+  the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -219,6 +223,26 @@ handed over on the channel. `test_pair` holds the identity, both
 signatures and what they refuse, the code and the safety number;
 `client/tests/test_session.c` runs the whole of it between two stores.
 
+## The interface's read side
+
+`hc_view` answers what the interface's lists show without a second
+projection: live kinds in pages, each with the name its locales pick (the
+caller's list, then English, then any translation, then the record's own
+id — 09 §4), its unit and tracking, the sum of its stock levels (plus the
+live units of a unit-tracked kind) and how many places hold some of it;
+live locations in code order with code, name and the inbox mark. The rows
+and strings live in the caller's arena. `hc_view_find_kind` and
+`hc_view_find_location` resolve typed text to an id, ignoring case for
+ASCII and Cyrillic (full Unicode folding comes with ICU4C); aliases match
+beside names. The pages are ordered by the localized name, then the id.
+
+`hc_action` is where entry begins: `hc_action_count` checks that the kind,
+location and optional lot exist and are live, encodes `stock.count` with
+the generated codec, and emits it as its own group of one event. The
+client's Stock tab reads `hc_view_kinds` a window of 64 rows at a time and
+refreshes when the event count moves; its Entry tab looks up the typed kind
+and place and records the count.
+
 ## The mock data generator (14)
 
 One engine for the profiles of 14 §6 — events only, in the wire envelope,
@@ -235,7 +259,7 @@ inside the tool, the ids and the stamps come from the story's clock, and the
 
 | Profile | Events (seed 1) | For |
 | --- | --- | --- |
-| `tiny` | 231 | a household's set-up and a small run: the interface's lists, once they read from the store |
+| `tiny` | 231 | a household's set-up and a small run: the interface's lists (the client's Stock and Entry tabs read it) |
 | `week` | 7,329 | one run of a thousand lines, end to end |
 | `merge` | 574 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
 | `year` | 368,385 | 52 runs: the feedstock of the measurements of 10 §7 |
@@ -285,7 +309,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done
