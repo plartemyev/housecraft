@@ -117,6 +117,8 @@ add_library(hc_core STATIC
 	src/hc_handshake.c
 	src/hc_view.c
 	src/hc_action.c
+	src/hc_money.c
+	src/hc_whatif.c
 	src/hc_i18n.c
 	gen/hc_catalogs.c
 )
@@ -239,3 +241,9 @@ add_test(NAME snapshot COMMAND test_snapshot "${CMAKE_BINARY_DIR}/tmp")
 add_executable(test_orders tests/test_orders.c)
 target_link_libraries(test_orders PRIVATE hc_core hc_core_flags)
 add_test(NAME orders COMMAND test_orders)
+
+# Ledger currencies, exchange rates, locked money and what-if (04, D12,
+# D16, D23).
+add_executable(test_money tests/test_money.c)
+target_link_libraries(test_money PRIVATE hc_core hc_core_flags)
+add_test(NAME money COMMAND test_money)

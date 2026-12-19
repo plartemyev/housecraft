@@ -83,9 +83,10 @@ the bundle — and the mock data generator (14).
   a purchase group and transforms, below), `test_i18n` (catalogs,
   fallback, plurals, formats, folding, collation) and `test_snapshot`
   (snapshots, pruning, folding over the baseline, adoption and a sequence
-  collision conflict) and `test_orders` (basket, late delivery, partial
-  delivery, cancel, in-transit money); `state_text.h` is what two replicas
-  must hold the same.
+  collision conflict), `test_orders` (basket, late delivery, partial
+  delivery, cancel, in-transit money) and `test_money` (rates, transfers,
+  overview, locked money, what-if and its time budget); `state_text.h` is
+  what two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -278,6 +279,37 @@ moves the lines' expense accounts out of it. The number of events a run
 makes is therefore a few more than before (the profile table in 14 is
 updated with the measurements).
 
+## Ledger, rates, locked money and what-if (04, D12, D16, D23, D65)
+
+`hc_money` is the one currency-conversion rule: `hc_money_rate` takes the
+latest `fx_rate` on or before a date, inverting the pair when only the
+inverse exists; `hc_money_convert` rounds minor units through a long double
+and clamps at the range. `hc_action_fx_rate_set` records a rate (source
+`manual` or a provider); `hc_action_transfer` moves money between accounts
+of one currency in one transaction, or between two currencies through the
+per-currency `equity` clearing accounts with a stored or manual rate(id)
+and two linked transactions. `hc_view_money_overview` sums each currency's
+available (`asset` and `liability`, not `in_transit`) and locked
+(`in_transit`) balances, converts them to the preferred currency
+(`setting default_currency`, else the first currency) at the rates of
+today with the latest rate date, and reports open orders, the oldest and
+how many pass `money.locked_flag_days` (default 30).
+
+`hc_whatif` (`hc_whatif_preview`) is the preview of 04 §5: the baseline
+starts from the available balance converted at today's rate, adds the
+recurring rules (`template.amount_minor`, optional currency and `income`,
+frequencies daily/weekly/monthly/quarterly/yearly) grown by the rule's
+`indexation_ppm` or the `inflation.annual_ppm` assumption, expands one
+extra expense stream once / daily / weekly (weekday mask) / monthly over
+the horizons 1, 3, 6, 12, 24, 36, 60 and 120 months with the same
+inflation, and returns the first month the balance falls below
+`projection.reserve_floor_minor` before and after. `test_money` checks
+the arithmetic and prints the host timing (well inside the 150 ms budget;
+measured on the host, the baseline device measurement is recorded with
+the growth numbers). The client's Money tab shows the overview, locked
+money, open-order ages/flags, rates and transfers, and the Basket tab has
+the what-if preview (amount defaults to the basket total).
+
 ## The bundle (spike 3, 12 §13.3)
 
 The log in one file, encrypted and authenticated under a passphrase — the
@@ -450,7 +482,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders test_money; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done

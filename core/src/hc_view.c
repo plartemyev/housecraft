@@ -3,6 +3,7 @@
 #include "hc_view.h"
 
 #include "hc_i18n.h"
+#include "hc_money.h"
 
 #include <assert.h>
 #include <stdarg.h>
@@ -516,6 +517,237 @@ bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 	*rows = out;
 	*n = c.n;
 	return true;
+}
+
+/* ─────────────────────────── money overview ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	hc_arena *a;
+	long long preferred_exp;
+	bool rates_complete;
+	char rate_on[11];
+	hc_view_currency_balance *bal;
+	size_t n;
+} money_ctx;
+
+static int balance_index(money_ctx *c, const char *currency)
+{
+	for(size_t i = 0; i < c->n; i++) {
+		if(strcmp(c->bal[i].currency, currency) == 0) {
+			return (int)i;
+		}
+	}
+	if(c->n >= HC_VIEW_CURRENCIES_MAX) {
+		return -1;
+	}
+	hc_view_currency_balance *b = &c->bal[c->n++];
+	memset(b, 0, sizeof(*b));
+	b->currency = dup_text(c->a, currency);
+	return b->currency == NULL ? -1 : (int)(c->n - 1u);
+}
+
+static bool money_accounts_row(void *v, hc_stmt *st)
+{
+	money_ctx *c = v;
+	const char *currency = hc_stmt_text(st, 0);
+	const char *type = hc_stmt_text(st, 2);
+
+	if(currency == NULL || type == NULL) {
+		return true;
+	}
+	const int i = balance_index(c, currency);
+	if(i < 0) return true;
+	hc_view_currency_balance *b = &c->bal[i];
+	b->exponent = hc_stmt_int(st, 1);
+	const long long amount = hc_stmt_int(st, 3);
+	if(strcmp(type, "in_transit") == 0) {
+		b->locked_minor += amount;
+	}
+	else if(strcmp(type, "asset") == 0 || strcmp(type, "liability") == 0) {
+		b->available_minor += amount;
+	}
+	return true;
+}
+
+static bool count_int_cb(void *v, hc_stmt *st)
+{
+	*(long long *)v = hc_stmt_int(st, 0);
+	return true;
+}
+
+static long long setting_int(hc_store *s, const char *key, long long def)
+{
+	char sql[160], got[64];
+	hc_buf b;
+	long long v = def;
+
+	(void)snprintf(sql, sizeof(sql), "SELECT value FROM setting WHERE key = '%.80s'", key);
+	if(!hc_buf_init(&b, 128u)) return def;
+	if(hc_store_dump(s, sql, &b) && b.len > 0 && b.len < sizeof(got)) {
+		memcpy(got, b.data, b.len);
+		got[b.len] = '\0';
+		char *end = NULL;
+		long long p = strtoll(got, &end, 10);
+		if(end != got) v = p;
+	}
+	hc_buf_free(&b);
+	return v;
+}
+
+bool hc_view_money_overview(hc_store *s, const hc_view_query *q,
+	const char *today, const char *preferred, hc_arena *a,
+	hc_view_money_summary *out)
+{
+	static const char ACC_SQL[] =
+		"SELECT a.currency, c.exponent, a.type, COALESCE(SUM(sp.amount_minor), 0)"
+		" FROM account a JOIN currency c ON c.code = a.currency"
+		" LEFT JOIN split sp ON sp.account_id = a.id AND sp.deleted_at IS NULL"
+		" WHERE a.deleted_at IS NULL"
+		" GROUP BY a.id ORDER BY a.currency, a.id";
+	hc_view_currency_balance bal[HC_VIEW_CURRENCIES_MAX];
+	money_ctx c;
+	char pref[8], err[128];
+	long long pref_exp = 0;
+
+	(void)q;
+	assert(s != NULL);
+	assert(today != NULL);
+	assert(a != NULL);
+	assert(out != NULL);
+	memset(out, 0, sizeof(*out));
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.a = a;
+	c.bal = bal;
+	c.rates_complete = true;
+	if(preferred == NULL || preferred[0] == '\0') {
+		if(!hc_money_preferred(s, pref, &pref_exp, err, sizeof(err))) {
+			return false;
+		}
+		preferred = pref;
+	}
+	else if(!hc_money_exponent(s, preferred, &pref_exp)) {
+		return false;
+	}
+	c.preferred_exp = pref_exp;
+	if(!hc_store_read(s, ACC_SQL, NULL, 0, money_accounts_row, &c)) {
+		return false;
+	}
+	out->preferred_currency = dup_text(a, preferred);
+	out->preferred_exponent = pref_exp;
+	out->n_balances = c.n;
+	for(size_t i = 0; i < c.n; i++) {
+		out->balances[i] = bal[i];
+		long long rate = HC_MONEY_RATE_ONE;
+		char rate_on[11];
+		if(strcmp(bal[i].currency, preferred) == 0) {
+			memcpy(rate_on, today, 11u);
+		}
+		else if(!hc_money_rate(s, bal[i].currency, preferred, today, &rate,
+			rate_on, err, sizeof(err))) {
+			c.rates_complete = false;
+			continue;
+		}
+		else if(strcmp(rate_on, c.rate_on) > 0) {
+			memcpy(c.rate_on, rate_on, 11u);
+		}
+		out->available_preferred_minor += hc_money_convert(bal[i].available_minor,
+			bal[i].exponent, rate, pref_exp);
+		out->locked_preferred_minor += hc_money_convert(bal[i].locked_minor,
+			bal[i].exponent, rate, pref_exp);
+	}
+	out->rates_complete = c.rates_complete;
+	if(c.rate_on[0] == '\0') {
+		memcpy(c.rate_on, today, 11u);
+	}
+	out->rate_on = dup_text(a, c.rate_on);
+	if(out->rate_on == NULL) return false;
+
+	out->flag_days = setting_int(s, "money.locked_flag_days", 30);
+	long long open_n = 0;
+	if(!hc_store_read(s,
+		"SELECT count(*) FROM purchase_order WHERE status IN ('open', 'partially delivered')",
+		NULL, 0, count_int_cb, &open_n)) {
+		return false;
+	}
+	out->open_orders = (size_t)open_n;
+	char oldest[11] = "";
+	if(open_n > 0) {
+		long long oldest_days = 0;
+		/* read the open orders' dates: the oldest and the flagged count */
+		char sql[160];
+		(void)snprintf(sql, sizeof(sql),
+			"SELECT 'x', COALESCE(MIN(\"on\"), '') FROM purchase_order"
+			" WHERE status IN ('open', 'partially delivered')");
+		char buf[64];
+		hc_buf b;
+		if(!hc_buf_init(&b, 128u)) return false;
+		bool ok = hc_store_dump(s, sql, &b) && b.len < sizeof(buf);
+		if(ok) {
+			memcpy(buf, b.data, b.len);
+			buf[b.len] = '\0';
+			char *tab = strchr(buf, '\t');
+			if(tab != NULL) {
+				(void)snprintf(oldest, sizeof(oldest), "%.10s", tab + 1);
+			}
+		}
+		hc_buf_free(&b);
+		if(!ok) return false;
+		oldest_days = hc_money_days_between(oldest, today);
+		out->oldest_order_on = dup_text(a, oldest);
+		out->oldest_order_days = oldest_days < 0 ? 0 : oldest_days;
+		/* flagged: count over the open orders' dates */
+		hc_buf fb;
+		if(!hc_buf_init(&fb, 256u)) return false;
+		if(hc_store_dump(s,
+			"SELECT \"on\" FROM purchase_order WHERE status IN ('open', 'partially delivered')",
+			&fb)) {
+			char *p = fb.data;
+			char *end = fb.data + fb.len;
+			while(p < end) {
+				char *nl = memchr(p, '\n', (size_t)(end - p));
+				size_t len = nl != NULL ? (size_t)(nl - p) : (size_t)(end - p);
+				if(len >= 10u) {
+					char d[11];
+					memcpy(d, p, 10u);
+					d[10] = '\0';
+					const long long days = hc_money_days_between(d, today);
+					if(days > out->flag_days) out->flagged_orders++;
+				}
+				if(nl == NULL) break;
+				p = nl + 1;
+			}
+		}
+		hc_buf_free(&fb);
+	}
+	if(out->oldest_order_on == NULL) {
+		out->oldest_order_on = dup_text(a, "");
+		if(out->oldest_order_on == NULL) return false;
+	}
+	return true;
+}
+
+bool hc_view_preferred_currency(hc_store *s, char *out, size_t cap)
+{
+	char cur[8];
+	long long exp = 0;
+	char err[128];
+
+	if(!hc_money_preferred(s, cur, &exp, err, sizeof(err))) {
+		return false;
+	}
+	const size_t n = strlen(cur);
+	if(n + 1u > cap) {
+		return false;
+	}
+	memcpy(out, cur, n + 1u);
+	return true;
+}
+
+long long hc_view_days_between(const char *from, const char *to)
+{
+	return hc_money_days_between(from, to);
 }
 
 /* ─────────────────────────── conflicts ─────────────────────────── */

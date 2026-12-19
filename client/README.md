@@ -64,6 +64,14 @@ into the app afterwards.
   with optional quantity, batch, expiry, serial and place), Cancel; the
   list shows each order's id and status. Both pass through
   `hc_action_basket`/`hc_action_order_*` and the in-transit account.
+- Ledger and what-if (04, D16, D23): the Money tab shows the overview
+  (available and locked totals in the preferred currency at the latest
+  rate date, per-currency locked balances, open orders with the oldest
+  age and flag count), and has forms for setting an exchange rate and
+  making a transfer (same or cross currency); the Basket tab has the
+  what-if preview (amount or basket total, once/weekly/daily/monthly)
+  showing the first month, year, each horizon's balance against the
+  baseline and the reserve-floor crossing month.
 - Snapshots and conflicts (D52, D54): the net thread prunes the log to
   `snapshot.hcs` in the state directory once the database passes the D52
   threshold (1 GB or a tenth of the free storage), and the Sync tab lists

@@ -79,6 +79,25 @@ void ev_account(hc_mock_t *m, int dev, const char *id, const char *type,
 	OUT(m, dev, NULL, account_upsert, "account.upsert");
 }
 
+void ev_fx_rate(hc_mock_t *m, int dev, const char *grp, const char *id,
+	const char *on, const char *base, const char *quote, long long rate_micro,
+	const char *source, const char *note)
+{
+	hc_ev_fx_rate_upsert_t e;
+
+	memset(&e, 0, sizeof(e));
+	e.id = id;
+	e.on = on;
+	e.base_currency = base;
+	e.quote_currency = quote;
+	e.rate_micro = rate_micro;
+	e.source = source;
+	e.note = note;
+	e.has_note = true;
+	e.null_note = (note == NULL);
+	OUT(m, dev, grp, fx_rate_upsert, "fx_rate.upsert");
+}
+
 void ev_location(hc_mock_t *m, int dev, const char *id, const char *parent,
 	const char *code, const char *type, const char *environment, bool inbox,
 	long long position)

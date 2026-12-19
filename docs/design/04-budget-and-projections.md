@@ -20,7 +20,8 @@ from 03, energy data from 05.
 
 | Type | Examples |
 | --- | --- |
-| Asset | Cash, cards, bank accounts, deposits, money lent out, **in transit** (paid for, not yet delivered) |
+| Asset | Cash, cards, bank accounts, deposits, money lent out |
+| In transit | **in transit** (asset role; account type `in_transit`): paid for, not yet delivered |
 | Liability | Loans, credit cards, money owed |
 | Income | Salary, sale of produce, benefits |
 | Expense | The household's cost categories |
@@ -228,8 +229,9 @@ and nothing else is recomputed:
 3. Fold the cached monthly rows forward once with the extra amounts, checking the
    reserve floor on the way.
 
-The work is bounded by the number of months, so the target is well under 50 ms on a
-phone, offline included. A saved preview becomes a recurring rule.
+The work is bounded by the number of months, so the budget is 150 ms on the
+baseline phone, offline included (raised from 50 ms, D65; performance remains a
+goal). A saved preview becomes a recurring rule.
 
 ### 5.3 What is shown
 

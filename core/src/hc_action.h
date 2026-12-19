@@ -192,4 +192,17 @@ bool hc_action_conflict_resolve(hc_store *s, uint64_t now_ms,
 	const char *conflict, const char *choice, const char *note,
 	char *err, size_t errsz);
 
+/* Ledger: record an exchange rate (micro units of quote per one base;
+ * source is provider or "manual"), and transfer between two accounts at
+ * the rate of the transfer date — a same-currency transfer is one
+ * transaction; a cross-currency one links two transactions through the
+ * per-currency equity clearing accounts, with rate_micro 0 taking the
+ * stored rate or another value recording a manual rate first. */
+bool hc_action_fx_rate_set(hc_store *s, uint64_t now_ms, const char *on,
+	const char *base, const char *quote, long long rate_micro,
+	const char *source, const char *note, char *err, size_t errsz);
+bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
+	const char *from_account, const char *to_account, long long amount_minor,
+	long long rate_micro, const char *note, char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

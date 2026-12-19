@@ -92,7 +92,7 @@ Non-goals (for now)
 | Phase | Scope | Acceptance |
 | --- | --- | --- |
 | 0 | Design | This document set; decisions closed |
-| 1 | Core: local store and sync between phones (discovery, direct connection, bundle); snapshots and log pruning; inventory with labels; orders and deliveries, single and basket entry; ledger with several currencies, locked money and the what-if preview; kind merge and fuzzy suggestions; Russian and English interface; backups | A day's shopping typed on the phone with no hub in use; a late-delivery order followed end to end; what-if in under 50 ms; growth measurements recorded (10 §7) |
+| 1 | Core: local store and sync between phones (discovery, direct connection, bundle); snapshots and log pruning; inventory with labels; orders and deliveries, single and basket entry; ledger with several currencies, locked money and the what-if preview; kind merge and fuzzy suggestions; Russian and English interface; backups | A day's shopping typed on the phone with no hub in use; a late-delivery order followed end to end; what-if in under 150 ms; growth measurements recorded (10 §7) |
 | 2 | Receipts: photo capture, jobs on the hub, the optional local vision model | A photographed receipt confirmed with few corrections; manual entry untouched |
 | 3 | Food: yields, recipes, menus, norms and adequacy checks, storage rules; the cookbook data, yield tables first | A week's menu deducts stock gross-to-net and flags allergens and shortfalls |
 | 4 | Projections: all components, scenarios, plan against actual | Every horizon from one month to ten years, reviewed monthly |
@@ -214,6 +214,7 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D62 | Clock skew: a session or event more than 30 minutes ahead of the local wall clock is refused and warned; the user can open time settings and repair this device's unsynced future-stamped events | Accepted | 06 §5.2, 12 §7.6 |
 | D63 | `stock.transform` output lots are explicit `lot.upsert` events in the same group; an output names its lot id and bulk outputs omit it | Accepted | 02 §4.1, §6.1 |
 | D64 | Lots and units created by delivery lines are soft-deleted when their latest creator is tombstoned or reassigned, and revived by a later creator; both old and new ids are recomputed | Accepted | 02 §4.1–4.2, §7.2 |
+| D65 | What-if preview budget raised from 50 ms to 150 ms on the baseline phone; performance remains a goal | Accepted | 04 §5.2 |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked

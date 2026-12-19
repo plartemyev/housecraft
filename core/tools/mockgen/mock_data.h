@@ -23,7 +23,7 @@
 #define MOCK_MODULE 2
 #define MOCK_CLASSES 4         /* food, household, workshop, tools */
 #define MOCK_CURRENCIES 2
-#define MOCK_ACCOUNTS 9
+#define MOCK_ACCOUNTS 11
 #define MOCK_LOCS 12
 #define MOCK_SUPPLIERS 2
 #define MOCK_KIND_MAX 20000
@@ -182,6 +182,9 @@ void ev_currency(hc_mock_t *m, int dev, const char *code, long long exponent);
 void ev_setting(hc_mock_t *m, int dev, const char *key, const char *value);
 void ev_account(hc_mock_t *m, int dev, const char *id, const char *type,
 	const char *currency);
+void ev_fx_rate(hc_mock_t *m, int dev, const char *grp, const char *id,
+	const char *on, const char *base, const char *quote, long long rate_micro,
+	const char *source, const char *note);
 void ev_location(hc_mock_t *m, int dev, const char *id, const char *parent,
 	const char *code, const char *type, const char *environment, bool inbox,
 	long long position);

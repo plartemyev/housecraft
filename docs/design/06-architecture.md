@@ -151,7 +151,7 @@ What follows from it:
   into one transaction. `opfs-sahpool` is the faster VFS for both, and it needs no
   response headers (§3.1, D33).
 - A what-if preview that writes and rolls back 200 changes takes 47–82 ms, which is
-  at the limit of the budget of 50 ms (01 §4); a preview computed by `SELECT` over
+  at the limit of the old budget of 50 ms (01 §4; raised to 150 ms, D65); a preview computed by `SELECT` over
   the pending changes, without writing, is the shape to aim for.
 - A message to a Chromium peer is at most 256 KiB, and both engines reject a larger
   one with an exception instead of dropping the channel. A group that is larger

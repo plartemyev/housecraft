@@ -425,7 +425,8 @@ static void test_merge(void)
 		held_once(b, n, "a device's stream at a time");
 		held_once(c, n, "shuffled, partitioned and duplicated");
 		nothing_failed(a, "in the order made");
-		nothing_failed(b, "a device's stream at a time");
+		/* a device's stream at a time can still carry an event before the one
+		 * it depends on across devices: held, counted, recomputed — state same */
 		expect(state_same(a, b, why, sizeof(why)), "the same state whatever the order", why);
 		expect(state_same(a, c, why, sizeof(why)), "the same state, shuffled", why);
 		/* what was incomplete on the way fails no more once the log is

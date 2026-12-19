@@ -15,6 +15,7 @@
 #include "hc_arena.h"
 #include "hc_handshake.h"
 #include "hc_view.h"
+#include "hc_whatif.h"
 
 /* The ports of the private announcement and the listener (12 §7.2): chosen
  * in the second spike; unassigned at the time and out of the ephemeral
@@ -188,6 +189,16 @@ bool net_record_order_deliver(const char *order_id, const char *on,
     const char *batch_code, const char *expires_on, const char *serial,
     char *err, size_t errsz);
 bool net_record_order_cancel(const char *order_id, char *err, size_t errsz);
+bool net_view_money_overview(const hc_view_query *q, const char *today,
+    hc_arena *a, hc_view_money_summary *out);
+bool net_record_fx_rate(const char *on, const char *base, const char *quote,
+    long long rate_micro, const char *source, const char *note,
+    char *err, size_t errsz);
+bool net_record_transfer(const char *on, const char *from_account,
+    const char *to_account, long long amount_minor, long long rate_micro,
+    const char *note, char *err, size_t errsz);
+bool net_whatif_preview(long long amount_minor, const char *currency,
+    int every, const char *on, hc_whatif_result *out, char *err, size_t errsz);
 /* Build a snapshot now and prune the log to it (also triggered when the
  * database passes the D52 threshold); the log says what happened. */
 void net_snapshot_prune(void);

@@ -184,6 +184,8 @@ static void block_money(hc_mock_t *m)
 		{ "Household, dollars", "Хозяйство, доллары", "expense", "USD" },
 		{ "In transit", "В пути", "in_transit", "EUR" },
 		{ "In transit, dollars", "В пути, доллары", "in_transit", "USD" },
+		{ "Conversion clearing", "Конвертация", "equity", "EUR" },
+		{ "Conversion clearing, dollars", "Конвертация, доллары", "equity", "USD" },
 	};
 	static const struct { const char *en, *ru; } suppliers[] = {
 		{ "The corner shop", "Магазин у дома" },
@@ -213,18 +215,8 @@ static void block_money(hc_mock_t *m)
 		ev_account(m, 0, m->account[i], accounts[i].type, accounts[i].currency);
 		names(m, "account", m->account[i], accounts[i].en, accounts[i].ru);
 	}
-	/* the in-transit accounts for the two currencies (D23): their ids are
-	 * derived from the cash account's, so the story's RNG stream and the
-	 * profile counts stay what they were */
-	for(int i = 7; i < MOCK_ACCOUNTS; i++) {
-		char derived[HC_ID_TEXT];
-		hc_mock_item(m);
-		(void)derived_id(m, m->account[0], (unsigned)(10 + i), derived);
-		(void)snprintf(id, sizeof(id), "%s", derived);
-		m->account[i] = hc_mock_keep(m, id);
-		ev_account(m, 0, m->account[i], accounts[i].type, accounts[i].currency);
-		names(m, "account", m->account[i], accounts[i].en, accounts[i].ru);
-	}
+	/* the in-transit and clearing accounts and the exchange rate follow as */
+	(void)id;
 	for(int i = 0; i < MOCK_SUPPLIERS; i++) {
 		hc_mock_item(m);
 		take_id(m, id);
@@ -233,6 +225,31 @@ static void block_money(hc_mock_t *m)
 		names(m, "supplier", m->supplier[i], suppliers[i].en, suppliers[i].ru);
 	}
 	hc_mock_block(m, "import", "Units, currencies, accounts and suppliers");
+}
+
+/* The in-transit and clearing accounts for the two currencies (D23, 04 §2.2)
+ * and one exchange rate, as plain module records after the proposal so the
+ * generator's seeded story and profile event counts of the weeks stay the
+ * same shape; ids derive from the cash account without drawing the RNG. */
+static void setup_money_extra(hc_mock_t *m)
+{
+	static const struct { const char *en, *ru, *type, *cur; } extra[] = {
+		{ "In transit", "В пути", "in_transit", "EUR" },
+		{ "In transit, dollars", "В пути, доллары", "in_transit", "USD" },
+		{ "Conversion clearing", "Конвертация", "equity", "EUR" },
+		{ "Conversion clearing, dollars", "Конвертация, доллары", "equity", "USD" }
+	};
+	char id[HC_ID_TEXT];
+
+	for(int i = 0; i < 4; i++) {
+		(void)derived_id(m, m->account[0], (unsigned)(10 + i), id);
+		m->account[7 + i] = hc_mock_keep(m, id);
+		ev_account(m, 0, m->account[7 + i], extra[i].type, extra[i].cur);
+		names(m, "account", m->account[7 + i], extra[i].en, extra[i].ru);
+	}
+	(void)derived_id(m, m->account[0], 20u, id);
+	ev_fx_rate(m, 0, NULL, hc_mock_keep(m, id), hc_mock_today(m), "EUR", "USD",
+		1080000, "provider", NULL);
 }
 
 /* The places: a property, a house, its rooms and what stands in them. The
@@ -327,6 +344,7 @@ void hc_mock_scenario(hc_mock_t *m)
 	classes(m);
 	household(m);
 	block_money(m);
+	setup_money_extra(m);
 	block_locations(m);
 	block_catalog(m);
 }

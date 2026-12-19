@@ -11,6 +11,7 @@
 #include "hc_buf.h"
 #include "hc_events.h"
 #include "hc_id.h"
+#include "hc_money.h"
 #include "hc_valid.h"
 
 static void set_err(char *err, size_t cap, const char *fmt, ...)
@@ -2165,6 +2166,337 @@ bool hc_action_order_deliver(hc_store *s, uint64_t now_ms,
 		: done_any > 0 ? "partially delivered" : "open");
 	ok = ok && ev_order_update_status(s, now_ms, grp, order_id, status, err,
 		errsz);
+	if(!ok) {
+		hc_store_tx_rollback(s);
+		return false;
+	}
+	if(!hc_store_tx_commit(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	return true;
+}
+
+/* ─────────────────────────── ledger: rates and transfers ─────────────────────────── */
+
+bool hc_action_fx_rate_set(hc_store *s, uint64_t now_ms, const char *on,
+	const char *base, const char *quote, long long rate_micro,
+	const char *source, const char *note, char *err, size_t errsz)
+{
+	char grp[HC_ID_TEXT], id[HC_ID_TEXT];
+	hc_ev_fx_rate_upsert_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(on != NULL);
+	assert(base != NULL);
+	assert(quote != NULL);
+	assert(source != NULL);
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	if(!hc_valid_date(on)) {
+		set_err(err, errsz, "the date is not a valid date");
+		return false;
+	}
+	if(base[0] == '\0' || quote[0] == '\0' || rate_micro <= 0
+		|| source[0] == '\0') {
+		set_err(err, errsz, "a rate needs currencies, a positive value and a source");
+		return false;
+	}
+	if(!currency_exists(s, base, err, errsz)
+		|| !currency_exists(s, quote, err, errsz)) {
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp) || !hc_id_uuid7(now_ms, id)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.on = on;
+	ev.base_currency = base;
+	ev.quote_currency = quote;
+	ev.rate_micro = rate_micro;
+	ev.source = source;
+	ev.note = optional(note);
+	ev.has_note = true;
+	ev.null_note = (ev.note == NULL);
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_fx_rate_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "fx_rate.upsert", &pay, err, errsz);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the fx_rate.upsert payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+typedef struct {
+	char type[32];
+	char currency[8];
+	long long exponent;
+	bool found;
+} transfer_acc;
+
+static bool transfer_acc_row(void *v, hc_stmt *st)
+{
+	transfer_acc *a = v;
+	const char *type = hc_stmt_text(st, 0);
+	const char *currency = hc_stmt_text(st, 1);
+
+	if(type != NULL && currency != NULL
+		&& strlen(type) < sizeof(a->type)
+		&& strlen(currency) < sizeof(a->currency)) {
+		memcpy(a->type, type, strlen(type) + 1u);
+		memcpy(a->currency, currency, strlen(currency) + 1u);
+		a->exponent = hc_stmt_int(st, 2);
+		a->found = true;
+	}
+	return true;
+}
+
+static bool transfer_account(hc_store *s, const char *id, transfer_acc *out,
+	char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"SELECT a.type, a.currency, c.exponent FROM account a"
+		" JOIN currency c ON c.code = a.currency"
+		" WHERE a.id = ?1 AND a.deleted_at IS NULL AND a.closed_on IS NULL";
+	const char *args[1] = { id };
+
+	memset(out, 0, sizeof(*out));
+	if(!hc_store_read(s, SQL, args, 1u, transfer_acc_row, out) || !out->found) {
+		set_err(err, errsz, "the account is not live and open");
+		return false;
+	}
+	if(strcmp(out->type, "asset") != 0 && strcmp(out->type, "liability") != 0
+		&& strcmp(out->type, "equity") != 0) {
+		set_err(err, errsz, "a transfer takes asset, liability or equity accounts");
+		return false;
+	}
+	return true;
+}
+
+static bool find_clearing_account(hc_store *s, const char *currency,
+	char out[HC_ID_TEXT], char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"SELECT id FROM account WHERE type = 'equity' AND currency = ?1"
+		" AND deleted_at IS NULL AND closed_on IS NULL ORDER BY id LIMIT 1";
+	one_text c;
+	const char *args[1] = { currency };
+
+	memset(&c, 0, sizeof(c));
+	if(!hc_store_read(s, SQL, args, 1u, one_text_row, &c) || !c.found) {
+		set_err(err, errsz, "there is no conversion clearing account for %s",
+			currency);
+		return false;
+	}
+	if(!copy_field(out, HC_ID_TEXT, c.value)) {
+		set_err(err, errsz, "there is no conversion clearing account for %s",
+			currency);
+		return false;
+	}
+	return true;
+}
+
+static bool ev_transfer_post(hc_store *s, uint64_t now_ms, const char *grp,
+	const char *id, const char *on, const char *from_account,
+	long long from_amount, const char *to_account, long long to_amount,
+	const char *fx_rate_id, const char *note, char *err, size_t errsz)
+{
+	hc_ev_transfer_post_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.on = on;
+	ev.from_account = from_account;
+	ev.from_amount_minor = from_amount;
+	ev.to_account = to_account;
+	ev.to_amount_minor = to_amount;
+	ev.fx_rate_id = optional(fx_rate_id);
+	ev.note = optional(note);
+	ev.has_note = true;
+	ev.null_note = (ev.note == NULL);
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_transfer_post(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "transfer.post", &pay, err, errsz);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the transfer.post payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+static bool ev_txn_transfer(hc_store *s, uint64_t now_ms, const char *grp,
+	const char *id, const char *on, const char *currency,
+	const char *transfer_id, const char *fx_rate_id, char *err, size_t errsz)
+{
+	hc_ev_txn_post_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.on = on;
+	ev.currency = currency;
+	ev.has_payee = true;
+	ev.null_payee = true;
+	ev.origin = "transfer";
+	ev.has_origin = true;
+	ev.transfer_id = transfer_id;
+	ev.fx_rate_id = optional(fx_rate_id);
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_txn_post(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "txn.post", &pay, err, errsz);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the txn.post payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
+	const char *from_account, const char *to_account, long long amount_minor,
+	long long rate_micro, const char *note, char *err, size_t errsz)
+{
+	transfer_acc from, to;
+	char grp[HC_ID_TEXT], xfer_id[HC_ID_TEXT], txn1[HC_ID_TEXT], txn2[HC_ID_TEXT];
+	char rate_id[HC_ID_TEXT] = "";
+	char clear_from[HC_ID_TEXT] = "", clear_to[HC_ID_TEXT] = "";
+	char split1[HC_ID_TEXT], split2[HC_ID_TEXT], split3[HC_ID_TEXT],
+		split4[HC_ID_TEXT];
+	long long rate = HC_MONEY_RATE_ONE;
+	long long to_amount = amount_minor;
+	bool cross;
+
+	assert(s != NULL);
+	assert(on != NULL);
+	assert(from_account != NULL);
+	assert(to_account != NULL);
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	if(!hc_valid_date(on)) {
+		set_err(err, errsz, "the date is not a valid date");
+		return false;
+	}
+	if(amount_minor <= 0) {
+		set_err(err, errsz, "the amount must be positive");
+		return false;
+	}
+	if(strcmp(from_account, to_account) == 0) {
+		set_err(err, errsz, "the two accounts are the same");
+		return false;
+	}
+	if(!transfer_account(s, from_account, &from, err, errsz)
+		|| !transfer_account(s, to_account, &to, err, errsz)) {
+		return false;
+	}
+	cross = strcmp(from.currency, to.currency) != 0;
+	if(!cross && rate_micro > 0) {
+		set_err(err, errsz, "a rate applies only between two currencies");
+		return false;
+	}
+	if(cross) {
+		if(!find_clearing_account(s, from.currency, clear_from, err, errsz)
+			|| !find_clearing_account(s, to.currency, clear_to, err, errsz)) {
+			return false;
+		}
+		if(rate_micro > 0) {
+			rate = rate_micro;
+		}
+		else {
+			char rate_on[11];
+			if(!hc_money_rate(s, from.currency, to.currency, on, &rate,
+				rate_on, err, errsz)) {
+				return false;
+			}
+		}
+		to_amount = hc_money_convert(amount_minor, from.exponent, rate,
+			to.exponent);
+		if(to_amount <= 0) {
+			set_err(err, errsz, "the converted amount is zero");
+			return false;
+		}
+	}
+	if(!hc_id_uuid7(now_ms, grp) || !hc_id_uuid7(now_ms, xfer_id)
+		|| !hc_id_uuid7(now_ms, txn1) || !hc_id_uuid7(now_ms, split1)
+		|| !hc_id_uuid7(now_ms, split2)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	if(cross && (!hc_id_uuid7(now_ms, txn2) || !hc_id_uuid7(now_ms, split3)
+		|| !hc_id_uuid7(now_ms, split4))) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	if(cross && rate_micro > 0 && !hc_id_uuid7(now_ms, rate_id)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	if(!hc_store_tx_begin(s)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	bool ok = true;
+	if(cross && rate_micro > 0) {
+		hc_ev_fx_rate_upsert_t fev;
+		hc_buf pay;
+		memset(&fev, 0, sizeof(fev));
+		fev.id = rate_id;
+		fev.on = on;
+		fev.base_currency = from.currency;
+		fev.quote_currency = to.currency;
+		fev.rate_micro = rate_micro;
+		fev.source = "manual";
+		fev.has_note = true;
+		fev.null_note = true;
+		if(!hc_buf_init(&pay, 256u)) {
+			ok = false;
+		}
+		else {
+			ok = hc_ev_encode_fx_rate_upsert(&pay, &fev)
+				&& emit_in_group(s, now_ms, grp, "fx_rate.upsert", &pay, err, errsz);
+			hc_buf_free(&pay);
+		}
+		if(!ok && err[0] == '\0') {
+			set_err(err, errsz, "the fx_rate.upsert payload did not encode");
+		}
+	}
+	ok = ok && ev_transfer_post(s, now_ms, grp, xfer_id, on, from_account,
+		amount_minor, to_account, to_amount, rate_id[0] ? rate_id : NULL, note,
+		err, errsz);
+	ok = ok && ev_txn_transfer(s, now_ms, grp, txn1, on, from.currency,
+		xfer_id, rate_id[0] ? rate_id : NULL, err, errsz);
+	if(ok && !cross) {
+		ok = ev_split(s, now_ms, grp, split1, txn1, from_account, -amount_minor,
+			NULL, NULL, err, errsz)
+			&& ev_split(s, now_ms, grp, split2, txn1, to_account, to_amount,
+				NULL, NULL, err, errsz);
+	}
+	else if(ok) {
+		ok = ev_split(s, now_ms, grp, split1, txn1, from_account, -amount_minor,
+			NULL, NULL, err, errsz)
+			&& ev_split(s, now_ms, grp, split2, txn1, clear_from, amount_minor,
+				NULL, NULL, err, errsz)
+			&& ev_txn_transfer(s, now_ms, grp, txn2, on, to.currency, xfer_id,
+				rate_id[0] ? rate_id : NULL, err, errsz)
+			&& ev_split(s, now_ms, grp, split3, txn2, clear_to, -to_amount,
+				NULL, NULL, err, errsz)
+			&& ev_split(s, now_ms, grp, split4, txn2, to_account, to_amount,
+				NULL, NULL, err, errsz);
+	}
 	if(!ok) {
 		hc_store_tx_rollback(s);
 		return false;

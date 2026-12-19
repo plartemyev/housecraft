@@ -1891,6 +1891,68 @@ bool net_record_order_cancel(const char *order_id, char *err, size_t errsz)
     return ok;
 }
 
+bool net_view_money_overview(const hc_view_query *q, const char *today,
+    hc_arena *a, hc_view_money_summary *out)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_money_overview(store, q, today, NULL, a, out);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_record_fx_rate(const char *on, const char *base, const char *quote,
+    long long rate_micro, const char *source, const char *note,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_fx_rate_set(store, plat_unix_ms(), on, base, quote,
+        rate_micro, source, note, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_transfer(const char *on, const char *from_account,
+    const char *to_account, long long amount_minor, long long rate_micro,
+    const char *note, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_transfer(store, plat_unix_ms(), on, from_account,
+        to_account, amount_minor, rate_micro, note, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_whatif_preview(long long amount_minor, const char *currency,
+    int every, const char *on, hc_whatif_result *out, char *err, size_t errsz)
+{
+    hc_whatif_input in;
+    bool ok;
+
+    if(store == NULL) return false;
+    memset(&in, 0, sizeof(in));
+    in.amount_minor = amount_minor;
+    in.currency = currency;
+    in.every = (hc_whatif_every)every;
+    in.weekdays = 0;
+    in.on = on;
+    in.preferred_rate_micro = 0;
+    session_store_lock();
+    ok = hc_whatif_preview(store, &in, out, err, errsz);
+    session_store_unlock();
+    return ok;
+}
+
 /* Snapshot pruning (D52): called with the store lock held, after a change
  * and at start. The threshold is 1 GB or a tenth of the free space,
  * whichever is smaller; the snapshot file stays in the state directory. */

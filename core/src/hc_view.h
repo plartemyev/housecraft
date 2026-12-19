@@ -163,6 +163,42 @@ bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_order **rows, size_t *n, size_t *total);
 
+/* Money overview (04 §2.5): available and locked (in-transit) balances per
+ * currency, the totals converted to the preferred currency at the rates on
+ * or before today (rate_on is the latest rate date used, empty when no
+ * conversion was needed), and the open orders' count and oldest age. */
+#define HC_VIEW_CURRENCIES_MAX 8u
+
+typedef struct {
+	const char *currency;
+	long long exponent;
+	long long available_minor;
+	long long locked_minor;
+} hc_view_currency_balance;
+
+typedef struct {
+	const char *preferred_currency;
+	long long preferred_exponent;
+	long long available_preferred_minor;
+	long long locked_preferred_minor;
+	bool rates_complete;
+	const char *rate_on;
+	hc_view_currency_balance balances[HC_VIEW_CURRENCIES_MAX];
+	size_t n_balances;
+	size_t open_orders;
+	const char *oldest_order_on; /* empty when none */
+	long long oldest_order_days;
+	long long flag_days;
+	size_t flagged_orders;
+} hc_view_money_summary;
+
+bool hc_view_money_overview(hc_store *s, const hc_view_query *q,
+	const char *today, const char *preferred, hc_arena *a,
+	hc_view_money_summary *out);
+bool hc_view_preferred_currency(hc_store *s, char *out, size_t cap);
+/* Days from from to to (YYYY-MM-DD); -1 on a bad date. */
+long long hc_view_days_between(const char *from, const char *to);
+
 /* Conflicts needing a user's decision (D54): open and waiting ones, oldest
  * first; detail is the JSON the core recorded (kind, devices, fields). */
 typedef struct {

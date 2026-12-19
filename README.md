@@ -100,7 +100,11 @@ recorded as a conflict for the user to decide on the Sync tab (D52, D54).
 Orders are first-class: create an open order, pay into the per-currency
 in-transit account, deliver later in whole or in part out of it; a basket
 is confirmed once (order, payment, delivery and stock in one group), and
-single-item purchase goes the same way (D23, 07 §2–4). The interface now
+single-item purchase goes the same way (D23, 07 §2–4). The ledger keeps
+currencies separate, converts to the preferred currency through recorded
+exchange rates, shows locked money apart from available balances, and the
+what-if preview folds an extra expense stream into the baseline within
+150 ms (D65); the Basket tab previews it before confirming. The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances, the newest transactions and orders; the Wishes tab
