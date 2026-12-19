@@ -2602,3 +2602,173 @@ bool hc_action_kind_merge(hc_store *s, uint64_t now_ms, const char *survivor,
 	hc_buf_free(&pay);
 	return ok;
 }
+
+/* ─────────────────────────── catalog and space setup ─────────────────────────── */
+
+static bool ev_translation(hc_store *s, uint64_t now_ms, const char *grp,
+	const char *entity, const char *entity_id, const char *lang,
+	const char *text, char *err, size_t errsz)
+{
+	hc_ev_translation_upsert_t ev;
+	hc_buf pay;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.entity = entity;
+	ev.entity_id = entity_id;
+	ev.field = "name";
+	ev.lang = lang;
+	ev.text = text;
+	if(!hc_buf_init(&pay, 512u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_translation_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "translation.upsert", &pay, err, errsz);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the translation.upsert payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_kind_add(hc_store *s, uint64_t now_ms, const char *base_unit,
+	const char *tracking, const char *name, const char *lang,
+	char *id_out, size_t id_cap, char *err, size_t errsz)
+{
+	static const char *const TRACKING[] = { "bulk", "lot", "unit", "lot+unit" };
+	static const char UNIT_SQL[] =
+		"SELECT count(*) FROM measure_unit WHERE code = ?1 AND deleted_at IS NULL";
+	char grp[HC_ID_TEXT], id[HC_ID_TEXT];
+	const char *n = optional(name);
+	const char *l = optional(lang);
+	hc_ev_kind_upsert_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(base_unit != NULL);
+	assert(tracking != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(base_unit[0] == '\0' || !reason_ok(tracking, TRACKING, 4u)) {
+		set_err(err, errsz, "the kind needs a base unit and a known tracking");
+		return false;
+	}
+	const char *uargs[1] = { base_unit };
+	if(!row_exists(s, UNIT_SQL, uargs, 1u)) {
+		set_err(err, errsz, "the base unit is not in the list");
+		return false;
+	}
+	if((n != NULL) != (l != NULL) || (l != NULL && !hc_valid_lang(l))) {
+		set_err(err, errsz, "a name needs a valid language tag");
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp) || !hc_id_uuid7(now_ms, id)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.base_unit = base_unit;
+	ev.tracking = tracking;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_kind_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "kind.upsert", &pay, err, errsz);
+	hc_buf_free(&pay);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the kind.upsert payload did not encode");
+	}
+	if(ok && n != NULL) {
+		ok = ev_translation(s, now_ms, grp, "kind", id, l, n, err, errsz);
+	}
+	if(ok && id_out != NULL && id_cap > 0u) {
+		(void)snprintf(id_out, id_cap, "%s", id);
+	}
+	return ok;
+}
+
+bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
+	const char *code, const char *type, const char *environment, bool is_inbox,
+	const char *name, const char *lang, char *id_out, size_t id_cap,
+	char *err, size_t errsz)
+{
+	static const char *const TYPES[] = {
+		"site", "building", "room", "furniture", "container", "vehicle", "equipment"
+	};
+	static const char *const ENVS[] = {
+		"heated", "ambient", "cold", "freezer", "outdoor"
+	};
+	static const char CODE_SQL[] =
+		"SELECT count(*) FROM location WHERE code = ?1";
+	char grp[HC_ID_TEXT], id[HC_ID_TEXT];
+	const char *par = optional(parent);
+	const char *env = optional(environment);
+	const char *n = optional(name);
+	const char *l = optional(lang);
+	hc_ev_location_upsert_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(code != NULL);
+	assert(type != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(!hc_valid_location_code(code)) {
+		set_err(err, errsz,
+			"the location code must be 3-16 uppercase letters/digits with a digit");
+		return false;
+	}
+	if(!reason_ok(type, TYPES, sizeof(TYPES) / sizeof(TYPES[0]))) {
+		set_err(err, errsz, "the location type is not known");
+		return false;
+	}
+	if(env != NULL
+		&& !reason_ok(env, ENVS, sizeof(ENVS) / sizeof(ENVS[0]))) {
+		set_err(err, errsz, "the environment is not known");
+		return false;
+	}
+	if(par != NULL && !check_location(s, par, err, errsz)) {
+		return false;
+	}
+	const char *cargs[1] = { code };
+	if(row_exists(s, CODE_SQL, cargs, 1u)) {
+		set_err(err, errsz, "the location code is already used");
+		return false;
+	}
+	if((n != NULL) != (l != NULL) || (l != NULL && !hc_valid_lang(l))) {
+		set_err(err, errsz, "a name needs a valid language tag");
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp) || !hc_id_uuid7(now_ms, id)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.parent_id = par;
+	ev.has_parent_id = true;
+	ev.null_parent_id = (par == NULL);
+	ev.code = code;
+	ev.type = type;
+	ev.environment = env;
+	ev.has_environment = true;
+	ev.null_environment = (env == NULL);
+	ev.is_inbox = is_inbox;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_location_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "location.upsert", &pay, err, errsz);
+	hc_buf_free(&pay);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the location.upsert payload did not encode");
+	}
+	if(ok && n != NULL) {
+		ok = ev_translation(s, now_ms, grp, "location", id, l, n, err, errsz);
+	}
+	if(ok && id_out != NULL && id_cap > 0u) {
+		(void)snprintf(id_out, id_cap, "%s", id);
+	}
+	return ok;
+}

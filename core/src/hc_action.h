@@ -211,4 +211,16 @@ bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
 bool hc_action_kind_merge(hc_store *s, uint64_t now_ms, const char *survivor,
 	const char *const *merged, size_t n, char *err, size_t errsz);
 
+/* Catalog and space setup typed on the phone: create a kind (a live base
+ * unit and tracking; a name in lang) or a location (the code checked by
+ * 02 §5.1 and unique even among deleted rows; type and environment of the
+ * enums; optional parent and name). The new id is written to id_out. */
+bool hc_action_kind_add(hc_store *s, uint64_t now_ms, const char *base_unit,
+	const char *tracking, const char *name, const char *lang,
+	char *id_out, size_t id_cap, char *err, size_t errsz);
+bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
+	const char *code, const char *type, const char *environment, bool is_inbox,
+	const char *name, const char *lang, char *id_out, size_t id_cap,
+	char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

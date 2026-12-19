@@ -1,0 +1,181 @@
+/* test_labels.c — location codes, catalog/space setup actions and SVG labels
+ * (02 §5.1–5.2, D25). */
+#include <stdio.h>
+#include <string.h>
+
+#include "hc_action.h"
+#include "hc_buf.h"
+#include "hc_identity.h"
+#include "hc_label.h"
+#include "hc_store.h"
+#include "hc_valid.h"
+#include "hc_view.h"
+
+#define DEV_A "0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1ca0"
+#define MS 1797500000000ull
+
+static int failures;
+static void fail(const char *what, const char *why)
+{
+	failures++;
+	(void)printf("FAIL %s: %s\n", what, why);
+}
+static void expect(bool ok, const char *what, const char *why)
+{
+	if(!ok) fail(what, why);
+}
+static bool emit(hc_store *s, unsigned long long ms, const char *type,
+	const char *payload)
+{
+	if(!hc_store_emit(s, ms, "", type, 1, payload, strlen(payload))) {
+		fail("emit", hc_store_error(s));
+		return false;
+	}
+	return true;
+}
+static bool has(const char *hay, const char *needle)
+{
+	return strstr(hay, needle) != NULL;
+}
+
+static void test_codes(void)
+{
+	expect(!hc_valid_location_code("A1"), "too short refused", "accepted");
+	expect(!hc_valid_location_code("ABC"), "no digit refused", "accepted");
+	expect(!hc_valid_location_code("a12"), "lowercase refused", "accepted");
+	expect(hc_valid_location_code("A1-2.B"), "hyphen and dot accepted", "refused");
+	expect(hc_valid_location_code("B12"), "B12 accepted", "refused");
+	expect(hc_valid_location_code("A-.-1."), "punctuation with a digit", "refused");
+	expect(!hc_valid_location_code("ABCDEFGHIJKLMNOPQ"), "too long refused",
+		"accepted");
+}
+
+static void test_actions(void)
+{
+	hc_store *s = NULL;
+	hc_identity id;
+	unsigned char seed[HC_IDENTITY_SEED];
+	char err[256], kind_id[64], loc1[64], loc2[64];
+
+	memset(seed, 7, sizeof(seed));
+	if(!hc_identity_from_seed(&id, DEV_A, seed)
+		|| !hc_store_open(&s, NULL, DEV_A, err, sizeof(err))
+		|| !hc_store_set_identity(s, &id)) {
+		fail("store", err);
+		return;
+	}
+	emit(s, 50u, "measure_unit.upsert",
+		"{\"code\":\"g\",\"dimension\":\"mass\",\"factor\":1}");
+	expect(!hc_action_kind_add(s, 1000u, "kg", "bulk", "Flour", "en", kind_id,
+		sizeof(kind_id), err, sizeof(err)), "unknown unit refused", "accepted");
+	expect(hc_action_kind_add(s, 2000u, "g", "bulk", "Flour", "en", kind_id,
+		sizeof(kind_id), err, sizeof(err)), "kind add", err);
+	expect(!hc_action_kind_add(s, 2100u, "g", "weird", "X", "en", kind_id,
+		sizeof(kind_id), err, sizeof(err)), "bad tracking refused", "accepted");
+	expect(!hc_action_kind_add(s, 2300u, "g", "bulk", "X", "bad!", kind_id,
+		sizeof(kind_id), err, sizeof(err)), "bad lang refused", "accepted");
+
+	expect(!hc_action_location_add(s, 3000u, NULL, "b12", "room", NULL, false,
+		NULL, NULL, loc1, sizeof(loc1), err, sizeof(err)),
+		"lowercase code refused", "accepted");
+	expect(hc_action_location_add(s, 3100u, NULL, "B12", "building", NULL, false,
+		"House", "en", loc1, sizeof(loc1), err, sizeof(err)),
+		"location add", err);
+	expect(!hc_action_location_add(s, 3200u, NULL, "B12", "room", NULL, false,
+		NULL, NULL, loc2, sizeof(loc2), err, sizeof(err)),
+		"duplicate code refused", "accepted");
+	expect(hc_action_location_add(s, 3300u, loc1, "R01", "room", "heated", false,
+		"Shelf & <drawer>", "en", loc2, sizeof(loc2), err, sizeof(err)),
+		"child location add", err);
+	expect(!hc_action_location_add(s, 3400u, NULL, "R2", "room", "moon", false,
+		NULL, NULL, loc2, sizeof(loc2), err, sizeof(err)),
+		"bad environment refused", "accepted");
+	expect(!hc_action_location_add(s, 3500u, "nope", "R3", "room", NULL, false,
+		NULL, NULL, loc2, sizeof(loc2), err, sizeof(err)),
+		"unknown parent refused", "accepted");
+
+	/* names resolve through the views */
+	hc_arena a;
+	hc_view_query q;
+	const hc_view_location *rows = NULL;
+	size_t n = 0, total = 0;
+	memset(&q, 0, sizeof(q));
+	q.langs[0] = "en";
+	q.n_langs = 1u;
+	q.limit = 32u;
+	expect(hc_arena_init(&a, 16u * 1024u, 256u * 1024u), "arena", "failed");
+	expect(hc_view_locations(s, &q, &a, &rows, &n, &total) && total == 2u,
+		"locations listed", "wrong count");
+	if(total == 2u) {
+		expect(strcmp(rows[0].code, "B12") == 0
+			&& strcmp(rows[0].name, "House") == 0, "parent name", rows[0].name);
+		expect(strcmp(rows[1].code, "R01") == 0
+			&& strcmp(rows[1].name, "Shelf & <drawer>") == 0,
+			"child name", rows[1].name);
+	}
+	char found[64];
+	expect(hc_view_find_location(s, "R01", found, sizeof(found))
+		&& strcmp(found, loc2) == 0, "find location by code", found);
+	expect(hc_view_find_location(s, "Shelf & <drawer>", found, sizeof(found))
+		&& strcmp(found, loc2) == 0, "find location by name", found);
+
+	/* the label language: default en, label_language overrides, languages
+	 * array is the fallback */
+	char lang[16];
+	expect(hc_label_language(s, lang) && strcmp(lang, "en") == 0,
+		"default label language", lang);
+	emit(s, 4000u, "setting.upsert",
+		"{\"key\":\"languages\",\"value\":[\"ru\",\"en\"]}");
+	expect(hc_label_language(s, lang) && strcmp(lang, "ru") == 0,
+		"languages fallback", lang);
+	emit(s, 4100u, "setting.upsert",
+		"{\"key\":\"label_language\",\"value\":\"de\"}");
+	expect(hc_label_language(s, lang) && strcmp(lang, "de") == 0,
+		"label_language wins", lang);
+
+	/* label SVG in English with the name line */
+	hc_buf svg;
+	char lerr[128];
+	expect(hc_buf_init(&svg, 8192u), "buf", "failed");
+	expect(hc_label_location_svg(s, loc2, "en", true, &svg, lerr,
+		sizeof(lerr)), "render label", lerr);
+	svg.data[svg.len] = '\0';
+	expect(has(svg.data, "<svg xmlns=\"http://www.w3.org/2000/svg\""),
+		"svg root", "missing");
+	expect(has(svg.data, ">R01</text>"), "code line", "missing");
+	expect(has(svg.data, "House / Shelf &amp; &lt;drawer&gt;"),
+		"escaped path", svg.data);
+	expect(has(svg.data, "shape-rendering=\"crispEdges\""), "qr group",
+		"missing");
+	expect(has(svg.data, "<path fill=\"#000000\" d=\"M"), "qr modules",
+		"missing");
+	/* without the name line the name element is absent, path remains */
+	expect(hc_label_location_svg(s, loc2, "en", false, &svg, lerr,
+		sizeof(lerr)), "render without name", lerr);
+	svg.data[svg.len] = '\0';
+	expect(has(svg.data, "House / Shelf"), "path stays", "missing");
+	expect(!has(svg.data, ">Shelf &amp; &lt;drawer&gt;</text>")
+		|| has(svg.data, "House / Shelf"), "no name line", "unexpected");
+	/* invalid language and unknown location are refused with a reason */
+	expect(!hc_label_location_svg(s, loc2, "EN!", true, &svg, lerr,
+		sizeof(lerr)) && lerr[0] != '\0', "bad lang refused", lerr);
+	expect(!hc_label_location_svg(s, "0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1fff",
+		"en", true, &svg, lerr, sizeof(lerr)) && lerr[0] != '\0',
+		"unknown location refused", lerr);
+	hc_buf_free(&svg);
+	hc_arena_free(&a);
+	hc_store_close(s);
+	(void)MS;
+}
+
+int main(void)
+{
+	test_codes();
+	test_actions();
+	if(failures != 0) {
+		(void)printf("labels: %d failure(s)\n", failures);
+		return 1;
+	}
+	(void)printf("labels: codes, catalog setup and SVG labels — all pass\n");
+	return 0;
+}

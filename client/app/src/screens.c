@@ -2428,6 +2428,11 @@ static void build_wishes(lv_obj_t * parent)
 
 static lv_obj_t *cat_search_ta, *cat_sugg_lbl;
 static lv_obj_t *cat_survivor_ta, *cat_merged_ta, *cat_merge_lbl;
+static lv_obj_t *cat_kind_name_ta, *cat_kind_unit_ta, *cat_kind_track_dd,
+    *cat_kind_lbl;
+static lv_obj_t *cat_loc_code_ta, *cat_loc_name_ta, *cat_loc_parent_ta,
+    *cat_loc_type_dd, *cat_loc_env_dd, *cat_loc_inbox_dd, *cat_loc_lbl;
+static lv_obj_t *cat_label_place_ta, *cat_label_name_dd, *cat_label_lbl;
 
 static void catalog_suggest_refresh(void)
 {
@@ -2538,6 +2543,138 @@ static void catalog_merge_cb(lv_event_t * e)
     }
 }
 
+static void catalog_kind_add_cb(lv_event_t * e)
+{
+    (void)e;
+    static const char *const track[] = { "bulk", "lot", "unit", "lot+unit" };
+    char name[128], unit[16], id[64], err[256];
+    uint32_t sel = lv_dropdown_get_selected(cat_kind_track_dd);
+
+    (void)trim_copy(lv_textarea_get_text(cat_kind_name_ta), name, sizeof(name));
+    (void)trim_copy(lv_textarea_get_text(cat_kind_unit_ta), unit, sizeof(unit));
+    if(name[0] == '\0' || unit[0] == '\0') {
+        lv_label_set_text(cat_kind_lbl, T("form.err.fill"));
+        return;
+    }
+    if(sel > 3u) sel = 0;
+    if(net_record_kind_add(unit, track[sel], name, ui_locale, id, sizeof(id),
+        err, sizeof(err))) {
+        char msg[160];
+        const hc_i18n_arg a[] = { { "id", id } };
+        ui_fmt(msg, sizeof(msg), "catalog.kind_added", a, 1u);
+        lv_label_set_text(cat_kind_lbl, msg);
+        lv_textarea_set_text(cat_kind_name_ta, "");
+        catalog_suggest_refresh();
+    }
+    else {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        lv_label_set_text(cat_kind_lbl, why);
+    }
+}
+
+static void catalog_location_add_cb(lv_event_t * e)
+{
+    (void)e;
+    static const char *const types[] = {
+        "site", "building", "room", "furniture", "container", "vehicle",
+        "equipment"
+    };
+    static const char *const envs[] = {
+        "heated", "ambient", "cold", "freezer", "outdoor"
+    };
+    char code[32], name[128], parent[128], id[64], err[256];
+    uint32_t tsel = lv_dropdown_get_selected(cat_loc_type_dd);
+    uint32_t esel = lv_dropdown_get_selected(cat_loc_env_dd);
+    uint32_t isel = lv_dropdown_get_selected(cat_loc_inbox_dd);
+
+    (void)trim_copy(lv_textarea_get_text(cat_loc_code_ta), code, sizeof(code));
+    (void)trim_copy(lv_textarea_get_text(cat_loc_name_ta), name, sizeof(name));
+    (void)trim_copy(lv_textarea_get_text(cat_loc_parent_ta), parent,
+        sizeof(parent));
+    if(code[0] == '\0') {
+        lv_label_set_text(cat_loc_lbl, T("form.err.fill"));
+        return;
+    }
+    if(tsel > 6u) tsel = 0;
+    if(esel > 4u) esel = 0;
+    if(net_record_location_add(parent[0] != '\0' ? parent : NULL, code,
+        types[tsel], envs[esel], isel == 1u,
+        name[0] != '\0' ? name : NULL, ui_locale, id, sizeof(id), err,
+        sizeof(err))) {
+        char msg[160];
+        const hc_i18n_arg a[] = { { "id", id } };
+        ui_fmt(msg, sizeof(msg), "catalog.location_added", a, 1u);
+        lv_label_set_text(cat_loc_lbl, msg);
+        lv_textarea_set_text(cat_loc_code_ta, "");
+        lv_textarea_set_text(cat_loc_name_ta, "");
+    }
+    else {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        lv_label_set_text(cat_loc_lbl, why);
+    }
+}
+
+static void catalog_label_cb(lv_event_t * e)
+{
+    (void)e;
+    char place[128], path[640], err[256];
+
+    (void)trim_copy(lv_textarea_get_text(cat_label_place_ta), place,
+        sizeof(place));
+    if(place[0] == '\0') {
+        lv_label_set_text(cat_label_lbl, T("catalog.label_not_found"));
+        return;
+    }
+    if(net_render_label(place, lv_dropdown_get_selected(cat_label_name_dd) == 1u,
+        path, sizeof(path), err, sizeof(err))) {
+        char msg[800];
+        const hc_i18n_arg a[] = { { "path", path } };
+        ui_fmt(msg, sizeof(msg), "catalog.label_done", a, 1u);
+        lv_label_set_text(cat_label_lbl, msg);
+    }
+    else {
+        char why[384];
+        const hc_i18n_arg wa[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", wa, 1u);
+        lv_label_set_text(cat_label_lbl, why);
+    }
+}
+
+static lv_obj_t * catalog_section(lv_obj_t * parent, const char *key)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, T(key));
+    lv_obj_set_style_text_color(l, lv_palette_main(LV_PALETTE_TEAL), 0);
+    return l;
+}
+
+static lv_obj_t * catalog_button(lv_obj_t * parent, const char *key,
+    lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, T(key));
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(b);
+    return b;
+}
+
+static lv_obj_t * catalog_label(lv_obj_t * parent)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(l, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_label_set_text(l, "");
+    return l;
+}
+
 static void build_catalog(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
@@ -2569,11 +2706,57 @@ static void build_catalog(lv_obj_t * parent)
     lv_obj_center(lbl);
     lv_obj_add_event_cb(btn, catalog_merge_cb, LV_EVENT_CLICKED, NULL);
     bridge_group_add(btn);
-    cat_merge_lbl = lv_label_create(parent);
-    lv_obj_set_width(cat_merge_lbl, LV_PCT(100));
-    lv_label_set_long_mode(cat_merge_lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_color(cat_merge_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
+    cat_merge_lbl = catalog_label(parent);
     lv_label_set_text(cat_merge_lbl, T("catalog.merge_title"));
+
+    (void)catalog_section(parent, "catalog.new_kind");
+    cat_kind_name_ta = add_field(parent, T("catalog.kind_name"), false, NULL);
+    cat_kind_unit_ta = add_field(parent, T("catalog.base_unit"), false, NULL);
+    lv_obj_t *ttl = lv_label_create(parent);
+    lv_label_set_text(ttl, T("catalog.tracking"));
+    cat_kind_track_dd = add_dropdown(parent, T("catalog.tracking_bulk"));
+    {
+        static const char *const tk[] = {
+            "catalog.tracking_bulk", "catalog.tracking_lot",
+            "catalog.tracking_unit", "catalog.tracking_both"
+        };
+        dropdown_set_keys(cat_kind_track_dd, tk, 4u);
+    }
+    (void)catalog_button(parent, "catalog.add", catalog_kind_add_cb);
+    cat_kind_lbl = catalog_label(parent);
+
+    (void)catalog_section(parent, "catalog.new_location");
+    cat_loc_code_ta = add_field(parent, T("catalog.code"), false, NULL);
+    cat_loc_name_ta = add_field(parent, T("catalog.name"), false, NULL);
+    cat_loc_parent_ta = add_field(parent, T("catalog.parent"), false, NULL);
+    lv_obj_t *tyl = lv_label_create(parent);
+    lv_label_set_text(tyl, T("catalog.type"));
+    cat_loc_type_dd = add_dropdown(parent, "site\nbuilding\nroom\nfurniture\ncontainer\nvehicle\nequipment");
+    lv_obj_t *enl = lv_label_create(parent);
+    lv_label_set_text(enl, T("catalog.env"));
+    cat_loc_env_dd = add_dropdown(parent, "heated\nambient\ncold\nfreezer\noutdoor");
+    lv_obj_t *inl = lv_label_create(parent);
+    lv_label_set_text(inl, T("catalog.inbox"));
+    cat_loc_inbox_dd = add_dropdown(parent, T("catalog.no"));
+    {
+        static const char *const yn[] = { "catalog.no", "catalog.yes" };
+        dropdown_set_keys(cat_loc_inbox_dd, yn, 2u);
+    }
+    (void)catalog_button(parent, "catalog.add", catalog_location_add_cb);
+    cat_loc_lbl = catalog_label(parent);
+
+    (void)catalog_section(parent, "catalog.label_title");
+    cat_label_place_ta = add_field(parent, T("catalog.label_location"), false,
+        NULL);
+    lv_obj_t *lpl = lv_label_create(parent);
+    lv_label_set_text(lpl, T("catalog.label_include_name"));
+    cat_label_name_dd = add_dropdown(parent, T("catalog.no"));
+    {
+        static const char *const yn[] = { "catalog.no", "catalog.yes" };
+        dropdown_set_keys(cat_label_name_dd, yn, 2u);
+    }
+    (void)catalog_button(parent, "catalog.label_make", catalog_label_cb);
+    cat_label_lbl = catalog_label(parent);
 }
 
 /* ---------------- sync (spike 2, 12 §13.2) ----------------

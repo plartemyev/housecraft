@@ -33,6 +33,7 @@
 #include "hc_handshake.h"
 #include "hc_identity.h"
 #include "hc_id.h"
+#include "hc_label.h"
 #include "hc_seal.h"
 #include "hc_store.h"
 #include "hc_view.h"
@@ -1950,6 +1951,103 @@ bool net_whatif_preview(long long amount_minor, const char *currency,
     session_store_lock();
     ok = hc_whatif_preview(store, &in, out, err, errsz);
     session_store_unlock();
+    return ok;
+}
+
+bool net_record_kind_add(const char *base_unit, const char *tracking,
+    const char *name, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_kind_add(store, plat_unix_ms(), base_unit, tracking, name,
+        lang, id_out, id_cap, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_location_add(const char *parent, const char *code,
+    const char *type, const char *environment, bool is_inbox,
+    const char *name, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_location_add(store, plat_unix_ms(), parent, code, type,
+        environment, is_inbox, name, lang, id_out, id_cap, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_render_label(const char *location_text, bool include_name,
+    char *path_out, size_t path_cap, char *err, size_t errsz)
+{
+    char loc_id[64], code[32] = "label", path[600];
+    hc_buf svg;
+    bool ok = false;
+
+    if(store == NULL || location_text == NULL || location_text[0] == '\0') {
+        if(err != NULL) (void)snprintf(err, errsz, "no location given");
+        return false;
+    }
+    memset(&svg, 0, sizeof(svg));
+    if(!hc_buf_init(&svg, 4096u)) {
+        if(err != NULL) (void)snprintf(err, errsz, "out of memory");
+        return false;
+    }
+    session_store_lock();
+    if(!hc_view_find_location(store, location_text, loc_id, sizeof(loc_id))) {
+        if(err != NULL) (void)snprintf(err, errsz, "the location is not found");
+        session_store_unlock();
+        hc_buf_free(&svg);
+        return false;
+    }
+    {
+        hc_arena a;
+        hc_view_query q;
+        const hc_view_location *rows = NULL;
+        size_t n = 0, total = 0;
+        memset(&a, 0, sizeof(a));
+        memset(&q, 0, sizeof(q));
+        q.limit = 256u;
+        if(hc_arena_init(&a, 16u * 1024u, 256u * 1024u)
+            && hc_view_locations(store, &q, &a, &rows, &n, &total)) {
+            for(size_t i = 0; i < n; i++) {
+                if(strcmp(rows[i].id, loc_id) == 0) {
+                    (void)snprintf(code, sizeof(code), "%s", rows[i].code);
+                    break;
+                }
+            }
+        }
+        hc_arena_free(&a);
+    }
+    ok = hc_label_location_svg(store, loc_id, NULL, include_name, &svg, err,
+        errsz);
+    session_store_unlock();
+    if(ok) {
+        (void)snprintf(path, sizeof(path), "%s/label-%s.svg", plat_state_dir(),
+            code);
+        FILE *f = fopen(path, "wb");
+        if(f == NULL || fwrite(svg.data, 1u, svg.len, f) != svg.len) {
+            if(f != NULL) (void)fclose(f);
+            if(err != NULL) (void)snprintf(err, errsz, "cannot write the label");
+            ok = false;
+        }
+        else {
+            (void)fclose(f);
+            if(path_out != NULL && path_cap > 0u) {
+                (void)snprintf(path_out, path_cap, "%s", path);
+            }
+            plat_log("label: %s", path);
+        }
+    }
+    hc_buf_free(&svg);
     return ok;
 }
 

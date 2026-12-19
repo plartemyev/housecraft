@@ -204,6 +204,15 @@ bool net_view_suggest_kinds(const hc_view_query *q, hc_arena *a,
     size_t *total);
 bool net_record_kind_merge(const char *survivor, const char *const *merged,
     size_t n, char *err, size_t errsz);
+bool net_record_kind_add(const char *base_unit, const char *tracking,
+    const char *name, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz);
+bool net_record_location_add(const char *parent, const char *code,
+    const char *type, const char *environment, bool is_inbox,
+    const char *name, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz);
+bool net_render_label(const char *location_text, bool include_name,
+    char *path_out, size_t path_cap, char *err, size_t errsz);
 /* Build a snapshot now and prune the log to it (also triggered when the
  * database passes the D52 threshold); the log says what happened. */
 void net_snapshot_prune(void);

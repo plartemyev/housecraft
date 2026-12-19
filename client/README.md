@@ -68,7 +68,11 @@ into the app afterwards.
   from `hc_view_suggest_kinds`; the merge form resolves a survivor and a
   comma-separated list of merged kinds and records `hc_action_kind_merge`;
   merged kinds disappear from Stock and their stock is summed under the
-  survivor.
+  survivor. The same tab adds a kind (base unit, tracking, name) and a
+  location (code, optional parent and name, type, environment, inbox flag)
+  through `hc_action_kind_add` and `hc_action_location_add`, and renders a
+  location's SVG label (code, full path, optional name, QR of the id) into
+  the state directory through `hc_label_location_svg`.
 - Ledger and what-if (04, D16, D23): the Money tab shows the overview
   (available and locked totals in the preferred currency at the latest
   rate date, per-currency locked balances, open orders with the oldest

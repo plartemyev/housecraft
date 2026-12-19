@@ -24,4 +24,9 @@ bool hc_valid_hlc(const char *s);
  * alphanumeric characters (09). */
 bool hc_valid_lang(const char *s);
 
+/* A location code (02 §5.1): 3–16 characters of uppercase Latin letters,
+ * digits, hyphens or dots, at least one digit; never empty, never all
+ * punctuation. */
+bool hc_valid_location_code(const char *s);
+
 #endif /* HC_VALID_H */

@@ -131,3 +131,27 @@ bool hc_valid_lang(const char *s)
 	}
 	return n >= 2u && n <= 8u;
 }
+
+bool hc_valid_location_code(const char *s)
+{
+	assert(s != NULL);
+
+	const size_t n = strlen(s);
+	if(n < 3u || n > 16u) {
+		return false;
+	}
+	bool digit = false;
+	for(size_t i = 0; i < n; i++) {
+		const char c = s[i];
+		if(c >= '0' && c <= '9') {
+			digit = true;
+		}
+		else if((c >= 'A' && c <= 'Z') || c == '-' || c == '.') {
+			continue;
+		}
+		else {
+			return false;
+		}
+	}
+	return digit;
+}

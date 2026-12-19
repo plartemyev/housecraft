@@ -55,6 +55,14 @@ add_library(hc_icu_data STATIC IMPORTED)
 set_target_properties(hc_icu_data PROPERTIES
 	IMPORTED_LOCATION "${HC_ICU_DIR}/lib/libicudata.a"
 )
+# qrcodegen (MIT, third_party/qrcodegen): QR codes on location labels
+# (02 §5.2); the library's C sources, as standalone files.
+add_library(hc_qrcode STATIC
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/qrcodegen/qrcodegen.c")
+target_include_directories(hc_qrcode PUBLIC
+	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/qrcodegen")
+target_compile_options(hc_qrcode PRIVATE -w)
+
 # zstd (BSD-3, third_party/zstd): snapshot compression (12 §8, 13 §4).
 file(GLOB HC_ZSTD_SOURCES
 	"${CMAKE_CURRENT_SOURCE_DIR}/../third_party/zstd/lib/common/*.c"
@@ -119,12 +127,13 @@ add_library(hc_core STATIC
 	src/hc_action.c
 	src/hc_money.c
 	src/hc_whatif.c
+	src/hc_label.c
 	src/hc_i18n.c
 	gen/hc_catalogs.c
 )
 target_include_directories(hc_core PUBLIC src gen)
 target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite hc_zstd
-	hc_icu_i18n hc_icu_uc hc_icu_data)
+	hc_qrcode hc_icu_i18n hc_icu_uc hc_icu_data)
 if(ANDROID)
 	target_link_libraries(hc_core PUBLIC c++_static c++abi m)
 else()
@@ -252,3 +261,8 @@ add_test(NAME money COMMAND test_money)
 add_executable(test_kinds tests/test_kinds.c)
 target_link_libraries(test_kinds PRIVATE hc_core hc_core_flags)
 add_test(NAME kinds COMMAND test_kinds)
+
+# Location codes, catalog/space setup actions and SVG labels (02 §5).
+add_executable(test_labels tests/test_labels.c)
+target_link_libraries(test_labels PRIVATE hc_core hc_core_flags)
+add_test(NAME labels COMMAND test_labels)

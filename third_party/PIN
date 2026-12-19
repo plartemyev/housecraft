@@ -8,6 +8,7 @@ libsodium  https://github.com/jedisct1/libsodium  1.0.22-RELEASE  77e1ce5d6dee87
 sqlite     https://www.sqlite.org/download.html  3.55.0         c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985
 icu        https://github.com/unicode-org/icu  release-79.1  ddc6b66926bfac6036144ca9902992a0d6d50af9
 zstd       https://github.com/facebook/zstd   v1.5.7         f8745da6ff1ad1e7bab384bd1f9d742439278e99
+qrcodegen  https://github.com/nayuki/QR-Code-generator  v1.8.0        7ad95cedd8464a87f82221283612732ae4f3f305
 #
 # libsodium was vendored from the signed release tarball
 # libsodium-1.0.22.tar.gz (2026-12-17), not from a clone:
@@ -52,3 +53,9 @@ zstd       https://github.com/facebook/zstd   v1.5.7         f8745da6ff1ad1e7bab
 # (equal to the digest the release page lists). Only lib/ and the licence
 # files are kept; core/CMakeLists builds the common, compress and
 # decompress sources as hc_zstd for snapshots (12 §8, 13 §4).
+#
+# qrcodegen was vendored on 2026-12-19 from the official tag v1.8.0 files
+# c/qrcodegen.c, c/qrcodegen.h and the project's Readme (MIT Licence,
+# third_party/qrcodegen; the source carries the same notice): QR codes on
+# storage labels (02 §5.2). It is the same library vendored inside LVGL,
+# taken standalone so the core links it on its own.

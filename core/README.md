@@ -66,11 +66,15 @@ the bundle — and the mock data generator (14).
   code, the safety number). The interface's read side is `hc_view` (the
   localized, paged lists of kinds, locations, open accounts, transactions,
   orders and wishes, lookup by name, alias or code, lots and units, where a
-  kind is: its lot and bulk stock levels and its units, and the inbox); the
-  entry checks and payloads of common actions are `hc_action` (a stock
+  kind is: its lot and bulk stock levels and its units, and the inbox);
+  `hc_money` (rates, conversion, transfers, locked money and the overview)
+  and `hc_whatif` (the what-if preview); `hc_label` renders a location's
+  storage label as SVG with its code in large type, full path, optional name
+  line and a QR code of the location id (qrcodegen, `third_party/qrcodegen`);
+  the entry checks and payloads of common actions are `hc_action` (a stock
   count, receipt, write-off, move, lot opening, unit move or wish update as
   one signed event, a one-item purchase or stock transform as one group of
-  events).
+  events, kind merge, kind and location creation).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
@@ -86,7 +90,8 @@ the bundle — and the mock data generator (14).
   collision conflict), `test_orders` (basket, late delivery, partial
   delivery, cancel, in-transit money), `test_money` (rates, transfers,
   overview, locked money, what-if and its time budget) and `test_kinds`
-  (merge redirects, resolved views and fuzzy suggestions); `state_text.h`
+  (merge redirects, resolved views and fuzzy suggestions), `test_labels`
+  (location codes, catalog/space setup actions and SVG labels); `state_text.h`
   is what two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
@@ -331,6 +336,29 @@ takes the place of the spike's photo tab) shows suggestions as the kind
 field changes and has the merge form. `test_kinds` covers redirects, the
 resolved views, old names/aliases, fuzzy ranking and refusals.
 
+## Labels, catalog and space setup (02 §5, D25)
+
+`hc_valid_location_code` checks the code rule of 02 §5.1: 3–16 uppercase
+Latin letters, digits, hyphens or dots, with at least one digit.
+`hc_action_kind_add` emits a `kind.upsert` and its name translation in one
+group after checking that the base unit is live and the tracking is one of
+the four enum values; `hc_action_location_add` checks the code rule, its
+uniqueness among all rows (deleted ones too, so a code is never reused), the
+type and environment enums and the parent, then emits `location.upsert` and
+the optional name translation in one group.
+
+`hc_label_language` picks the installation's label language from the
+`label_language` setting, else the first language of the `languages`
+setting, else English (09 §9). `hc_label_location_svg` walks the location's
+parent chain (bounded at 24 levels), renders the target's code large, the
+localized path "name / name" and, when asked, the target's name line, all
+XML-escaped, and the location id as a QR code with a quiet zone; it refuses
+a dead location, a cycle past the depth bound and an invalid language. The
+client's Catalog tab creates kinds and locations through the two actions and
+writes a location's SVG label into the state directory through
+`net_render_label`. `test_labels` covers the code rule, refusals, created
+rows and names through the views, language selection and the SVG contents.
+
 ## The bundle (spike 3, 12 §13.3)
 
 The log in one file, encrypted and authenticated under a passphrase — the
@@ -503,7 +531,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders test_money test_kinds; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders test_money test_kinds test_labels; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done
