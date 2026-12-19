@@ -460,9 +460,14 @@ Re-apply it after `third_party/update.sh SDL …`.
   with English fallback, base unit, stock on hand summed over locations;
   units counted for unit-tracked kinds), a window of 64 rows at a time,
   refilled as the list scrolls and reloaded when the event count moves. The
-  Entry tab's fields resolve the typed kind name and place code through
-  `hc_view_find_kind`/`hc_view_find_location` and record a count through
-  `hc_action_count` as a signed `stock.count` event; the status line says
-  what happened. Not yet exercised on the baseline device; the host run
-  against a store folded from the `tiny` profile (232 events) painted the
-  list, and `core/tests/test_view` covers the read side and the action.
+  Entry tab's fields resolve the typed kind name and place codes through
+  `hc_view_find_kind`/`hc_view_find_location` and record a count, a stock
+  receipt, a write-off or a put-away move through `hc_action_count`,
+  `hc_action_stock_in`, `hc_action_stock_out` or `hc_action_move` as one
+  signed event; the operation picks the fields and the reason list (the
+  event's enum, without `purchase` until the purchase flow has a delivery
+  line to reference), and the status line says what happened. Not yet
+  exercised on the baseline device; the host run against a store folded
+  from the `tiny` profile (232 events) painted the list and the host builds
+  the four-operation form, and `core/tests/test_view` covers the read side
+  and every action's checks.

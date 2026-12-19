@@ -129,10 +129,16 @@ bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap);
 bool net_view_find_location(const char *text, char *id, size_t cap);
 
-/* One stock count typed on the phone (../core/src/hc_action.h): the core
+/* Stock entries typed on the phone (../core/src/hc_action.h): the core
  * checks the references and emits the signed event. */
 bool net_record_count(const char *kind, const char *loc, long long qty,
     const char *counted_on, char *err, size_t errsz);
+bool net_record_stock_in(const char *kind, const char *loc, long long qty,
+    const char *reason, char *err, size_t errsz);
+bool net_record_stock_out(const char *kind, const char *loc, long long qty,
+    const char *reason, char *err, size_t errsz);
+bool net_record_move(const char *kind, const char *from, const char *to,
+    long long qty, char *err, size_t errsz);
 
 void net_status(hc_net_status *st);
 

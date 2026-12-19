@@ -2,8 +2,9 @@
  *
  *   1. Stock: the live kinds from the store (hc_view.h), localized and
  *      virtualized;
- *   2. Entry: a count form whose typed kind and place resolve through the
- *      store and whose save emits a signed stock.count (hc_action.h);
+ *   2. Entry: count, stock in, stock out and move forms whose typed kind and
+ *      places resolve through the store and whose save emits one signed
+ *      stock event (hc_action.h);
  *   3. the photograph of the interface spike, full width;
  *   4. the synchronisation of spike 2: what the net thread does, and
  *      the commands that can be given to it;
@@ -322,8 +323,28 @@ static lv_obj_t * build_list(lv_obj_t * parent)
 
 /* ---------------- form ---------------- */
 
-static lv_obj_t * form_kind_ta, * form_place_ta, * form_qty_ta;
-static lv_obj_t * form_status;
+/* The Entry tab records the stock events a person types (02 §6.1): a
+ * count, a receipt, a write-off or a put-away move. The operation picks
+ * which fields matter; reasons are the event schemas' enums. A stock.in
+ * reason "purchase" is left out until the purchase flow has a delivery
+ * line to reference. */
+enum {
+    FORM_COUNT = 0,
+    FORM_IN,
+    FORM_OUT,
+    FORM_MOVE
+};
+
+static const char *const form_in_reasons[] = {
+    "found", "return", "harvest", "production"
+};
+static const char *const form_out_reasons[] = {
+    "consumed", "used", "given", "sold", "lost", "spoiled"
+};
+
+static lv_obj_t * form_op_dd, * form_kind_ta, * form_place_ta, * form_to_ta;
+static lv_obj_t * form_qty_ta, * form_reason_dd, * form_status;
+static lv_obj_t * form_place_cap, * form_to_cap, * form_reason_cap;
 
 static void form_set_status(const char * text)
 {
@@ -345,24 +366,89 @@ static const char * trim_copy(const char * s, char * out, size_t cap)
     return out;
 }
 
+static void form_apply_op(uint32_t op)
+{
+    const bool move = op == FORM_MOVE;
+    const bool in = op == FORM_IN;
+    const bool out = op == FORM_OUT;
+
+    lv_label_set_text(form_place_cap, move ? "Откуда / From" : "Код места / Place code");
+    lv_obj_set_hidden(form_to_cap, !move);
+    lv_obj_set_hidden(form_to_ta, !move);
+    lv_obj_set_hidden(form_reason_cap, !(in || out));
+    lv_obj_set_hidden(form_reason_dd, !(in || out));
+    if(in) {
+        lv_dropdown_set_options(form_reason_dd,
+            "Найдено / Found\n"
+            "Возврат / Return\n"
+            "Урожай / Harvest\n"
+            "Производство / Production");
+    }
+    else if(out) {
+        lv_dropdown_set_options(form_reason_dd,
+            "Израсходовано / Consumed\n"
+            "Использовано / Used\n"
+            "Отдано / Given\n"
+            "Продано / Sold\n"
+            "Потеряно / Lost\n"
+            "Испорчено / Spoiled");
+    }
+}
+
+static void form_op_changed_cb(lv_event_t * e)
+{
+    lv_obj_t * dd = lv_event_get_target(e);
+    form_apply_op(lv_dropdown_get_selected(dd));
+}
+
+static bool resolve_location(const char * text, char * id, size_t cap,
+    const char * not_found)
+{
+    if(net_view_find_location(text, id, cap)) return true;
+    form_set_status(not_found);
+    return false;
+}
+
+static const char * form_reason(uint32_t op)
+{
+    const uint32_t sel = lv_dropdown_get_selected(form_reason_dd);
+    if(op == FORM_IN) {
+        const uint32_t n = (uint32_t)(sizeof(form_in_reasons) / sizeof(form_in_reasons[0]));
+        return form_in_reasons[sel < n ? sel : 0u];
+    }
+    const uint32_t n = (uint32_t)(sizeof(form_out_reasons) / sizeof(form_out_reasons[0]));
+    return form_out_reasons[sel < n ? sel : 0u];
+}
+
 static void save_clicked_cb(lv_event_t * e)
 {
     (void)e;
-    char kind_text[128], place_text[128], qty_text[32];
-    char kind_id[64], loc_id[64], date[11], err[256];
+    const uint32_t op = lv_dropdown_get_selected(form_op_dd);
+    char kind_text[128], place_text[128], to_text[128], qty_text[32];
+    char kind_id[64], loc_id[64], to_id[64], date[11], err[256];
+    const char * done = "Отсчёт записан / Count recorded";
+    bool ok;
 
     (void)trim_copy(lv_textarea_get_text(form_kind_ta), kind_text, sizeof(kind_text));
     (void)trim_copy(lv_textarea_get_text(form_place_ta), place_text, sizeof(place_text));
     (void)trim_copy(lv_textarea_get_text(form_qty_ta), qty_text, sizeof(qty_text));
-    if(kind_text[0] == '\0' || place_text[0] == '\0' || qty_text[0] == '\0') {
-        form_set_status("Заполните все поля / Fill in all three fields");
+    to_text[0] = '\0';
+    if(op == FORM_MOVE) {
+        (void)trim_copy(lv_textarea_get_text(form_to_ta), to_text, sizeof(to_text));
+    }
+    if(kind_text[0] == '\0' || place_text[0] == '\0' || qty_text[0] == '\0'
+        || (op == FORM_MOVE && to_text[0] == '\0')) {
+        form_set_status("Заполните все поля / Fill in all fields");
         return;
     }
     char * end = NULL;
     errno = 0;
     long long qty = strtoll(qty_text, &end, 10);
-    if(errno != 0 || end == qty_text || *end != '\0' || qty < 0) {
-        form_set_status("Количество должно быть целым числом / Enter a whole count");
+    if(errno != 0 || end == qty_text || *end != '\0' || qty < 0
+        || (op != FORM_COUNT && qty == 0)) {
+        form_set_status(op == FORM_COUNT
+            ? "Количество должно быть целым числом / Enter a whole count"
+            : "Количество должно быть больше нуля / Enter a positive quantity");
         return;
     }
     hc_view_query q;
@@ -371,13 +457,34 @@ static void save_clicked_cb(lv_event_t * e)
         form_set_status("Вид не найден / Kind not found");
         return;
     }
-    if(!net_view_find_location(place_text, loc_id, sizeof(loc_id))) {
-        form_set_status("Место не найдено / Place not found");
+    if(!resolve_location(place_text, loc_id, sizeof(loc_id),
+        "Место не найдено / Place not found")) {
         return;
     }
-    plat_today(date);
-    if(net_record_count(kind_id, loc_id, qty, date, err, sizeof(err))) {
-        form_set_status("Отсчёт записан / Count recorded");
+    if(op == FORM_COUNT) {
+        plat_today(date);
+        ok = net_record_count(kind_id, loc_id, qty, date, err, sizeof(err));
+    }
+    else if(op == FORM_IN) {
+        ok = net_record_stock_in(kind_id, loc_id, qty, form_reason(op),
+            err, sizeof(err));
+        done = "Приход записан / Stock in recorded";
+    }
+    else if(op == FORM_OUT) {
+        ok = net_record_stock_out(kind_id, loc_id, qty, form_reason(op),
+            err, sizeof(err));
+        done = "Расход записан / Stock out recorded";
+    }
+    else {
+        if(!resolve_location(to_text, to_id, sizeof(to_id),
+            "Место назначения не найдено / Destination not found")) {
+            return;
+        }
+        ok = net_record_move(kind_id, loc_id, to_id, qty, err, sizeof(err));
+        done = "Перемещение записано / Move recorded";
+    }
+    if(ok) {
+        form_set_status(done);
     }
     else {
         char why[384];
@@ -387,10 +494,11 @@ static void save_clicked_cb(lv_event_t * e)
 }
 
 static lv_obj_t * add_field(lv_obj_t * parent, const char * label,
-                            bool digits_only)
+                            bool digits_only, lv_obj_t ** caption)
 {
     lv_obj_t * cap = lv_label_create(parent);
     lv_label_set_text(cap, label);
+    if(caption != NULL) *caption = cap;
 
     lv_obj_t * ta = lv_textarea_create(parent);
     lv_textarea_set_one_line(ta, true);
@@ -407,11 +515,25 @@ static lv_obj_t * add_field(lv_obj_t * parent, const char * label,
     return ta;
 }
 
+static lv_obj_t * add_dropdown(lv_obj_t * parent, const char * options)
+{
+    lv_obj_t * dd = lv_dropdown_create(parent);
+    lv_obj_set_width(dd, LV_PCT(100));
+    lv_dropdown_set_options(dd, options);
+    /* DejaVu has no glyph for LVGL's symbol arrow; the label shows the
+     * current choice and a tap opens the list. */
+    lv_dropdown_set_symbol(dd, NULL);
+    bridge_group_add(dd);
+    return dd;
+}
+
 static void build_form(lv_obj_t * parent)
 {
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(parent, 8, 0);
     lv_obj_set_style_pad_row(parent, 8, 0);
+    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
     lv_obj_t * row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -449,14 +571,28 @@ static void build_form(lv_obj_t * parent)
     lv_obj_set_flex_flow(col_form, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col_form, 6, 0);
 
-    form_kind_ta = add_field(col_form, "Название вида / Kind", false);
-    form_place_ta = add_field(col_form, "Код места / Place code", false);
-    form_qty_ta = add_field(col_form, "Количество / Count", true);
+    lv_obj_t * op_cap = lv_label_create(col_form);
+    lv_label_set_text(op_cap, "Операция / Operation");
+    form_op_dd = add_dropdown(col_form,
+        "Отсчёт / Count\n"
+        "Приход / Stock in\n"
+        "Расход / Stock out\n"
+        "Перемещение / Move");
+    lv_obj_add_event_cb(form_op_dd, form_op_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    form_kind_ta = add_field(col_form, "Название вида / Kind", false, NULL);
+    form_place_ta = add_field(col_form, "Код места / Place code", false, &form_place_cap);
+    form_to_ta = add_field(col_form, "Куда / To", false, &form_to_cap);
+    form_qty_ta = add_field(col_form, "Количество / Count", true, NULL);
+
+    form_reason_cap = lv_label_create(col_form);
+    lv_label_set_text(form_reason_cap, "Причина / Reason");
+    form_reason_dd = add_dropdown(col_form, "Найдено / Found");
 
     lv_obj_t * save = lv_button_create(col_form);
     lv_obj_set_width(save, LV_PCT(100));
     lv_obj_t * save_label = lv_label_create(save);
-    lv_label_set_text(save_label, "Записать отсчёт / Record count");
+    lv_label_set_text(save_label, "Записать / Record");
     lv_obj_center(save_label);
     lv_obj_add_event_cb(save, save_clicked_cb, LV_EVENT_CLICKED, NULL);
     bridge_group_add(save);
@@ -465,7 +601,8 @@ static void build_form(lv_obj_t * parent)
     lv_obj_set_width(form_status, LV_PCT(100));
     lv_label_set_long_mode(form_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(form_status, lv_palette_main(LV_PALETTE_GREY), 0);
-    form_set_status("Введите вид, код места и количество / Enter a kind, a place code and a count");
+    form_set_status("Введите вид, место и количество / Enter a kind, a place and a quantity");
+    form_apply_op(FORM_COUNT);
 }
 
 /* ---------------- photo ---------------- */

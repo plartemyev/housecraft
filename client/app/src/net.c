@@ -1501,6 +1501,48 @@ bool net_record_count(const char *kind, const char *loc, long long qty,
     return ok;
 }
 
+bool net_record_stock_in(const char *kind, const char *loc, long long qty,
+    const char *reason, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_stock_in(store, plat_unix_ms(), kind, NULL, loc, qty,
+        reason, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_stock_out(const char *kind, const char *loc, long long qty,
+    const char *reason, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_stock_out(store, plat_unix_ms(), kind, NULL, loc, qty,
+        reason, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_move(const char *kind, const char *from, const char *to,
+    long long qty, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_move(store, plat_unix_ms(), kind, NULL, from, to, qty,
+        err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
 
 static void command(uint8_t cmd, uint32_t arg)
 {
