@@ -979,6 +979,11 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      original flow ran through the lab's switches and intents, the number
      read from each device's log. The tab also shows the local addresses to
      type on the other device when offering a pairing.
+   - **Backup controls:** the Sync tab's Backup section exports or imports a
+     bundle from the state directory (or a typed path), with a file name
+     defaulting to `backup-YYYY-MM-DD.hcb` and a masked passphrase cleared
+     after the request; the result is in the log. A share sheet to choose a
+     place outside the application is still not written.
    - **Not exercised:** a bundle leaving the phone (it stays in the
      application's own directory: the place the user chooses is the share
      sheet, a shim not written), the scheduled export, and a bundle between

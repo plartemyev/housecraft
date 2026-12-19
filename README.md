@@ -95,7 +95,7 @@ localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances and the newest transactions; the Entry tab
 records stock counts, receipts, write-offs, put-away moves, unit moves, lot
 openings and one-item purchases as signed events through the core's
-actions.
+actions, and the Sync tab exports and imports encrypted bundles.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)
