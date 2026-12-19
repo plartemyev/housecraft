@@ -540,7 +540,7 @@ Re-apply it after `third_party/update.sh SDL …`.
   place) and records one input to one output through `hc_action_transform`,
   which creates an explicit lot for a lot-tracked output. The status line
   says what happened. Not yet exercised on the baseline device; the host
-  run against a store folded from the `tiny` profile (232 events) painted
+  run against a store folded from the `tiny` profile (247 events) painted
   the list and the host builds the eight-operation form, and
   `core/tests/test_view` covers the read side and every action's checks,
   including purchase refusals and rollback, lot opening, unit moves and

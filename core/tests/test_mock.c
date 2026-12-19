@@ -467,6 +467,11 @@ static void test_merge(void)
 
 int main(void)
 {
+	if(hc_mock_profile_of("search") != HC_MOCK_SEARCH
+		|| hc_mock_name(HC_MOCK_SEARCH) == NULL
+		|| strcmp(hc_mock_name(HC_MOCK_SEARCH), "search") != 0) {
+		fail("search profile", "not registered");
+	}
 	if(!hc_seal_init()) {
 		(void)printf("FAIL hc_seal_init: libsodium did not initialise\n");
 		return 1;

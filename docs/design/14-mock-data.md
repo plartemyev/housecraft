@@ -1,6 +1,6 @@
 # Mock data: the generator and its scenarios
 
-Status: draft v3 (2026-12-18). Decided on 2026-12-17: D56–D59, recorded in §8
+Status: draft v4 (2026-12-20). Decided on 2026-12-17: D56–D59, recorded in §8
 and in the decision log (01 §7). Written with spike 3 on 2026-12-18: the
 record is in §9. Related decisions: D49, D50 (definitions and
 formats). Ground it in 02 §3, §8, §10 (catalog, devices, the event envelope),
@@ -82,7 +82,8 @@ Driven by the generated scenario, per the areas of 02 §10.3:
   the settings the scenario assumes. Each setup block is one proposal the
   scripted user approves.
 - **Catalog growth as events.** Kinds carry names in the scenario's languages
-  (Russian and English by default; five languages for the 10 §7 search test).
+  (Russian and English by default; the `search` profile names them in five
+  languages for the 10 §7 search test).
   The seed catalog arrives with the setup; new kinds appear during the
   simulated weeks at the falling rate of W3 — about 2,600 kinds after a
   year (10 §4).
@@ -124,12 +125,14 @@ snapshot prefixes cut at the 10 §6 boundaries.
 | `year` | 416,000 | the 10 §7 measurements at 0.4 M events |
 | `ten-year` | 4.2 M | the 10 §7 measurements at scale; snapshot build and adopt |
 | `merge` | configurable | the convergence fixtures |
+| `search` | 108,000 | 18,000 kinds with names in five languages for the 10 §7 search test |
 
 The numbers are the growth model's (10 §3): eight events a line, a run a
 week. A profile is a set of rule parameters and a seed, so a new one is a
 few lines of data, not code (D58). *Written (§9):* the generator counts 7.1
 events a line — "lot created" has no event of its own — so `week` is about
-7,300, `year` 369,000, `ten-year` 3.6 million.
+7,300, `year` 369,000, `ten-year` 3.6 million; `search` adds 18,000 kinds
+with five names each.
 
 ## 7. When it is written
 
@@ -159,16 +162,19 @@ With spike 3, as §7 asked: `core/tools/mockgen` — `mock.c` the engine,
 `mock_life.c` the rules, `mock_events.c` one small function an event type —
 and the host tool `mockgen`; `core/README.md` says how to run them.
 
-- **Profiles** (generator 1, rules 1, seed 1): `tiny` 231 events, `merge`
-  574, `week` 7,329, `year` 368,385, `ten-year` 3,648,509 — the ten years in
-  about 1.7 GB of signed envelopes (signing and verifying every event adds
+- **Profiles** (generator 1, rules 1, seed 1, 2026-12-20): `tiny` 247
+  events, `merge` 599, `week` 7,345, `year` 368,554, `search` 108,210 —
+  the ten-year profile, 520 runs, is about 3.65 million events in about
+  1.7 GB of signed envelopes (signing and verifying every event adds
   minutes to the host run; before signatures it was 53 s and 1.3 GB at
-  3,647,335 events). A profile is one row of rule
-  parameters (`hc_mock_rules` in `mock_data.h`): the runs, the lines a run,
-  the phones, the rate of new kinds, whether the overlaps of §5 are planned.
-  A line makes 7.1 events, not the eight of 10 §3: "lot created" has no
-  event of its own, for a delivery line makes the lot (02 §7.2). The owner
-  is asked to look at 10 §3.
+  3,647,335 events). The counts grew when the in-transit accounts, the rate
+  and the kinds' new names entered the set-up and each run. A profile is
+  one row of rule parameters (`hc_mock_rules` in `mock_data.h`): the runs,
+  the lines a run, the phones, the rate of new kinds, whether the overlaps
+  of §5 are planned, the extra kinds and languages for `search`. A line
+  makes 7.1 events, not the eight of 10 §3: "lot created" has no event of
+  its own, for a delivery line makes the lot (02 §7.2). The owner is asked
+  to look at 10 §3.
 - **The same bytes everywhere.** splitmix64 inside the tool, ids and stamps
   from the story's clock, no library between: the `week` and the `merge`
   file are byte-identical from the host (x86_64, glibc) and from the
@@ -210,10 +216,20 @@ and the host tool `mockgen`; `core/README.md` says how to run them.
   Wishes tab adds and lists wanted items; the Entry tab records stock counts,
   receipts, write-offs, put-away moves, unit moves, lot openings, one-item
   purchases and transforms through `hc_action`; a host run on a store
-  folded from `tiny` (232 events) painted the list.
-- **Not yet**: menus, meter readings and reversing transactions (§4); names
-  in five languages for the search test of 10 §7 (two today); the snapshot
-  prefixes and the events behind a snapshot boundary of §5, for no snapshot
-  is built yet; `stock.transform` and transfers between currencies in the
-  rules; and the measurements of 10 §7 — the generator is their feedstock,
-  and folds once here to show that it folds.
+  folded from `tiny` (247 events) painted the list.
+- **The search fixture and the harness (2026-12-20):** the `search` profile
+  adds 18,000 numbered variants of the seed nouns (37 nouns, names in
+  English, Russian, German, French and Spanish — 90,240 translation events
+  in 108,210 events) and sets the installation's languages to the five.
+  `core/tools/bench` (`hcbench`) is the host measurement harness of 10 §7:
+  it folds a profile into memory or a file, writes and adopts snapshots,
+  and times `hc_view_find_kind` and `hc_view_suggest_kinds`; §7 of 10
+  records its results. The fold of the `week` profile found two snapshot
+  defects on the way (a line spanning two 64 KiB decompression chunks lost
+  its beginning; a snapshot row holding a string longer than the 4 KiB
+  parse chunk was refused); both are fixed and `test_snapshot` covers a
+  70 KiB note row.
+- **Not yet**: menus, meter readings and reversing transactions (§4);
+  snapshot prefixes and the events behind a snapshot boundary of §5 in
+  the generated streams; `stock.transform` and transfers between
+  currencies in the rules.

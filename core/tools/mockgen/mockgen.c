@@ -1,7 +1,7 @@
 /* mockgen.c — the host tool of the mock data generator (14 §2): one
  * profile under one seed, as a file of envelopes, one event a line.
  *
- *   mockgen --profile tiny|week|year|ten-year|merge [--seed N] --out FILE
+ *   mockgen --profile tiny|week|year|ten-year|merge|search [--seed N] --out FILE
  *
  * The seed defaults to 1. The file is the artifact: folding it is the
  * consumer's move (D57).
@@ -19,7 +19,7 @@
 static void usage(FILE *to)
 {
 	(void)fprintf(to,
-		"usage: mockgen --profile tiny|week|year|ten-year|merge [--seed N] --out FILE\n");
+		"usage: mockgen --profile tiny|week|year|ten-year|merge|search [--seed N] --out FILE\n");
 }
 
 int main(int argc, char *argv[])

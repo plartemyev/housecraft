@@ -300,6 +300,23 @@ static void test_adopt(const char *dir)
 		return;
 	}
 	setup(a);
+	/* a snapshot row longer than the 64 KiB compressed chunk and holding a
+	 * string longer than a small arena chunk: a proposal's item list, a long
+	 * note (found by the week profile's set-up proposal in the growth run) */
+	{
+		const size_t big = 70000u;
+		char *text = malloc(big + 128u);
+		char *pay = malloc(big + 256u);
+		if(text != NULL && pay != NULL) {
+			memset(text, 'a', big);
+			text[big] = '\0';
+			(void)snprintf(pay, big + 256u,
+				"{\"id\":\"%s\",\"text\":\"%s\"}", N0, text);
+			emit(a, 1500u, "note.upsert", pay);
+		}
+		free(text);
+		free(pay);
+	}
 	(void)snprintf(snap, sizeof(snap), "%s/snap-adopt.hcs", dir);
 	expect(hc_store_snapshot_write(a, snap, err, sizeof(err)), "snapshot_write",
 		err);
@@ -315,6 +332,8 @@ static void test_adopt(const char *dir)
 		"700\n", "adopted baseline plus local event");
 	expect_row(b, "SELECT batch_code FROM lot WHERE id = '" LOT1 "'",
 		"SUG-1\n", "adopted lot");
+	expect_row(b, "SELECT length(text) FROM note WHERE id = '" N0 "'",
+		"70000\n", "adopted long row");
 	expect_row(b, "SELECT count(*) FROM event", "1\n", "local event kept");
 	expect(hc_store_has_snapshot(b), "adopt sets boundary", "no boundary");
 	hc_vc vc;

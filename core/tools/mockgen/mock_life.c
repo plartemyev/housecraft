@@ -26,49 +26,50 @@ enum { BANK_EUR = 1, BANK_USD = 2, TRANSIT_EUR = 7, TRANSIT_USD = 8 }; /* the in
 typedef struct {
 	const char *en; /* lower case */
 	const char *ru; /* capitalised: a name on its own */
+	const char *de, *fr, *es; /* for the five-language search test */
 	int gender, cls;
 	const char *unit, *tracking;
 	int unopened, opened; /* shelf life, days */
 } mock_noun_t;
 
 static const mock_noun_t nouns[] = {
-	{ "flour", "Мука", FEM, FOOD, G, "lot", 365, 180 },
-	{ "sugar", "Сахар", MASC, FOOD, G, "bulk", 1825, 0 },
-	{ "rice", "Рис", MASC, FOOD, G, "lot", 365, 90 },
-	{ "pasta", "Лапша", FEM, FOOD, G, "lot", 720, 180 },
-	{ "oats", "Овёс", MASC, FOOD, G, "lot", 240, 60 },
-	{ "lentils", "Чечевица", FEM, FOOD, G, "lot", 365, 180 },
-	{ "salt", "Соль", FEM, FOOD, G, "bulk", 1825, 0 },
-	{ "buckwheat", "Гречка", FEM, FOOD, G, "lot", 365, 180 },
-	{ "millet", "Пшено", NEUT, FOOD, G, "lot", 270, 90 },
-	{ "barley", "Перловка", FEM, FOOD, G, "lot", 365, 180 },
-	{ "coffee", "Кофе", MASC, FOOD, G, "lot", 365, 60 },
-	{ "tea", "Чай", MASC, FOOD, G, "lot", 540, 180 },
-	{ "cocoa", "Какао", NEUT, FOOD, G, "lot", 540, 180 },
-	{ "honey", "Мёд", MASC, FOOD, G, "lot", 1095, 365 },
-	{ "jam", "Варенье", NEUT, FOOD, G, "lot", 365, 60 },
-	{ "raisins", "Изюм", MASC, FOOD, G, "lot", 540, 180 },
-	{ "walnut", "Грецкий орех", MASC, FOOD, G, "lot", 270, 120 },
-	{ "apricot", "Курага", FEM, FOOD, G, "lot", 365, 120 },
-	{ "oil", "Масло", NEUT, FOOD, ML, "lot", 540, 180 },
-	{ "vinegar", "Уксус", MASC, FOOD, ML, "bulk", 730, 365 },
-	{ "soy sauce", "Соевый соус", MASC, FOOD, ML, "lot", 730, 180 },
-	{ "soap", "Мыло", NEUT, HOUSE, PC, "lot", 1095, 0 },
-	{ "detergent", "Порошок", MASC, HOUSE, ML, "lot", 540, 180 },
-	{ "sponge", "Губка", FEM, HOUSE, PC, "bulk", 0, 0 },
-	{ "trash bag", "Пакет", MASC, HOUSE, PC, "bulk", 0, 0 },
-	{ "dish soap", "Средство для посуды", NEUT, HOUSE, ML, "lot", 730, 365 },
-	{ "paper towel", "Бумажное полотенце", NEUT, HOUSE, PC, "bulk", 0, 0 },
-	{ "screw", "Шуруп", MASC, SHOP, PC, "bulk", 0, 0 },
-	{ "nail", "Гвоздь", MASC, SHOP, PC, "bulk", 0, 0 },
-	{ "sandpaper", "Наждачная бумага", FEM, SHOP, PC, "bulk", 0, 0 },
-	{ "wood glue", "Столярный клей", MASC, SHOP, ML, "lot", 730, 180 },
-	{ "electrical tape", "Изолента", FEM, SHOP, PC, "bulk", 0, 0 },
-	{ "drill bit", "Сверло", NEUT, SHOP, PC, "bulk", 0, 0 },
-	{ "cordless drill", "Дрель", FEM, TOOL, PC, "unit", 0, 0 },
-	{ "hammer", "Молоток", MASC, TOOL, PC, "unit", 0, 0 },
-	{ "step ladder", "Стремянка", FEM, TOOL, PC, "unit", 0, 0 },
-	{ "screwdriver", "Отвёртка", FEM, TOOL, PC, "unit", 0, 0 },
+	{ "flour", "Мука", "Mehl", "Farine", "Harina", FEM, FOOD, G, "lot", 365, 180 },
+	{ "sugar", "Сахар", "Zucker", "Sucre", "Azúcar", MASC, FOOD, G, "bulk", 1825, 0 },
+	{ "rice", "Рис", "Reis", "Riz", "Arroz", MASC, FOOD, G, "lot", 365, 90 },
+	{ "pasta", "Лапша", "Nudeln", "Pâtes", "Pasta", FEM, FOOD, G, "lot", 720, 180 },
+	{ "oats", "Овёс", "Hafer", "Avoine", "Avena", MASC, FOOD, G, "lot", 240, 60 },
+	{ "lentils", "Чечевица", "Linsen", "Lentilles", "Lentejas", FEM, FOOD, G, "lot", 365, 180 },
+	{ "salt", "Соль", "Salz", "Sel", "Sal", FEM, FOOD, G, "bulk", 1825, 0 },
+	{ "buckwheat", "Гречка", "Buchweizen", "Sarrasin", "Trigo sarraceno", FEM, FOOD, G, "lot", 365, 180 },
+	{ "millet", "Пшено", "Hirse", "Millet", "Mijo", NEUT, FOOD, G, "lot", 270, 90 },
+	{ "barley", "Перловка", "Gerste", "Orge", "Cebada", FEM, FOOD, G, "lot", 365, 180 },
+	{ "coffee", "Кофе", "Kaffee", "Café", "Café", MASC, FOOD, G, "lot", 365, 60 },
+	{ "tea", "Чай", "Tee", "Thé", "Té", MASC, FOOD, G, "lot", 540, 180 },
+	{ "cocoa", "Какао", "Kakao", "Cacao", "Cacao", NEUT, FOOD, G, "lot", 540, 180 },
+	{ "honey", "Мёд", "Honig", "Miel", "Miel", MASC, FOOD, G, "lot", 1095, 365 },
+	{ "jam", "Варенье", "Marmelade", "Confiture", "Mermelada", NEUT, FOOD, G, "lot", 365, 60 },
+	{ "raisins", "Изюм", "Rosinen", "Raisins secs", "Pasas", MASC, FOOD, G, "lot", 540, 180 },
+	{ "walnut", "Грецкий орех", "Walnuss", "Noix", "Nuez", MASC, FOOD, G, "lot", 270, 120 },
+	{ "apricot", "Курага", "Aprikose", "Abricot", "Albaricoque", FEM, FOOD, G, "lot", 365, 120 },
+	{ "oil", "Масло", "Öl", "Huile", "Aceite", NEUT, FOOD, ML, "lot", 540, 180 },
+	{ "vinegar", "Уксус", "Essig", "Vinaigre", "Vinagre", MASC, FOOD, ML, "bulk", 730, 365 },
+	{ "soy sauce", "Соевый соус", "Sojasoße", "Sauce soja", "Salsa de soja", MASC, FOOD, ML, "lot", 730, 180 },
+	{ "soap", "Мыло", "Seife", "Savon", "Jabón", NEUT, HOUSE, PC, "lot", 1095, 0 },
+	{ "detergent", "Порошок", "Waschmittel", "Lessive", "Detergente", MASC, HOUSE, ML, "lot", 540, 180 },
+	{ "sponge", "Губка", "Schwamm", "Éponge", "Esponja", FEM, HOUSE, PC, "bulk", 0, 0 },
+	{ "trash bag", "Пакет", "Müllbeutel", "Sac poubelle", "Bolsa de basura", MASC, HOUSE, PC, "bulk", 0, 0 },
+	{ "dish soap", "Средство для посуды", "Spülmittel", "Liquide vaisselle", "Lavavajillas", NEUT, HOUSE, ML, "lot", 730, 365 },
+	{ "paper towel", "Бумажное полотенце", "Küchenrolle", "Essuie-tout", "Papel de cocina", NEUT, HOUSE, PC, "bulk", 0, 0 },
+	{ "screw", "Шуруп", "Schraube", "Vis", "Tornillo", MASC, SHOP, PC, "bulk", 0, 0 },
+	{ "nail", "Гвоздь", "Nagel", "Clou", "Clavo", MASC, SHOP, PC, "bulk", 0, 0 },
+	{ "sandpaper", "Наждачная бумага", "Schleifpapier", "Papier de verre", "Papel de lija", FEM, SHOP, PC, "bulk", 0, 0 },
+	{ "wood glue", "Столярный клей", "Holzleim", "Colle à bois", "Cola para madera", MASC, SHOP, ML, "lot", 730, 180 },
+	{ "electrical tape", "Изолента", "Isolierband", "Ruban isolant", "Cinta aislante", FEM, SHOP, PC, "bulk", 0, 0 },
+	{ "drill bit", "Сверло", "Bohrer", "Foret", "Broca", NEUT, SHOP, PC, "bulk", 0, 0 },
+	{ "cordless drill", "Дрель", "Akkuschrauber", "Perceuse sans fil", "Taladro inalámbrico", FEM, TOOL, PC, "unit", 0, 0 },
+	{ "hammer", "Молоток", "Hammer", "Marteau", "Martillo", MASC, TOOL, PC, "unit", 0, 0 },
+	{ "step ladder", "Стремянка", "Trittleiter", "Escabeau", "Escalera", FEM, TOOL, PC, "unit", 0, 0 },
+	{ "screwdriver", "Отвёртка", "Schraubendreher", "Tournevis", "Destornillador", FEM, TOOL, PC, "unit", 0, 0 },
 };
 #define NOUNS ((int)(sizeof(nouns) / sizeof(nouns[0])))
 
@@ -646,6 +647,39 @@ static void run(hc_mock_t *m, int dev, const hc_mock_rules *r)
 	}
 }
 
+/* The search fixture of 10 §7: numbered variants of the seed nouns with
+ * names in five languages (the 14 §4 search test), each a kind and five
+ * translation events. */
+static void catalog_variants(hc_mock_t *m, int count)
+{
+	static const char *const langs[5] = { "en", "ru", "de", "fr", "es" };
+
+	m->clock = 0;
+	for(int i = 0; i < count && !m->broken; i++) {
+		const mock_noun_t *n = &nouns[i % NOUNS];
+		const char *tag = hc_mock_num(m, i / NOUNS + 1);
+		const char *const names[5] = {
+			hc_mock_join(m, capital(m, n->en), " ", tag),
+			hc_mock_join(m, n->ru, " ", tag),
+			hc_mock_join(m, n->de, " ", tag),
+			hc_mock_join(m, n->fr, " ", tag),
+			hc_mock_join(m, n->es, " ", tag)
+		};
+		const char *id = hc_mock_id(m);
+		if(id == NULL || m->n_kind >= MOCK_KIND_MAX) {
+			m->broken = true;
+			break;
+		}
+		mock_kind_t *k = &m->kind[m->n_kind++];
+		(void)snprintf(k->id, sizeof(k->id), "%s", id);
+		ev_kind(m, 0, id, unit_of(m, n->unit), n->tracking, n->unopened,
+			n->opened);
+		for(int l = 0; l < 5; l++) {
+			ev_translation(m, 0, "kind", id, "name", langs[l], names[l]);
+		}
+	}
+}
+
 void hc_mock_life(hc_mock_t *m, const hc_mock_rules *r)
 {
 	for(int week = 0; week < r->weeks && !m->broken; week++) {
@@ -658,6 +692,11 @@ void hc_mock_life(hc_mock_t *m, const hc_mock_rules *r)
 		}
 		hc_mock_week_end(m);
 		m->runs++;
+	}
+	if(r->catalog > 0 && !m->broken) {
+		ev_setting(m, 0, "languages", "[\"en\",\"ru\",\"de\",\"fr\",\"es\"]");
+		hc_mock_tick(m, 5);
+		catalog_variants(m, r->catalog);
 	}
 }
 /* What one taking leaves of a line: a fifth to three fifths of the rest. */

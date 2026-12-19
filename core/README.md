@@ -43,6 +43,10 @@ the bundle — and the mock data generator (14).
 - `tools/mockgen/` — the mock data generator (14, below): `mock.c` the
   engine, `mock_life.c` the rules of the story, `mock_events.c` one small
   function an event type, and `mockgen.c` the host tool.
+- `tools/bench/` — `hcbench`, the host measurement harness of 10 §7:
+  folds a profile into memory or a file, writes or adopts a snapshot, and
+  times kind search (`hc_view_find_kind`, `hc_view_suggest_kinds`) over the
+  five-language `search` profile.
 - `gen/` — generated, committed (`hc_events.h`, `hc_events.c`,
   `hc_records.sql`, `hc_sql.h`, `hc_sql.c`, `hc_catalogs.h`,
   `hc_catalogs.c`). Never edited by hand; `check.sh`
@@ -310,9 +314,9 @@ extra expense stream once / daily / weekly (weekday mask) / monthly over
 the horizons 1, 3, 6, 12, 24, 36, 60 and 120 months with the same
 inflation, and returns the first month the balance falls below
 `projection.reserve_floor_minor` before and after. `test_money` checks
-the arithmetic and prints the host timing (well inside the 150 ms budget;
-measured on the host, the baseline device measurement is recorded with
-the growth numbers). The client's Money tab shows the overview, locked
+the arithmetic and prints the host timing (0.65 ms a preview on the host,
+well inside the 150 ms budget; the baseline device was not attached for
+this round — see the growth measurements in 10 §7). The client's Money tab shows the overview, locked
 money, open-order ages/flags, rates and transfers, and the Basket tab has
 the what-if preview (amount defaults to the basket total).
 
@@ -476,22 +480,25 @@ inside the tool, the ids and the stamps come from the story's clock, and the
 `week` file is byte-identical from the host and from the baseline device.
 
 ```
-./tmp/build-host/mockgen --profile tiny|week|year|ten-year|merge --seed 1 --out FILE
+./tmp/build-host/mockgen --profile tiny|week|year|ten-year|merge|search --seed 1 --out FILE
 ```
 
 | Profile | Events (seed 1) | For |
 | --- | --- | --- |
-| `tiny` | 231 | a household's set-up and a small run: the interface's lists (the client's Stock and Entry tabs read it) |
-| `week` | 7,329 | one run of a thousand lines, end to end |
-| `merge` | 574 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
-| `year` | 368,385 | 52 runs: the feedstock of the measurements of 10 §7 |
-| `ten-year` | 3,648,509 | 520 runs: about 1.7 GB of signed envelopes |
+| `tiny` | 247 | a household's set-up and a small run: the interface's lists (the client's Stock and Entry tabs read it) |
+| `week` | 7,345 | one run of a thousand lines, end to end |
+| `merge` | 599 | four weeks, two phones, the overlaps of 14 §5: the fixture of `test_mock` |
+| `year` | 368,554 | 52 runs: the feedstock of the measurements of 10 §7 |
+| `ten-year` | about 3.65 million | 520 runs: about 1.7 GB of signed envelopes |
+| `search` | 108,210 | 18,000 numbered kinds with names in five languages (10 §7) |
 
 A profile is one row of rule parameters (`hc_mock_rules` in
-`tools/mockgen/mock_data.h`). The story: two people, their users and three
+`tools/mockgen/mock_data.h`); `search` adds 18,000 numbered kinds with names
+in English, Russian, German, French and Spanish (90,240 translations in all)
+for the 10 §7 search measurement. The story: two people, their users and three
 devices — two phones and a module. The set-up is three proposals of the
 module's (units, currencies, accounts and suppliers; the places; a seed
-catalog of 36 kinds named in Russian and in English); the scripted user
+catalog of 37 kinds named in Russian and in English); the scripted user
 approves each and its phone appends every item on the module's behalf with
 `approved_by` (08 §3.2). Then a run a week — the order, its payment with a
 ledger split a line, the delivery into the inbox with its `stock.in` — at
@@ -516,9 +523,20 @@ statements of the fold scanned the log for every event — the week took 62 s.
 ## Build
 
 ```
-./build.sh        # defgen, mockgen, the core library, the tests (host, Ninja)
+./build.sh        # defgen, mockgen, hcbench, the core library, the tests (host, Ninja)
 ctest --test-dir tmp/build-host
 ./check.sh        # regenerate + diff (the CI stand-in) + tests
+```
+
+The growth measurements of 10 §7 are reproducible with `hcbench` (and are
+recorded in 10 §7):
+
+```
+./tmp/build-host/mockgen --profile year --seed 1 --out tmp/year.jsonl
+./tmp/build-host/hcbench fold tmp/year.jsonl --db tmp/year.db --snapshot tmp/year.hcs
+./tmp/build-host/hcbench adopt tmp/year.hcs
+./tmp/build-host/mockgen --profile search --seed 1 --out tmp/search.jsonl
+./tmp/build-host/hcbench search tmp/search.jsonl --iterations 3
 ```
 
 The same tests run on the baseline device (found necessary by spike 2: a

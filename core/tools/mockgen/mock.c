@@ -18,11 +18,12 @@
 #define MOCK_TEXT 2048u
 
 static const hc_mock_rules rules[HC_MOCK_PROFILES] = {
-	[HC_MOCK_TINY] = { "tiny", 1, 4, 1, 5, false },
-	[HC_MOCK_WEEK] = { "week", 1, 1000, 1, 5, false },
-	[HC_MOCK_YEAR] = { "year", 52, 1000, 2, 5, false },
-	[HC_MOCK_TEN_YEAR] = { "ten-year", 520, 1000, 2, 5, false },
-	[HC_MOCK_MERGE] = { "merge", 4, 12, 2, 5, true },
+	[HC_MOCK_TINY] = { "tiny", 1, 4, 1, 5, false, 0, 2 },
+	[HC_MOCK_WEEK] = { "week", 1, 1000, 1, 5, false, 0, 2 },
+	[HC_MOCK_YEAR] = { "year", 52, 1000, 2, 5, false, 0, 2 },
+	[HC_MOCK_TEN_YEAR] = { "ten-year", 520, 1000, 2, 5, false, 0, 2 },
+	[HC_MOCK_MERGE] = { "merge", 4, 12, 2, 5, true, 0, 2 },
+	[HC_MOCK_SEARCH] = { "search", 0, 0, 1, 0, false, 18000, 5 },
 };
 
 /* ─────────────────────────── the source ─────────────────────────── */

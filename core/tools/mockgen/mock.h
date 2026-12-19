@@ -30,6 +30,7 @@ typedef enum {
 	HC_MOCK_YEAR,      /* about 369,000: 52 runs (10 §3) */
 	HC_MOCK_TEN_YEAR,  /* about 3.6 million: 520 runs */
 	HC_MOCK_MERGE,     /* three devices over a month, with the overlaps of 14 §5 */
+	HC_MOCK_SEARCH,    /* 18,000 kinds named in five languages (10 §7) */
 	HC_MOCK_PROFILES   /* not a profile: the count */
 } hc_mock_profile;
 

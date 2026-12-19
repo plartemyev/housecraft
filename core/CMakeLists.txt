@@ -177,6 +177,10 @@ target_link_libraries(hc_mock PRIVATE hc_core_flags)
 add_executable(mockgen tools/mockgen/mockgen.c)
 target_link_libraries(mockgen PRIVATE hc_mock)
 
+# The measurement harness of 10 §7: fold, snapshot, adopt, search timing.
+add_executable(hcbench tools/bench/bench.c)
+target_link_libraries(hcbench PRIVATE hc_core hc_core_flags)
+
 enable_testing()
 
 add_executable(test_roundtrip tests/test_roundtrip.c)

@@ -2546,19 +2546,20 @@ static int snap_in_line(snap_in_t *r, hc_buf *line, char *err, size_t errsz)
 				}
 				return 1;
 			}
-			r->scan = r->acc.len;
+			/* no newline in this chunk: keep its tail in line and
+			 * carry on with the next chunk (10 §6: a snapshot line is
+			 * not bounded by the decompression chunk) */
+			if(!hc_buf_putb(line, r->acc.data + r->scan,
+				r->acc.len - r->scan)) {
+				(void)snprintf(err, errsz, "snapshot: line too long");
+				return -1;
+			}
+			r->acc.len = 0;
+			r->scan = 0;
 		}
 		if(r->frame_done) {
-			if(r->acc.len > 0) {
-				/* a last line without a newline */
-				if(!hc_buf_putb(line, r->acc.data, r->acc.len)) {
-					return -1;
-				}
-				r->acc.len = 0;
-				r->scan = 0;
-				return line->len > 0 ? 1 : 0;
-			}
-			return 0;
+			/* a last line without a newline, or the end */
+			return line->len > 0 ? 1 : 0;
 		}
 		if(r->in_pos >= r->in_len) {
 			(void)snprintf(err, errsz, "snapshot: a truncated file");
@@ -2723,7 +2724,9 @@ static bool snap_apply_row(hc_store *s, snap_ins_t *ins, size_t *n_ins,
 	hc_arena a;
 	char jerr[128];
 
-	if(!hc_arena_init(&a, 4096u, 2u * 1024u * 1024u)) {
+	/* a snapshot row can carry a proposal's whole item list: the arena's
+	 * chunk must hold the largest string of this line (not 4 KiB) */
+	if(!hc_arena_init(&a, len + 256u, len * 4u + 65536u)) {
 		(void)snprintf(err, errsz, "snapshot: out of memory");
 		return false;
 	}

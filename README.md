@@ -75,7 +75,7 @@ a file under a passphrase, read back only when the whole of it has proved
 intact — on the phone 301 events out in 1.2 s and back in 1.3 s, and a
 device restored from an old bundle goes on at a sequence of its own above
 what it lost. The mock data generator came with the spike (14): one seeded
-engine for profiles of 231 events to 3.6 million, byte-identical on the host
+engine for profiles of 247 events to 3.6 million, byte-identical on the host
 and on the phone, and set-up as proposals a user approves. Its first week
 found three defects in the store — an event over 8 KiB refused, and two fold
 statements that scanned the log for every event — and a week of 7,300 events
@@ -110,7 +110,9 @@ and the Catalog tab suggests kinds while typing (fuzzy matches included),
 creates kinds and locations, and renders SVG storage labels with a QR code
 of the place id (02 §5). Backups export through the Android share sheet to a
 place the user chooses, and the Sync tab can enable a daily encrypted copy
-into the app's folder (13 §4). The interface now
+into the app's folder (13 §4). The growth measurements of 10 §7 are recorded:
+the year profile's bytes and fold time, snapshot build/adopt and the
+five-language 18,000-kind search latency on the host (10 §7). The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances, the newest transactions and orders; the Wishes tab

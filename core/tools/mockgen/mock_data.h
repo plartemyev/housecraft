@@ -42,6 +42,8 @@ typedef struct {
 	int phones;        /* devices recording life, 1 or 2 */
 	int new_kind;      /* lines in a hundred that create a kind (W3) */
 	bool clashes;      /* the deliberate overlaps of 14 §5 */
+	int catalog;       /* extra kinds for the search test (10 §7), 0 otherwise */
+	int langs;         /* languages of the catalog's names: 2 or 5 */
 } hc_mock_rules;
 
 /* A class of kinds: where they live, what their lines are booked on, and
