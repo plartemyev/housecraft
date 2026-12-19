@@ -21,40 +21,40 @@ ndk="${ANDROID_NDK_HOME:-${sdk}/ndk/28.2.13676358}"
 tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
 host_build() {
-    out="$root/tmp/icu/host"
-    lib="$out/lib/libicuuc.a"
-    if [ -f "$lib" ] && [ -f "$root/tmp/icu/build-host/bin/icupkg" ] \
-        && [ "$lib" -nt "$src/configure" ]; then
+    h_out="$root/tmp/icu/host"
+    h_lib="$h_out/lib/libicuuc.a"
+    if [ -f "$h_lib" ] && [ -f "$root/tmp/icu/build-host/bin/icupkg" ] \
+        && [ "$h_lib" -nt "$src/configure" ]; then
         return 0
     fi
-    build="$root/tmp/icu/build-host"
-    rm -rf "$build" "$out"
-    mkdir -p "$build" "$out"
-    cd "$build"
+    h_build="$root/tmp/icu/build-host"
+    rm -rf "$h_build" "$h_out"
+    mkdir -p "$h_build" "$h_out"
+    cd "$h_build"
     "$src/configure" \
         --disable-shared --enable-static --disable-tests --disable-samples \
         --disable-extras --disable-layoutex --disable-icuio --disable-dyload \
-        --with-data-packaging=static --prefix="$out" \
-        >"$build/configure.log" 2>&1 \
-        || { tail -20 "$build/configure.log"; exit 1; }
-    make -j"$(getconf _NPROCESSORS_ONLN)" >"$build/make.log" 2>&1 \
-        || { tail -30 "$build/make.log"; exit 1; }
-    make install >"$build/install.log" 2>&1
+        --with-data-packaging=static --prefix="$h_out" \
+        >"$h_build/configure.log" 2>&1 \
+        || { tail -20 "$h_build/configure.log"; exit 1; }
+    make -j"$(getconf _NPROCESSORS_ONLN)" >"$h_build/make.log" 2>&1 \
+        || { tail -30 "$h_build/make.log"; exit 1; }
+    make install >"$h_build/install.log" 2>&1
 }
 
 cross_build() {
     abi="$1"; host_alias="$2"; cc="$3"; cxx="$4"; cflags="$5"
-    out="$root/tmp/icu/$abi"
-    lib="$out/lib/libicuuc.a"
-    if [ -f "$lib" ] && [ "$lib" -nt "$src/configure" ]; then
+    c_out="$root/tmp/icu/$abi"
+    c_lib="$c_out/lib/libicuuc.a"
+    if [ -f "$c_lib" ] && [ "$c_lib" -nt "$src/configure" ]; then
         echo "icu $abi: up to date"
         exit 0
     fi
     host_build
-    build="$root/tmp/icu/build-$abi"
-    rm -rf "$build" "$out"
-    mkdir -p "$build" "$out"
-    cd "$build"
+    c_build="$root/tmp/icu/build-$abi"
+    rm -rf "$c_build" "$c_out"
+    mkdir -p "$c_build" "$c_out"
+    cd "$c_build"
     export CC="$tc/$cc" CXX="$tc/$cxx"
     export AR="$tc/llvm-ar" RANLIB="$tc/llvm-ranlib" NM="$tc/llvm-nm" STRIP="$tc/llvm-strip"
     export CFLAGS="-fPIC $cflags" CXXFLAGS="-fPIC $cflags"
@@ -63,13 +63,13 @@ cross_build() {
         --host="$host_alias" --with-cross-build="$root/tmp/icu/build-host" \
         --disable-shared --enable-static --disable-tools --disable-tests \
         --disable-samples --disable-extras --disable-layoutex --disable-icuio \
-        --disable-dyload --with-data-packaging=static --prefix="$out" \
-        >"$build/configure.log" 2>&1 \
-        || { tail -20 "$build/configure.log"; exit 1; }
-    make -j"$(getconf _NPROCESSORS_ONLN)" >"$build/make.log" 2>&1 \
-        || { tail -30 "$build/make.log"; exit 1; }
-    make install >"$build/install.log" 2>&1
-    echo "icu $abi: $lib"
+        --disable-dyload --with-data-packaging=static --prefix="$c_out" \
+        >"$c_build/configure.log" 2>&1 \
+        || { tail -20 "$c_build/configure.log"; exit 1; }
+    make -j"$(getconf _NPROCESSORS_ONLN)" >"$c_build/make.log" 2>&1 \
+        || { tail -30 "$c_build/make.log"; exit 1; }
+    make install >"$c_build/install.log" 2>&1
+    echo "icu $abi: $c_lib"
 }
 
 case "$target" in

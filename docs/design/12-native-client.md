@@ -989,6 +989,14 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      original flow ran through the lab's switches and intents, the number
      read from each device's log. The tab also shows the local addresses to
      type on the other device when offering a pairing.
+   - **ICU4C in the Android build (2026-12-20):** the host build and both
+     Android ABIs build through `third_party/icu.sh` (its cross build no
+     longer lets the host build overwrite the cross install prefix); the
+     signed APKs link both: 17.4 MB armeabi-v7a, 17.8 MB arm64-v8a (16.6
+     and 16.9 MiB, up from 2.7 and 3.0 MB at spike 3), because the 33 MB
+     static `libicudata.a` is linked into `libmain.so` (stripped 39/41 MB;
+     the APK compresses it), as §8 chose. D55's package-size measurement
+     is therefore on record; a smaller data subset would be the way down.
    - **Backup controls:** the Sync tab's Backup section exports or imports a
      bundle from the state directory (or a typed path), with a file name
      defaulting to `backup-YYYY-MM-DD.hcb` and a masked passphrase cleared

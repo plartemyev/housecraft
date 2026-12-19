@@ -493,6 +493,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
+- **ICU4C in the Android build (2026-12-20).** `third_party/icu.sh` builds
+  the host and both Android ABIs cleanly; the cross build's shell variables
+  no longer collide with the host install prefix. The linked and signed
+  APKs grow from the 2.7/3.0 MB of spike 3 to **17.4 MB** armeabi-v7a and
+  **17.8 MB** arm64-v8a (16.6/16.9 MiB): `libicudata.a` (33 MB) is linked
+  statically into `libmain.so` (stripped 39/41 MB; the APK compresses it),
+  as D55 chose. The host build links the same ICU4C from `tmp/icu/host`.
 - **Backup controls on the Sync tab.** The Backup section takes a file name
   (defaulting to `backup-YYYY-MM-DD.hcb`) and a masked passphrase, with
   Export and Import buttons calling the net thread's bundle path; the
