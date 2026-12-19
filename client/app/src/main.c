@@ -1,7 +1,8 @@
 /* housecraft — interface spike (12 §13.1).
  *
- * Three screens of LVGL over SDL3: a 5,000-row list, a form with the
- * system keyboard in two languages, and a photograph. SDL3's main
+ * The interfaces of LVGL over SDL3: the store's tabs (Stock, Entry, Basket,
+ * Money, Orders, Wishes, Catalog, Sync, Pairing) and the keyboard in two
+ * languages. SDL3's main
  * callbacks drive the loop on the host and on Android alike; the SDL3
  * glue itself is in bridge.c.
  */

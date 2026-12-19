@@ -247,3 +247,8 @@ add_test(NAME orders COMMAND test_orders)
 add_executable(test_money tests/test_money.c)
 target_link_libraries(test_money PRIVATE hc_core hc_core_flags)
 add_test(NAME money COMMAND test_money)
+
+# Kind merge redirects and fuzzy suggestions (02 §3.1, 10 §5).
+add_executable(test_kinds tests/test_kinds.c)
+target_link_libraries(test_kinds PRIVATE hc_core hc_core_flags)
+add_test(NAME kinds COMMAND test_kinds)

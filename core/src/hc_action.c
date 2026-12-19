@@ -2507,3 +2507,98 @@ bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
 	}
 	return true;
 }
+
+/* ─────────────────────────── kind merge ─────────────────────────── */
+
+static bool kind_is_redirect(hc_store *s, const char *id, bool *is_redir,
+	char survivor_out[HC_ID_TEXT])
+{
+	one_text c;
+	const char *args[1] = { id };
+
+	memset(&c, 0, sizeof(c));
+	if(!hc_store_read(s, "SELECT kind_id FROM kind_redirect WHERE old_id = ?1",
+		args, 1u, one_text_row, &c)) {
+		return false;
+	}
+	*is_redir = c.found;
+	if(c.found && survivor_out != NULL) {
+		if(!copy_field(survivor_out, HC_ID_TEXT, c.value)) return false;
+	}
+	return true;
+}
+
+bool hc_action_kind_merge(hc_store *s, uint64_t now_ms, const char *survivor,
+	const char *const *merged, size_t n, char *err, size_t errsz)
+{
+	const char *ptrs[HC_ACTION_BASKET_MAX];
+	hc_ev_list_t list;
+	hc_ev_kind_merge_t ev;
+	char grp[HC_ID_TEXT];
+	hc_buf pay;
+	bool redir = false;
+	char root[HC_ID_TEXT];
+
+	assert(s != NULL);
+	assert(survivor != NULL);
+	assert(merged != NULL || n == 0);
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	if(n == 0 || n > HC_ACTION_BASKET_MAX) {
+		set_err(err, errsz, "a merge takes one to %u kinds",
+			(unsigned)HC_ACTION_BASKET_MAX);
+		return false;
+	}
+	if(!check_kind(s, survivor, err, errsz)) {
+		return false;
+	}
+	if(!kind_is_redirect(s, survivor, &redir, root)) {
+		set_err(err, errsz, "cannot read the kind redirects");
+		return false;
+	}
+	if(redir) {
+		set_err(err, errsz, "the survivor is already merged into another kind");
+		return false;
+	}
+	for(size_t i = 0; i < n; i++) {
+		if(merged[i] == NULL || strcmp(merged[i], survivor) == 0) {
+			set_err(err, errsz, "a kind cannot merge into itself");
+			return false;
+		}
+		if(!check_kind(s, merged[i], err, errsz)) {
+			return false;
+		}
+		if(!kind_is_redirect(s, merged[i], &redir, NULL) || redir) {
+			set_err(err, errsz, "a merged kind has to be a live survivor");
+			return false;
+		}
+		for(size_t j = 0; j < i; j++) {
+			if(strcmp(merged[j], merged[i]) == 0) {
+				set_err(err, errsz, "a merged kind appears twice");
+				return false;
+			}
+		}
+		ptrs[i] = merged[i];
+	}
+	if(!hc_id_uuid7(now_ms, grp)) {
+		set_err(err, errsz, "cannot make a group id");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.survivor = survivor;
+	list.data = (void *)ptrs;
+	list.n = n;
+	ev.merged = &list;
+	if(!hc_buf_init(&pay, 512u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_kind_merge(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "kind.merge", &pay, err, errsz);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the kind.merge payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}

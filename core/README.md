@@ -84,9 +84,10 @@ the bundle — and the mock data generator (14).
   fallback, plurals, formats, folding, collation) and `test_snapshot`
   (snapshots, pruning, folding over the baseline, adoption and a sequence
   collision conflict), `test_orders` (basket, late delivery, partial
-  delivery, cancel, in-transit money) and `test_money` (rates, transfers,
-  overview, locked money, what-if and its time budget); `state_text.h` is
-  what two replicas must hold the same.
+  delivery, cancel, in-transit money), `test_money` (rates, transfers,
+  overview, locked money, what-if and its time budget) and `test_kinds`
+  (merge redirects, resolved views and fuzzy suggestions); `state_text.h`
+  is what two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -310,6 +311,26 @@ the growth numbers). The client's Money tab shows the overview, locked
 money, open-order ages/flags, rates and transfers, and the Basket tab has
 the what-if preview (amount defaults to the basket total).
 
+## Kind merge and suggestions (02 §3.1, 10 §5)
+
+`kind_redirect (old_id, kind_id)` is the projection of `kind.merge`: the
+event's `merged` ids become redirects to `survivor`, and redirects that
+pointed at a merged id are repointed to the survivor (chains collapse).
+`hc_action_kind_merge` validates live survivors and merged kinds and emits
+one signed `kind.merge` group. History and state rows keep their old kind
+ids; the core resolves them in views: merged kinds disappear from
+`hc_view_kinds`, their stock levels, lots and units are summed or listed
+under the survivor (stock levels and units resolve by redirect; stock rows
+follow the survivor's tracking), their names and aliases still resolve
+through `hc_view_find_kind` to the survivor, and `hc_view_find_lot`/
+`hc_view_find_unit` accept either id. `hc_view_suggest_kinds` ranks live
+kinds while typing over every translation and alias: exact, prefix,
+substring, then bounded Levenshtein distance, returning id, localized name
+and score; merged old kinds are skipped. The client's Catalog tab (which
+takes the place of the spike's photo tab) shows suggestions as the kind
+field changes and has the merge form. `test_kinds` covers redirects, the
+resolved views, old names/aliases, fuzzy ranking and refusals.
+
 ## The bundle (spike 3, 12 §13.3)
 
 The log in one file, encrypted and authenticated under a passphrase — the
@@ -482,7 +503,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders test_money; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n test_snapshot test_orders test_money test_kinds; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done

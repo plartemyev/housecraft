@@ -18,7 +18,7 @@
 
 #include <zstd.h>
 
-#define HC_STORE_SCHEMA_VERSION 4
+#define HC_STORE_SCHEMA_VERSION 5
 #define HC_STORE_ERR 256u
 #define HC_STORE_PAGE_ARENA (4u * 1024u * 1024u)
 #define HC_STORE_MSG_MARGIN 8192u /* of a message's room, for its vector clock */

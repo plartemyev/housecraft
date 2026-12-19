@@ -47,6 +47,12 @@ entity "kind_alias" as kind_alias {
    deleted_at : TEXT
 }
 
+entity "kind_redirect" as kind_redirect {
+  * old_id : TEXT <<PK>> <<FK>>
+  --
+  * kind_id : TEXT <<FK>>
+}
+
 entity "kind_tag" as kind_tag {
   * kind_id : TEXT <<PK>> <<FK>>
   * tagset : TEXT <<PK>>
@@ -118,6 +124,8 @@ category |o--o{ category : "parent of"
 category |o--o{ kind : "classifies"
 measure_unit ||--o{ kind : "base unit"
 kind ||--o{ kind_alias
+kind ||--o{ kind_redirect : "merged from"
+kind ||--o{ kind_redirect : "survivor"
 kind ||--o{ kind_tag
 kind ||--o{ kind_part : "consumes or fits"
 kind ||--o{ kind_part

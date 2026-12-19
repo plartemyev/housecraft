@@ -95,6 +95,37 @@ static bool lookup_name(hc_store *s, const hc_view_query *q, hc_arena *a,
 	return true;
 }
 
+/* A kind's name, including the names of the kinds merged into it (02 §3.1). */
+static bool lookup_kind_name(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *id, const char **name, const char **lang)
+{
+	static const char SQL[] =
+		"SELECT t.lang, t.text FROM translation t"
+		" JOIN kind k ON k.id = t.entity_id"
+		" WHERE t.entity = 'kind' AND t.field = 'name' AND k.deleted_at IS NULL"
+		"   AND (t.entity_id = ?1 OR t.entity_id IN"
+		"        (SELECT r.old_id FROM kind_redirect r WHERE r.kind_id = ?1))"
+		" ORDER BY t.lang";
+	name_ctx c;
+	const char *args[1] = { id };
+
+	memset(&c, 0, sizeof(c));
+	c.q = q;
+	c.a = a;
+	c.best = VIEW_RANK_NONE;
+	if(!hc_store_read(s, SQL, args, 1u, name_row, &c) || c.failed) {
+		return false;
+	}
+	if(c.text == NULL) {
+		*name = hc_arena_strdup(a, id, strlen(id));
+		*lang = hc_arena_strdup(a, "", 0);
+		return *name != NULL && *lang != NULL;
+	}
+	*name = c.text;
+	*lang = c.lang;
+	return true;
+}
+
 static bool copy_str(char *dst, size_t cap, const char *src)
 {
 	const size_t len = strlen(src);
@@ -165,7 +196,7 @@ static bool kind_row(void *v, hc_stmt *st)
 	r->on_hand = hc_stmt_int(st, 3);
 	r->places = (size_t)hc_stmt_int(st, 4);
 	if(r->id == NULL || r->base_unit == NULL || r->tracking == NULL
-		|| !lookup_name(c->s, c->q, c->a, "kind", id_buf, &r->name, &r->name_lang)) {
+		|| !lookup_kind_name(c->s, c->q, c->a, id_buf, &r->name, &r->name_lang)) {
 		c->failed = true;
 		return false;
 	}
@@ -200,18 +231,26 @@ static bool kind_page_sql(char *sql, size_t cap, const hc_view_query *q,
 
 	bool ok = catf(sql, cap, &used,
 		"SELECT k.id, k.base_unit, k.tracking,"
-		" (SELECT COALESCE(SUM(sl.qty), 0) FROM stock_level sl WHERE sl.kind_id = k.id)"
+		" (SELECT COALESCE(SUM(sl.qty), 0) FROM stock_level sl"
+		"   WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
+		"                 sl.kind_id) = k.id)"
 		" + CASE WHEN k.tracking IN ('unit', 'lot+unit') THEN"
-		"   (SELECT COUNT(*) FROM unit u WHERE u.kind_id = k.id AND u.deleted_at IS NULL)"
+		"   (SELECT COUNT(*) FROM unit u"
+		"     WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = u.kind_id),"
+		"                   u.kind_id) = k.id AND u.deleted_at IS NULL)"
 		"   ELSE 0 END,"
 		" (SELECT COUNT(*) FROM ("
 		"   SELECT sl.location_id AS loc FROM stock_level sl"
-		"    WHERE sl.kind_id = k.id AND sl.qty <> 0"
+		"    WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
+		"                  sl.kind_id) = k.id AND sl.qty <> 0"
 		"   UNION"
 		"   SELECT u.current_location_id AS loc FROM unit u"
-		"    WHERE u.kind_id = k.id AND u.deleted_at IS NULL"
+		"    WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = u.kind_id),"
+		"                  u.kind_id) = k.id AND u.deleted_at IS NULL"
 		"      AND u.current_location_id IS NOT NULL))"
-		" FROM kind k WHERE k.deleted_at IS NULL ORDER BY COALESCE(");
+		" FROM kind k WHERE k.deleted_at IS NULL"
+		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)"
+		" ORDER BY COALESCE(");
 	for(size_t i = 0; ok && i < q->n_langs && i < HC_VIEW_LANGS_MAX; i++) {
 		ok = catf(sql, cap, &used, "%s(SELECT t.text FROM translation t"
 			" WHERE t.entity = 'kind' AND t.entity_id = k.id"
@@ -242,7 +281,8 @@ bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_kind **rows, size_t *n, size_t *total)
 {
 	static const char COUNT_SQL[] =
-		"SELECT count(*) FROM kind WHERE deleted_at IS NULL";
+		"SELECT count(*) FROM kind k WHERE k.deleted_at IS NULL"
+		" AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)";
 	long long total_ll = 0;
 	char sql[4096];
 	const char *args[HC_VIEW_LANGS_MAX + 1u];
@@ -450,10 +490,18 @@ bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 	hc_arena *a, const hc_view_stock_row **rows, size_t *n, size_t *total)
 {
 	static const char COUNT_SQL[] =
-		"SELECT (SELECT count(*) FROM stock_level"
-		"         WHERE kind_id = ?1 AND qty <> 0)"
-		" + (SELECT count(*) FROM unit"
-		"     WHERE kind_id = ?1 AND deleted_at IS NULL)";
+		"SELECT (SELECT count(*) FROM stock_level sl"
+		"         WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                          WHERE r.old_id = sl.kind_id), sl.kind_id)"
+		"             = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                          WHERE r.old_id = ?1), ?1)"
+		"           AND sl.qty <> 0)"
+		" + (SELECT count(*) FROM unit u"
+		"     WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                      WHERE r.old_id = u.kind_id), u.kind_id)"
+		"         = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                      WHERE r.old_id = ?1), ?1)"
+		"       AND u.deleted_at IS NULL)";
 	static const char PAGE_SQL[] =
 		"SELECT lot_id, unit_id, location_id, location_code,"
 		" lot_batch, lot_expires_on, unit_serial, unit_status, qty FROM ("
@@ -466,14 +514,20 @@ bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 		" FROM stock_level sl"
 		" LEFT JOIN location l ON l.id = sl.location_id"
 		" LEFT JOIN lot lo ON lo.id = sl.lot_id"
-		" WHERE sl.kind_id = ?1 AND sl.qty <> 0"
+		" WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
+		"               sl.kind_id) = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                                       WHERE r.old_id = ?1), ?1)"
+		"   AND sl.qty <> 0"
 		" UNION ALL"
 		" SELECT '', u.id, COALESCE(u.current_location_id, ''),"
 		"   COALESCE(l.code, ''), 1, '', '',"
 		"   COALESCE(u.serial, ''), u.status"
 		" FROM unit u"
 		" LEFT JOIN location l ON l.id = u.current_location_id"
-		" WHERE u.kind_id = ?1 AND u.deleted_at IS NULL"
+		" WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = u.kind_id),"
+		"               u.kind_id) = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                                       WHERE r.old_id = ?1), ?1)"
+		"   AND u.deleted_at IS NULL"
 		") ORDER BY location_code, lot_id, unit_id LIMIT %zu OFFSET %zu";
 	const char *args[1] = { kind_id };
 	count_ctx cc = { 0 };
@@ -909,6 +963,22 @@ static bool find_kind_alias_row(void *v, hc_stmt *st)
 	return true;
 }
 
+typedef struct {
+	char id[HC_ID_TEXT];
+	bool found;
+} redirect_row;
+
+static bool redirect_row_cb(void *v, hc_stmt *st)
+{
+	redirect_row *r = v;
+	const char *id = hc_stmt_text(st, 0);
+	if(id != NULL && strlen(id) < sizeof(r->id)) {
+		memcpy(r->id, id, strlen(id) + 1u);
+		r->found = true;
+	}
+	return true;
+}
+
 bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
 	char *id, size_t cap)
 {
@@ -938,7 +1008,17 @@ bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
 		|| c.failed) {
 		return false;
 	}
-	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+	if(c.best_id[0] == '\0') {
+		return false;
+	}
+	redirect_row rr;
+	const char *rargs[1] = { c.best_id };
+	memset(&rr, 0, sizeof(rr));
+	if(hc_store_read(s, "SELECT kind_id FROM kind_redirect WHERE old_id = ?1",
+		rargs, 1u, redirect_row_cb, &rr) && rr.found) {
+		return copy_str(id, cap, rr.id);
+	}
+	return copy_str(id, cap, c.best_id);
 }
 
 static bool find_loc_code_row(void *v, hc_stmt *st)
@@ -1015,7 +1095,10 @@ bool hc_view_find_lot(hc_store *s, const char *kind_id, const char *text,
 {
 	static const char SQL[] =
 		"SELECT id, COALESCE(batch_code, '') FROM lot"
-		" WHERE kind_id = ?1 AND deleted_at IS NULL ORDER BY id";
+		" WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = lot.kind_id),"
+		"               lot.kind_id) = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                                       WHERE r.old_id = ?1), ?1)"
+		"   AND deleted_at IS NULL ORDER BY id";
 	find_ctx c;
 	const char *args[1] = { kind_id };
 
@@ -1055,7 +1138,10 @@ bool hc_view_find_unit(hc_store *s, const char *kind_id, const char *text,
 {
 	static const char SQL[] =
 		"SELECT id, COALESCE(serial, '') FROM unit"
-		" WHERE kind_id = ?1 AND deleted_at IS NULL ORDER BY id";
+		" WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = unit.kind_id),"
+		"               unit.kind_id) = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"                                       WHERE r.old_id = ?1), ?1)"
+		"   AND deleted_at IS NULL ORDER BY id";
 	find_ctx c;
 	const char *args[1] = { kind_id };
 
@@ -1070,6 +1156,173 @@ bool hc_view_find_unit(hc_store *s, const char *kind_id, const char *text,
 		return false;
 	}
 	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+}
+
+/* ─────────────────────────── kind suggestions ─────────────────────────── */
+
+#define SUGG_MAX 48u
+#define SUGG_LEN 192u
+
+typedef struct {
+	char id[HC_ID_TEXT];
+	int score;
+} sugg_entry;
+
+typedef struct {
+	const char *qfold;
+	sugg_entry best[SUGG_MAX];
+	size_t n;
+	size_t scored;
+} sugg_ctx;
+
+static int lev_distance(const char *a, const char *b)
+{
+	const size_t la = strlen(a), lb = strlen(b);
+	int prev[SUGG_LEN + 1], cur[SUGG_LEN + 1];
+	const size_t n = la < SUGG_LEN ? la : SUGG_LEN;
+	const size_t m = lb < SUGG_LEN ? lb : SUGG_LEN;
+
+	for(size_t j = 0; j <= m; j++) prev[j] = (int)j;
+	for(size_t i = 1; i <= n; i++) {
+		cur[0] = (int)i;
+		for(size_t j = 1; j <= m; j++) {
+			const int cost = (a[i - 1] != b[j - 1]);
+			int x = prev[j] + 1, y = cur[j - 1] + 1, z = prev[j - 1] + cost;
+			if(y < x) x = y;
+			if(z < x) x = z;
+			cur[j] = x;
+		}
+		for(size_t j = 0; j <= m; j++) prev[j] = cur[j];
+	}
+	return prev[m];
+}
+
+static int sugg_score(const char *q, const char *cand)
+{
+	const size_t qn = strlen(q), cn = strlen(cand);
+	int score = 0;
+
+	if(qn == 0 || cn == 0) return 0;
+	if(strcmp(q, cand) == 0) return 1000;
+	if(cn >= qn && strncmp(cand, q, qn) == 0) return 860 - (int)(cn - qn);
+	const char *sub = strstr(cand, q);
+	if(sub != NULL) return 720 - (int)(sub - cand) * 2 - (int)(cn - qn);
+	if(qn > SUGG_LEN || cn > SUGG_LEN) return 0;
+	const int dist = lev_distance(q, cand);
+	const int max_dist = qn >= 5 ? (int)(qn / 3) : (qn >= 3 ? 1 : 0);
+	if(dist <= max_dist) {
+		score = 520 - dist * 45 - (int)(qn > cn ? qn - cn : cn - qn) * 5;
+	}
+	return score > 0 ? score : 0;
+}
+
+static void sugg_consider(sugg_ctx *c, const char *id, int score)
+{
+	if(score <= 0 || strlen(id) >= HC_ID_TEXT) return;
+	for(size_t i = 0; i < c->n; i++) {
+		if(strcmp(c->best[i].id, id) == 0) {
+			if(score > c->best[i].score) c->best[i].score = score;
+			return;
+		}
+	}
+	c->scored++;
+	if(c->n < SUGG_MAX) {
+		memcpy(c->best[c->n].id, id, strlen(id) + 1u);
+		c->best[c->n].score = score;
+		c->n++;
+	}
+	else {
+		size_t worst = 0;
+		for(size_t i = 1; i < c->n; i++) {
+			if(c->best[i].score < c->best[worst].score) worst = i;
+		}
+		if(score <= c->best[worst].score) return;
+		memcpy(c->best[worst].id, id, strlen(id) + 1u);
+		c->best[worst].score = score;
+	}
+}
+
+static bool sugg_row_cb(void *v, hc_stmt *st)
+{
+	sugg_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *text = hc_stmt_text(st, 1);
+	char folded[SUGG_LEN * 2];
+
+	if(id == NULL || text == NULL) return true;
+	if(!fold_utf8(text, folded, sizeof(folded))) return true;
+	sugg_consider(c, id, sugg_score(c->qfold, folded));
+	return true;
+}
+
+bool hc_view_suggest_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *text, const hc_view_kind_suggestion **rows, size_t *n,
+	size_t *total)
+{
+	static const char SQL[] =
+		"SELECT k.id, t.text FROM kind k"
+		" JOIN translation t ON t.entity = 'kind' AND t.entity_id = k.id"
+		"  AND t.field = 'name'"
+		" WHERE k.deleted_at IS NULL"
+		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)"
+		" UNION ALL"
+		" SELECT a.kind_id, a.value FROM kind_alias a"
+		" JOIN kind k ON k.id = a.kind_id"
+		" WHERE a.deleted_at IS NULL AND k.deleted_at IS NULL"
+		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)";
+	char qfold[SUGG_LEN * 2];
+	sugg_ctx c;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(text != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	memset(&c, 0, sizeof(c));
+	if(!fold_utf8(text, qfold, sizeof(qfold))) {
+		return true; /* a malformed query matches nothing */
+	}
+	c.qfold = qfold;
+	if(!hc_store_read(s, SQL, NULL, 0, sugg_row_cb, &c)) {
+		return false;
+	}
+	/* rank by score, then id */
+	for(size_t i = 0; i < c.n; i++) {
+		for(size_t j = i + 1u; j < c.n; j++) {
+			if(c.best[j].score > c.best[i].score
+				|| (c.best[j].score == c.best[i].score
+					&& strcmp(c.best[j].id, c.best[i].id) < 0)) {
+				sugg_entry tmp = c.best[i];
+				c.best[i] = c.best[j];
+				c.best[j] = tmp;
+			}
+		}
+	}
+	*total = c.scored;
+	const size_t limit = (q->limit == 0u || q->limit > SUGG_MAX)
+		? SUGG_MAX : q->limit;
+	hc_view_kind_suggestion *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) return false;
+	size_t out_n = 0;
+	for(size_t i = 0; i < c.n && out_n < limit; i++) {
+		hc_view_kind_suggestion *r = &out[out_n];
+		memset(r, 0, sizeof(*r));
+		r->id = dup_text(a, c.best[i].id);
+		r->score = c.best[i].score;
+		if(r->id == NULL
+			|| !lookup_kind_name(s, q, a, c.best[i].id, &r->name, &r->name_lang)) {
+			return false;
+		}
+		out_n++;
+	}
+	*rows = out;
+	*n = out_n;
+	return true;
 }
 
 /* ─────────────────────────── accounts and the inbox ─────────────────────────── */

@@ -181,6 +181,8 @@ CREATE INDEX idx_conflict_state ON conflict (state);
 -- hc: rel kind.category_id "classifies"
 -- hc: rel kind.base_unit "base unit"
 -- hc: rel kind_part.kind_id "consumes or fits"
+-- hc: rel kind_redirect.old_id "merged from"
+-- hc: rel kind_redirect.kind_id "survivor"
 -- hc: rel location.parent_id "contains"
 -- hc: rel unit.parent_unit_id "installed in"
 -- hc: rel unit.home_location_id "home"
@@ -228,6 +230,14 @@ CREATE TABLE kind_alias (
   scheme TEXT NOT NULL,
   value TEXT NOT NULL,
   deleted_at TEXT
+);
+
+-- A merged kind redirects to the survivor (02 §3.1): the old id stays in
+-- the history, the views resolve it here; merging B into C later updates
+-- the redirects that pointed at B.
+CREATE TABLE kind_redirect (
+  old_id TEXT PRIMARY KEY REFERENCES kind(id),
+  kind_id TEXT NOT NULL REFERENCES kind(id)
 );
 
 CREATE INDEX idx_kind_alias_value ON kind_alias (scheme, value);

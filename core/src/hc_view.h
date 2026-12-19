@@ -215,6 +215,21 @@ typedef struct {
 bool hc_view_conflicts(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_conflict **rows, size_t *n, size_t *total);
 
+/* Kind suggestions while typing (02 §3.1, 10 §5): live kinds ranked by
+ * their names and aliases in every language — exact, prefix, substring,
+ * then a bounded edit distance; a merged old kind is skipped and its names
+ * find the survivor. Up to q->limit rows (capped at HC_VIEW_PAGE_MAX). */
+typedef struct {
+	const char *id;
+	const char *name;
+	const char *name_lang;
+	int score;
+} hc_view_kind_suggestion;
+
+bool hc_view_suggest_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const char *text, const hc_view_kind_suggestion **rows, size_t *n,
+	size_t *total);
+
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties
  * between equal names. Ids end up NUL-terminated in id. */

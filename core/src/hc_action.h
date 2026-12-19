@@ -205,4 +205,10 @@ bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
 	const char *from_account, const char *to_account, long long amount_minor,
 	long long rate_micro, const char *note, char *err, size_t errsz);
 
+/* Merge duplicate kinds (02 §3.1): survivor stays, merged ids become
+ * redirects in the projection; aliases/names and stock of merged kinds
+ * find the survivor. */
+bool hc_action_kind_merge(hc_store *s, uint64_t now_ms, const char *survivor,
+	const char *const *merged, size_t n, char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

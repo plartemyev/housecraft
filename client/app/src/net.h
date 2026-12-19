@@ -199,6 +199,11 @@ bool net_record_transfer(const char *on, const char *from_account,
     const char *note, char *err, size_t errsz);
 bool net_whatif_preview(long long amount_minor, const char *currency,
     int every, const char *on, hc_whatif_result *out, char *err, size_t errsz);
+bool net_view_suggest_kinds(const hc_view_query *q, hc_arena *a,
+    const char *text, const hc_view_kind_suggestion **rows, size_t *n,
+    size_t *total);
+bool net_record_kind_merge(const char *survivor, const char *const *merged,
+    size_t n, char *err, size_t errsz);
 /* Build a snapshot now and prune the log to it (also triggered when the
  * database passes the D52 threshold); the log says what happened. */
 void net_snapshot_prune(void);

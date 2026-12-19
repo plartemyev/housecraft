@@ -502,6 +502,7 @@ DELETE FROM "category";
 DELETE FROM "measure_unit";
 DELETE FROM "kind";
 DELETE FROM "kind_alias";
+DELETE FROM "kind_redirect";
 DELETE FROM "kind_tag";
 DELETE FROM "kind_part";
 DELETE FROM "location";

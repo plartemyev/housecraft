@@ -726,9 +726,21 @@ SELECT json_extract(payload, '$.conflict'), 'resolved', '{}',
   state = excluded.state, choice = excluded.choice, note = excluded.note,
   resolved_hlc = excluded.resolved_hlc;
 
--- hc: deferred kind.merge
--- kind.merge: "the old ids become redirects in the projection" (02 §3.1)
---   needs a table the schema does not have; until the owner decides its
---   shape, a merge is stored and nothing is folded.
--- conflict.resolve: a conflict arises with log pruning (13 §4, D54), and
---   is recorded nowhere until there is a table to record it in.
+-- ─────────────────────────── kind merges ───────────────────────────
+
+-- A merge records the redirects of its merged ids to the survivor and
+-- repoints the redirects that led to a merged id (02 §3.1, 10 §5); the
+-- history and state rows keep their old kind ids, the views resolve them.
+-- hc: kind.merge
+INSERT INTO kind_redirect (old_id, kind_id)
+SELECT j.value, json_extract(s.payload, '$.survivor')
+  FROM event s, json_each(s.payload, '$.merged') AS j
+ WHERE s.dev = ?1 AND s.seq = ?2
+   AND j.value <> json_extract(s.payload, '$.survivor')
+ ON CONFLICT (old_id) DO UPDATE SET kind_id = excluded.kind_id;
+UPDATE kind_redirect
+   SET kind_id = (SELECT json_extract(s.payload, '$.survivor')
+                    FROM event s WHERE s.dev = ?1 AND s.seq = ?2)
+ WHERE kind_id IN (SELECT j.value FROM event s, json_each(s.payload, '$.merged') AS j
+                    WHERE s.dev = ?1 AND s.seq = ?2);
+

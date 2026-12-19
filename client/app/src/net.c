@@ -1953,6 +1953,33 @@ bool net_whatif_preview(long long amount_minor, const char *currency,
     return ok;
 }
 
+bool net_view_suggest_kinds(const hc_view_query *q, hc_arena *a,
+    const char *text, const hc_view_kind_suggestion **rows, size_t *n,
+    size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_suggest_kinds(store, q, a, text, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_record_kind_merge(const char *survivor, const char *const *merged,
+    size_t n, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_kind_merge(store, plat_unix_ms(), survivor, merged, n, err,
+        errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
 /* Snapshot pruning (D52): called with the store lock held, after a change
  * and at start. The threshold is 1 GB or a tenth of the free space,
  * whichever is smaller; the snapshot file stays in the state directory. */

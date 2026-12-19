@@ -15,9 +15,9 @@ into the app afterwards.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
   (the SDL3 glue LVGL does not ship: window, the GLES2 renderer texture
   the flush uploads into, input, filesystem, fonts), `screens.c` (the
-  tabs: Stock and Entry read and write the store through the core's
-  `hc_view` and `hc_action`, the third is the Photo spike screen, the
-  fourth Sync and the fifth Pairing); and the net code of spike 2:
+  tabs: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync and
+  Pairing, reading and writing the store through the core's `hc_view` and
+  `hc_action`; Catalog has kind suggestions and the merge form); and the net code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
   searches, and since spike 3 the owner of the store; `net.h` carries the
   ports and the group address), `session.c` (one synchronisation session
@@ -64,6 +64,11 @@ into the app afterwards.
   with optional quantity, batch, expiry, serial and place), Cancel; the
   list shows each order's id and status. Both pass through
   `hc_action_basket`/`hc_action_order_*` and the in-transit account.
+- Catalog tab (02 §3.1, 10 §5): typing a kind shows ranked suggestions
+  from `hc_view_suggest_kinds`; the merge form resolves a survivor and a
+  comma-separated list of merged kinds and records `hc_action_kind_merge`;
+  merged kinds disappear from Stock and their stock is summed under the
+  survivor.
 - Ledger and what-if (04, D16, D23): the Money tab shows the overview
   (available and locked totals in the preferred currency at the latest
   rate date, per-currency locked balances, open orders with the oldest
