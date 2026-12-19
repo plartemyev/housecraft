@@ -593,6 +593,11 @@ void bridge_group_add(lv_obj_t * obj)
     lv_group_add_obj(group, obj);
 }
 
+void bridge_group_clear(void)
+{
+    if(group != NULL) lv_group_remove_all_objs(group);
+}
+
 /* HC_BARS: eight bands of known bytes shown the same way a flushed frame
  * is (window surface, or the renderer texture), to pin down the channel
  * mapping without LVGL. Each band is an eighth of the height. */

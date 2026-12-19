@@ -89,7 +89,10 @@ over, and an empty session between them now costs 139–266 ms against 21–52
 ms on plain TCP. Events are signed individually by their authoring device
 (D60), the pairing screens are on the Pairing tab, clock skew beyond 30
 minutes is refused and recoverable (D62), and transform lots and lot/unit
-lifecycles are explicit and soft-deleted (D63, D64). The interface now
+lifecycles are explicit and soft-deleted (D63, D64). The interface speaks
+Russian and English through the core's message catalogs and ICU4C (D55):
+per-language strings, CLDR plurals, number, date and money formats, full
+Unicode case folding; the language button on the Stock tab switches it. The interface now
 reads the store: the Stock tab lists the live kinds from the core's
 localized view, and tapping one shows its places, lots and units; the Money
 tab shows account balances, the newest transactions and orders; the Wishes tab

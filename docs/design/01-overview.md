@@ -235,7 +235,8 @@ wakes it for a knock and what the listener costs (12 §7.3) — answered in
 light doze for the baseline device (12 §13.2), open for deep sleep and a
 real battery; the multicast
 address and port of the private announcement (12 §7.2), chosen; the C++ runtime of
-third-party engines, including ICU4C, against GPL-2.0-only (12 §8); the hub's
+third-party engines against GPL-2.0-only (12 §8) — ICU4C settled on
+2026-12-19, the parked inference engines wait with D42; the hub's
 libraries, when it returns (13 §6).
 
 Implementation, and the spikes of 12 §13 in that order (the fourth is parked

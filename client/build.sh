@@ -20,6 +20,7 @@ ndk_version="28.2.13676358"
 ndk="${ANDROID_NDK_HOME:-${sdk}/ndk/${ndk_version}}"
 
 libsodium="$here/../third_party/libsodium.sh"
+icu="$here/../third_party/icu.sh"
 
 run_build() {
     build_dir="$1"; shift
@@ -30,6 +31,7 @@ run_build() {
 case "${1:-}" in
     host)
         "$libsodium" host
+        "$icu" host
         run_build "${build_root}/build-host" \
             -DCMAKE_BUILD_TYPE=Release
         echo "run: ${build_root}/build-host/app/housecraft"
@@ -47,6 +49,7 @@ case "${1:-}" in
         for abi in $abis; do
             echo "=== $abi ==="
             "$libsodium" "$abi"
+            "$icu" "$abi"
             run_build "${build_root}/build-android-${abi}" \
                 -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_TOOLCHAIN_FILE="${ndk}/build/cmake/android.toolchain.cmake" \

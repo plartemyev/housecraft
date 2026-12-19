@@ -27,8 +27,8 @@ static void usage(void)
 {
 	(void)fprintf(stderr,
 		"usage: defgen --schema core/schema.sql --events core/events"
-		" --projections core/projections.sql --gen core/gen"
-		" --puml docs/design/db\n");
+		" --projections core/projections.sql --catalogs core/catalogs"
+		" --gen core/gen --puml docs/design/db\n");
 }
 
 /* The SQL the store executes: the record projections derived here, the
@@ -89,6 +89,7 @@ int main(int argc, char * argv[])
 	const char *schema_path = NULL;
 	const char *events_dir = NULL;
 	const char *projections_path = NULL;
+	const char *catalogs_dir = NULL;
 	const char *gen_dir = NULL;
 	const char *puml_dir = NULL;
 
@@ -100,6 +101,8 @@ int main(int argc, char * argv[])
 			events_dir = v;
 		} else if((v = arg_value(argc, argv, &i, "--projections")) != NULL) {
 			projections_path = v;
+		} else if((v = arg_value(argc, argv, &i, "--catalogs")) != NULL) {
+			catalogs_dir = v;
 		} else if((v = arg_value(argc, argv, &i, "--gen")) != NULL) {
 			gen_dir = v;
 		} else if((v = arg_value(argc, argv, &i, "--puml")) != NULL) {
@@ -110,7 +113,7 @@ int main(int argc, char * argv[])
 		}
 	}
 	if(schema_path == NULL || puml_dir == NULL || events_dir == NULL
-		|| gen_dir == NULL || projections_path == NULL) {
+		|| gen_dir == NULL || projections_path == NULL || catalogs_dir == NULL) {
 		usage();
 		return 2;
 	}
@@ -156,6 +159,10 @@ int main(int argc, char * argv[])
 		return 1;
 	}
 	if(emit_sql(schema_path, projections_path, gen_dir, &sctx, &ectx) != 0) {
+		return 1;
+	}
+	if(!dcat_emit(catalogs_dir, gen_dir, err, sizeof(err))) {
+		(void)fprintf(stderr, "defgen: %s\n", err);
 		return 1;
 	}
 

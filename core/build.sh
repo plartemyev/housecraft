@@ -9,6 +9,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 build_root="$here/tmp"
 
 "${here}/../third_party/libsodium.sh" host
+"${here}/../third_party/icu.sh" host
 
 mkdir -p "$build_root"
 cmake -S "$here" -B "$build_root/build-host" -G Ninja \

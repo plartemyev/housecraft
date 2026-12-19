@@ -25,6 +25,12 @@ the bundle — and the mock data generator (14).
   `delivery.record`, a `location.move`). The generator fails the build on a
   wrong binding, on a property that may be null where the column is NOT NULL,
   and on a NOT NULL column that no event requires.
+- `catalogs/` — the message catalogs (`en.json`, `ru.json`, 09 §3): key →
+  text, or key → plural forms by CLDR category; defgen checks every
+  language has every key and the same placeholders, and embeds them as
+  `gen/hc_catalogs.c`. `src/hc_i18n.c` reads them with the fallback chain
+  of 09 §4 and supplies CLDR plurals, number/date/money formats, Unicode
+  NFKC case folding and collation through ICU4C (D55).
 - `tools/defgen/` — the generator (13 §5): parses `schema.sql` and the
   payload schemas, cross-checks them, and writes the physical diagrams, the
   C structures, codecs and dispatch — and the SQL of the store, below. It
@@ -38,7 +44,8 @@ the bundle — and the mock data generator (14).
   engine, `mock_life.c` the rules of the story, `mock_events.c` one small
   function an event type, and `mockgen.c` the host tool.
 - `gen/` — generated, committed (`hc_events.h`, `hc_events.c`,
-  `hc_records.sql`, `hc_sql.h`, `hc_sql.c`). Never edited by hand; `check.sh`
+  `hc_records.sql`, `hc_sql.h`, `hc_sql.c`, `hc_catalogs.h`,
+  `hc_catalogs.c`). Never edited by hand; `check.sh`
   regenerates and fails on a difference, which stands in for continuous
   integration until there is CI (06 §4).
 - `src/` — the hand-written runtime: `hc_buf` (growable buffer), `hc_arena`
@@ -73,12 +80,14 @@ the bundle — and the mock data generator (14).
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
   actions, accounts, balances, transactions, orders, lots, units, wishes,
-  a purchase group and transforms, below); `state_text.h` is what two
-  replicas must hold the same.
+  a purchase group and transforms, below) and `test_i18n` (catalogs,
+  fallback, plurals, formats, folding, collation); `state_text.h` is what
+  two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
-  `../third_party/libsodium.sh`.
+  `../third_party/libsodium.sh`; ICU4C (Unicode License v3), built out of
+  tree by `../third_party/icu.sh` with static data.
 
 ## Event signatures (D60)
 
@@ -360,7 +369,7 @@ cmake -S core -B core/tmp/build-android-armeabi-v7a -G Ninja \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
 cmake --build core/tmp/build-android-armeabi-v7a \
     --target test_net test_roundtrip test_store test_bundle test_mock test_pair
-for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view; do
+for t in test_net test_roundtrip test_store test_bundle test_mock test_pair test_view test_i18n; do
     adb push core/tmp/build-android-armeabi-v7a/$t /data/local/tmp/hc-$t
     adb shell /data/local/tmp/hc-$t
 done
@@ -382,7 +391,8 @@ until you do):
 
 ```
 ./tmp/build-host/defgen --schema core/schema.sql --events core/events \
-    --projections core/projections.sql --gen core/gen --puml docs/design/db
+    --projections core/projections.sql --catalogs core/catalogs \
+    --gen core/gen --puml docs/design/db
 plantuml -tsvg docs/design/db/*.puml
 ```
 

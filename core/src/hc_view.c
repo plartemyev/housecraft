@@ -2,6 +2,8 @@
 
 #include "hc_view.h"
 
+#include "hc_i18n.h"
+
 #include <assert.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -518,111 +520,12 @@ bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
 
 /* ─────────────────────────── lookup by name or code ─────────────────────────── */
 
-/* Fold a UTF-8 string to lower case for ASCII and Cyrillic — the two
- * languages shipped now (09 §11); full Unicode folding comes with ICU4C.
- * False when the string is malformed or its folded form does not fit. */
-static bool cp_next(const char **p, uint32_t *cp)
-{
-	const unsigned char *s = (const unsigned char *)*p;
-	size_t n;
-	uint32_t v;
-
-	if(s[0] < 0x80u) {
-		*cp = s[0];
-		*p += 1;
-		return true;
-	}
-	if((s[0] & 0xe0u) == 0xc0u) {
-		n = 2;
-		v = s[0] & 0x1fu;
-	}
-	else if((s[0] & 0xf0u) == 0xe0u) {
-		n = 3;
-		v = s[0] & 0x0fu;
-	}
-	else if((s[0] & 0xf8u) == 0xf0u) {
-		n = 4;
-		v = s[0] & 0x07u;
-	}
-	else {
-		return false;
-	}
-	for(size_t i = 1; i < n; i++) {
-		if((s[i] & 0xc0u) != 0x80u) {
-			return false;
-		}
-		v = (v << 6) | (s[i] & 0x3fu);
-	}
-	*cp = v;
-	*p += n;
-	return true;
-}
-
-static uint32_t cp_fold(uint32_t cp)
-{
-	if(cp >= 'A' && cp <= 'Z') {
-		return cp + 0x20u;
-	}
-	if(cp >= 0x0410u && cp <= 0x042fu) {
-		return cp + 0x20u;
-	}
-	if(cp == 0x0401u) {
-		return 0x0451u; /* Ё -> ё */
-	}
-	return cp;
-}
-
-static bool cp_put(uint32_t cp, char *out, size_t cap, size_t *used)
-{
-	size_t n;
-	unsigned char b[4];
-
-	if(cp < 0x80u) {
-		n = 1;
-		b[0] = (unsigned char)cp;
-	}
-	else if(cp < 0x800u) {
-		n = 2;
-		b[0] = (unsigned char)(0xc0u | (cp >> 6));
-		b[1] = (unsigned char)(0x80u | (cp & 0x3fu));
-	}
-	else if(cp < 0x10000u) {
-		n = 3;
-		b[0] = (unsigned char)(0xe0u | (cp >> 12));
-		b[1] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
-		b[2] = (unsigned char)(0x80u | (cp & 0x3fu));
-	}
-	else {
-		n = 4;
-		b[0] = (unsigned char)(0xf0u | (cp >> 18));
-		b[1] = (unsigned char)(0x80u | ((cp >> 12) & 0x3fu));
-		b[2] = (unsigned char)(0x80u | ((cp >> 6) & 0x3fu));
-		b[3] = (unsigned char)(0x80u | (cp & 0x3fu));
-	}
-	if(*used + n + 1u > cap) {
-		return false;
-	}
-	memcpy(out + *used, b, n);
-	*used += n;
-	return true;
-}
-
+/* Fold a UTF-8 string with the full Unicode NFKC case folding of ICU4C
+ * (09 §5, D55). False when the string is malformed or its folded form does
+ * not fit. */
 static bool fold_utf8(const char *s, char *out, size_t cap)
 {
-	const char *p = s;
-	size_t used = 0;
-
-	for(size_t i = 0; i < VIEW_TEXT_MAX && *p != '\0'; i++) {
-		uint32_t cp;
-		if(!cp_next(&p, &cp) || !cp_put(cp_fold(cp), out, cap, &used)) {
-			return false;
-		}
-	}
-	if(*p != '\0') {
-		return false;
-	}
-	out[used] = '\0';
-	return true;
+	return hc_i18n_fold(NULL, s, out, cap);
 }
 
 static bool fold_equal(const char *a, const char *b)

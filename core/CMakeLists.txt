@@ -29,6 +29,32 @@ set_target_properties(hc_sodium PROPERTIES
 	INTERFACE_INCLUDE_DIRECTORIES "${HC_SODIUM_DIR}/include"
 )
 
+# ICU4C (Unicode License v3, third_party/icu): locale data, formats,
+# collation, plurals and case folding (D55). Built out of tree by
+# third_party/icu.sh for the host and both ABIs.
+set(HC_ICU_TARGET "host")
+if(ANDROID)
+	set(HC_ICU_TARGET "${ANDROID_ABI}")
+endif()
+set(HC_ICU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tmp/icu/${HC_ICU_TARGET}"
+	CACHE PATH "the ICU4C build for this target")
+if(NOT EXISTS "${HC_ICU_DIR}/lib/libicuuc.a")
+	message(FATAL_ERROR "ICU4C is not built for ${HC_ICU_TARGET}: run third_party/icu.sh ${HC_ICU_TARGET}")
+endif()
+add_library(hc_icu_uc STATIC IMPORTED)
+set_target_properties(hc_icu_uc PROPERTIES
+	IMPORTED_LOCATION "${HC_ICU_DIR}/lib/libicuuc.a"
+	INTERFACE_INCLUDE_DIRECTORIES "${HC_ICU_DIR}/include"
+)
+add_library(hc_icu_i18n STATIC IMPORTED)
+set_target_properties(hc_icu_i18n PROPERTIES
+	IMPORTED_LOCATION "${HC_ICU_DIR}/lib/libicui18n.a"
+	INTERFACE_INCLUDE_DIRECTORIES "${HC_ICU_DIR}/include"
+)
+add_library(hc_icu_data STATIC IMPORTED)
+set_target_properties(hc_icu_data PROPERTIES
+	IMPORTED_LOCATION "${HC_ICU_DIR}/lib/libicudata.a"
+)
 # SQLite (public domain, third_party/PIN): the amalgamation, built as it is
 # for the host and both ABIs — one storage engine on every device. The
 # options: no double-quoted strings, no memory statistics, nothing
@@ -80,9 +106,17 @@ add_library(hc_core STATIC
 	src/hc_handshake.c
 	src/hc_view.c
 	src/hc_action.c
+	src/hc_i18n.c
+	gen/hc_catalogs.c
 )
 target_include_directories(hc_core PUBLIC src gen)
-target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite)
+target_link_libraries(hc_core PUBLIC hc_json hc_sodium hc_sqlite
+	hc_icu_i18n hc_icu_uc hc_icu_data)
+if(ANDROID)
+	target_link_libraries(hc_core PUBLIC c++_static c++abi m)
+else()
+	target_link_libraries(hc_core PUBLIC stdc++ m)
+endif()
 target_link_libraries(hc_core PRIVATE hc_core_flags)
 
 if(HC_CORE_LIBRARY_ONLY)
@@ -101,6 +135,7 @@ add_executable(defgen
 	tools/defgen/emit_c.c
 	tools/defgen/emit_sql.c
 	tools/defgen/proj.c
+	tools/defgen/catalog.c
 )
 target_include_directories(defgen PRIVATE tools/defgen)
 target_link_libraries(defgen PRIVATE hc_json hc_sqlite hc_core_flags)
@@ -175,3 +210,9 @@ add_test(NAME pair COMMAND test_pair "${CMAKE_BINARY_DIR}/tmp")
 add_executable(test_view tests/test_view.c)
 target_link_libraries(test_view PRIVATE hc_core hc_core_flags)
 add_test(NAME view COMMAND test_view)
+
+# Message catalogs and locale rules (09, D55): lookup and fallback,
+# CLDR plurals, money and date formats, Unicode case folding, collation.
+add_executable(test_i18n tests/test_i18n.c)
+target_link_libraries(test_i18n PRIVATE hc_core hc_core_flags)
+add_test(NAME i18n COMMAND test_i18n)

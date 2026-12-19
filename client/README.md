@@ -51,6 +51,11 @@ into the app afterwards.
   `PIN`.
   The core (`../core`, with its libsodium and SQLite from `../third_party`)
   is added as a subproject: the client links `hc_core`.
+- Localization (09, D55): screens take their strings from the core's
+  message catalogs through `hc_i18n`; ICU4C formats money and dates and
+  folds search text. The Stock tab has a language button (English /
+  Русский) that stores the choice in `locale` in the state directory; a
+  missing preference defaults to English (or `HC_LOCALE=ru` on the host).
 - `tests/test_tls.c` — on the host, TLS between the two ends of the
   client's own over a loopback connection, the identity made once and read
   back. `tests/test_session.c` — one synchronisation session between two

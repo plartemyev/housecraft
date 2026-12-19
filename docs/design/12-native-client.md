@@ -486,8 +486,10 @@ and the first linking of each library settle:
    run, so deep sleep, other phones and a run on a real battery remain.
 2. The multicast address and the port of the private announcement (§7.2):
    chosen in the second spike (§13.2).
-3. The C++ runtime that third-party engines, including ICU4C, bring against
-   GPL-2.0-only (§8).
+3. The C++ runtime that third-party engines bring against GPL-2.0-only
+   (§8): ICU4C is settled as built on 2026-12-19 (static libc++ / host
+   libstdc++ runtime exception); ncnn and ONNX Runtime stay parked with
+   receipts (D42).
 4. The hub's libraries, when it returns (13 §6).
 
 ## 13. Spikes, in order

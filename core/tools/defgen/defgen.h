@@ -247,6 +247,12 @@ bool dprj_validate_sql(const d_prj * hand, const d_prj * generated,
 const d_prj_section *dprj_find(const d_prj * p, const char *type);
 bool dprj_is_deferred(const d_prj * p, const char *type);
 
+/* ─────────────────────────── catalog.c ─────────────────────────── */
+
+/* Validate the JSON catalogs in the catalogs directory and write
+ * gen/hc_catalogs.{h,c}. */
+bool dcat_emit(const char *dir, const char *gen_dir, char *err, size_t errsz);
+
 /* ─────────────────────────── shared helpers ─────────────────────────── */
 
 /* True when `s` is a lowercase snake_case identifier. */

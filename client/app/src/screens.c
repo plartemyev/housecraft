@@ -28,8 +28,117 @@
 #include "bridge.h"
 #include "net.h"
 #include "platform.h"
+#include "hc_i18n.h"
 
 #define PHOTO_PATH "A:photo.png"
+
+/* Localization (09, D55): the UI language is a preference in the state
+ * directory; the catalogs live in the core and ICU4C formats the values. */
+static hc_i18n ui_i18n;
+static char ui_locale[16] = "en";
+static lv_timer_t *ui_timers[16];
+static size_t ui_n_timers;
+
+static lv_timer_t * ui_timer(lv_timer_cb_t cb, uint32_t period, void *user)
+{
+    (void)user;
+    if(ui_n_timers >= sizeof(ui_timers) / sizeof(ui_timers[0])) return NULL;
+    lv_timer_t *t = lv_timer_create(cb, period, NULL);
+    if(t != NULL) ui_timers[ui_n_timers++] = t;
+    return t;
+}
+
+static void ui_timers_clear(void)
+{
+    for(size_t i = 0; i < ui_n_timers; i++) {
+        if(ui_timers[i] != NULL) lv_timer_delete(ui_timers[i]);
+        ui_timers[i] = NULL;
+    }
+    ui_n_timers = 0;
+}
+
+static const char *T(const char *key)
+{
+    return hc_i18n_tr(&ui_i18n, key);
+}
+
+static void ui_fmt(char *out, size_t cap, const char *key,
+    const hc_i18n_arg *args, size_t n_args)
+{
+    if(out == NULL || cap == 0) return;
+    if(!hc_i18n_format_key(&ui_i18n, out, cap, key, args, n_args)) {
+        (void)SDL_snprintf(out, cap, "%s", key);
+    }
+}
+
+static void ui_fmt_n(char *out, size_t cap, const char *key, long long n)
+{
+    char num[32];
+    (void)SDL_snprintf(num, sizeof(num), "%lld", n);
+    const hc_i18n_arg a[] = { { "n", num } };
+    ui_fmt(out, cap, key, a, 1u);
+}
+
+static void ui_i18n_apply(void)
+{
+    const char *other = (strcmp(ui_locale, "ru") == 0) ? "en" : "ru";
+    const char *locales[2] = { ui_locale, other };
+    hc_i18n_init(&ui_i18n, locales, 2u);
+}
+
+static void ui_locale_load(void)
+{
+    char path[640], buf[16];
+    const char *env = SDL_getenv("HC_LOCALE");
+    (void)SDL_snprintf(ui_locale, sizeof(ui_locale), "en");
+    if(env != NULL && strcmp(env, "ru") == 0) {
+        (void)SDL_snprintf(ui_locale, sizeof(ui_locale), "ru");
+    }
+    (void)SDL_snprintf(path, sizeof(path), "%s/locale", plat_state_dir());
+    FILE *f = fopen(path, "rb");
+    if(f != NULL) {
+        if(fgets(buf, sizeof(buf), f) != NULL) {
+            buf[strcspn(buf, "\r\n")] = '\0';
+            if(strcmp(buf, "ru") == 0 || strcmp(buf, "en") == 0) {
+                (void)SDL_snprintf(ui_locale, sizeof(ui_locale), "%s", buf);
+            }
+        }
+        (void)fclose(f);
+    }
+    ui_i18n_apply();
+}
+
+static void ui_locale_save(void)
+{
+    char path[640];
+    (void)SDL_snprintf(path, sizeof(path), "%s/locale", plat_state_dir());
+    FILE *f = fopen(path, "wb");
+    if(f != NULL) {
+        (void)fputs(ui_locale, f);
+        (void)fputs("\n", f);
+        (void)fclose(f);
+    }
+}
+
+/* one list of strings as an LVGL dropdown, translated from the catalogs */
+static void lang_toggle_cb(lv_event_t *e);
+
+static void dropdown_set_keys(lv_obj_t *dd, const char *const *keys, size_t n)
+{
+    char buf[1024];
+    size_t used = 0;
+    buf[0] = '\0';
+    for(size_t i = 0; i < n; i++) {
+        const char *text = T(keys[i]);
+        if(i > 0 && used + 1u < sizeof(buf)) buf[used++] = '\n';
+        const size_t len = strlen(text);
+        if(used + len + 1u >= sizeof(buf)) break;
+        memcpy(buf + used, text, len);
+        used += len;
+        buf[used] = '\0';
+    }
+    lv_dropdown_set_options(dd, buf);
+}
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
@@ -89,8 +198,8 @@ static char detail_id[64], detail_title[200], detail_unit[24];
 static void stock_query_init(hc_view_query * q, size_t offset, size_t limit)
 {
     memset(q, 0, sizeof(*q));
-    q->langs[0] = "ru";
-    q->langs[1] = "en";
+    q->langs[0] = ui_locale;
+    q->langs[1] = (strcmp(ui_locale, "ru") == 0) ? "en" : "ru";
     q->n_langs = 2u;
     q->offset = offset;
     q->limit = limit;
@@ -279,7 +388,7 @@ static void detail_clear(void)
     detail_title[0] = '\0';
     detail_unit[0] = '\0';
     if(stock_detail != NULL) {
-        lv_label_set_text(stock_detail, "Выберите вид / Pick a kind");
+        lv_label_set_text(stock_detail, T("stock.pick_kind"));
     }
 }
 
@@ -297,8 +406,8 @@ static void detail_render(void)
         SDL_snprintf(text, sizeof(text), "%s\n", detail_title));
     if(detail_total == 0u) {
         used = text_append(sizeof(text), used,
-            SDL_snprintf(text + used, sizeof(text) - used,
-                "Остатка нет / No stock on hand"));
+            SDL_snprintf(text + used, sizeof(text) - used, "%s",
+                T("stock.no_stock")));
     }
     else {
         const size_t show = detail_n < 8u ? detail_n : 8u;
@@ -319,7 +428,7 @@ static void detail_render(void)
             else {
                 used = text_append(sizeof(text), used,
                     SDL_snprintf(text + used, sizeof(text) - used,
-                        "• (нет места / unplaced)"));
+                        "• (%s)", T("stock.unplaced")));
             }
             if(r->unit_id[0] != '\0') {
                 if(r->unit_serial[0] != '\0') {
@@ -343,19 +452,23 @@ static void detail_render(void)
                             ", %s", r->lot_batch));
                 }
                 if(r->lot_expires_on[0] != '\0') {
+                    char ex[96];
+                    const hc_i18n_arg exargs[] = { { "date", r->lot_expires_on } };
+                    ui_fmt(ex, sizeof(ex), "stock.expires", exargs, 1u);
                     used = text_append(sizeof(text), used,
                         SDL_snprintf(text + used, sizeof(text) - used,
-                            ", до %s", r->lot_expires_on));
+                            "%s", ex));
                 }
             }
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used, "\n"));
         }
         if(detail_total > show) {
+            char more[96];
+            ui_fmt_n(more, sizeof(more), "stock.more",
+                (long long)(detail_total - show));
             (void)text_append(sizeof(text), used,
-                SDL_snprintf(text + used, sizeof(text) - used,
-                    "… ещё %zu / %zu more", detail_total - show,
-                    detail_total - show));
+                SDL_snprintf(text + used, sizeof(text) - used, "%s", more));
         }
     }
     lv_label_set_text(stock_detail, text);
@@ -433,6 +546,23 @@ static lv_obj_t * build_list(lv_obj_t * parent)
     lv_obj_set_style_pad_all(parent, 6, 0);
     lv_obj_set_style_pad_row(parent, 6, 0);
 
+    lv_obj_t *lang_row = lv_obj_create(parent);
+    lv_obj_set_size(lang_row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(lang_row, 0, 0);
+    lv_obj_set_style_bg_opa(lang_row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(lang_row, 0, 0);
+    lv_obj_t *lang_btn = lv_button_create(lang_row);
+    lv_obj_set_size(lang_btn, LV_PCT(60), 36);
+    char lang_text[96];
+    const char *lang_name = T(strcmp(ui_locale, "ru") == 0 ? "lang.ru" : "lang.en");
+    const hc_i18n_arg lang_arg[] = { { "lang", lang_name } };
+    ui_fmt(lang_text, sizeof(lang_text), "lang.switch", lang_arg, 1u);
+    lv_obj_t *lang_lbl = lv_label_create(lang_btn);
+    lv_label_set_text(lang_lbl, lang_text);
+    lv_obj_center(lang_lbl);
+    lv_obj_add_event_cb(lang_btn, lang_toggle_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(lang_btn);
+
     stock_detail = lv_label_create(parent);
     lv_obj_set_width(stock_detail, LV_PCT(100));
     lv_label_set_long_mode(stock_detail, LV_LABEL_LONG_WRAP);
@@ -484,8 +614,7 @@ static lv_obj_t * build_list(lv_obj_t * parent)
     }
 
     stock_empty = lv_label_create(scroll);
-    lv_label_set_text(stock_empty,
-        "Склад пуст или ещё не загружен.\nThe stock list is empty or not loaded yet.");
+    lv_label_set_text(stock_empty, T("stock.empty"));
     lv_obj_set_width(stock_empty, LV_PCT(100));
     lv_label_set_long_mode(stock_empty, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(stock_empty, lv_palette_main(LV_PALETTE_GREY), 0);
@@ -493,7 +622,7 @@ static lv_obj_t * build_list(lv_obj_t * parent)
     lv_obj_add_event_cb(scroll, list_on_scroll, LV_EVENT_SCROLL, NULL);
     list_scroll = scroll;
     lv_obj_update_layout(parent);
-    lv_timer_create(stock_timer_cb, 500, NULL);
+    ui_timer(stock_timer_cb, 500, NULL);
     stock_timer_cb(NULL);
     return parent;
 }
@@ -601,27 +730,26 @@ static void form_apply_op(uint32_t op)
     const bool transform = op == FORM_TRANSFORM;
 
     if(purchase) {
-        lv_label_set_text(form_place_cap, "Место или входящие / Place or inbox");
+        lv_label_set_text(form_place_cap, T("form.label.place_or_inbox"));
     }
     else if(unit_move) {
-        lv_label_set_text(form_place_cap, "Куда / To");
+        lv_label_set_text(form_place_cap, T("form.label.to"));
     }
     else if(transform) {
-        lv_label_set_text(form_place_cap, "Откуда / From");
+        lv_label_set_text(form_place_cap, T("form.label.from"));
     }
     else {
         lv_label_set_text(form_place_cap,
-            move ? "Откуда / From" : "Код места / Place code");
+            move ? T("form.label.from") : T("form.label.place_code"));
     }
     if(unit_move) {
-        lv_label_set_text(form_lot_cap,
-            "Единица (серийный №) / Unit (serial or id)");
+        lv_label_set_text(form_lot_cap, T("form.label.unit"));
     }
     else if(lot_open) {
-        lv_label_set_text(form_lot_cap, "Лот (партия или id) / Lot (batch or id)");
+        lv_label_set_text(form_lot_cap, T("form.label.lot_required"));
     }
     else {
-        lv_label_set_text(form_lot_cap, "Лот (не обязательно) / Lot (optional)");
+        lv_label_set_text(form_lot_cap, T("form.label.lot_optional"));
     }
     lv_obj_set_hidden(form_place_cap, lot_open);
     lv_obj_set_hidden(form_place_ta, lot_open);
@@ -646,20 +774,17 @@ static void form_apply_op(uint32_t op)
     lv_obj_set_hidden(form_out_place_cap, !transform);
     lv_obj_set_hidden(form_out_place_ta, !transform);
     if(in) {
-        lv_dropdown_set_options(form_reason_dd,
-            "Найдено / Found\n"
-            "Возврат / Return\n"
-            "Урожай / Harvest\n"
-            "Производство / Production");
+        static const char *const keys[] = {
+            "reason.found", "reason.return", "reason.harvest", "reason.production"
+        };
+        dropdown_set_keys(form_reason_dd, keys, 4u);
     }
     else if(out) {
-        lv_dropdown_set_options(form_reason_dd,
-            "Израсходовано / Consumed\n"
-            "Использовано / Used\n"
-            "Отдано / Given\n"
-            "Продано / Sold\n"
-            "Потеряно / Lost\n"
-            "Испорчено / Spoiled");
+        static const char *const keys[] = {
+            "reason.consumed", "reason.used", "reason.given", "reason.sold",
+            "reason.lost", "reason.spoiled"
+        };
+        dropdown_set_keys(form_reason_dd, keys, 6u);
     }
 }
 
@@ -703,7 +828,7 @@ static void save_clicked_cb(lv_event_t * e)
     char kind_id[64], loc_id[64], to_id[64], pay_id[64], expense_id[64];
     char out_kind_id[64], out_loc_id[64];
     char lot_id[64], date[11], err[256];
-    const char * done = "Отсчёт записан / Count recorded";
+    const char * done = T("form.done.count");
     long long price_minor = 0, exponent = 0, qty = 0;
     bool ok, missing;
 
@@ -748,7 +873,7 @@ static void save_clicked_cb(lv_event_t * e)
         missing = true;
     }
     if(missing) {
-        form_set_status("Заполните все поля / Fill in all fields");
+        form_set_status(T("form.err.fill"));
         return;
     }
     if(uses_qty) {
@@ -758,21 +883,21 @@ static void save_clicked_cb(lv_event_t * e)
         if(errno != 0 || end == qty_text || *end != '\0' || qty < 0
             || (op != FORM_COUNT && qty == 0)) {
             form_set_status(op == FORM_COUNT
-                ? "Количество должно быть целым числом / Enter a whole count"
-                : "Количество должно быть больше нуля / Enter a positive quantity");
+                ? T("form.err.whole_count")
+                : T("form.err.positive_qty"));
             return;
         }
     }
     hc_view_query q;
     stock_query_init(&q, 0, 1);
     if(!net_view_find_kind(&q, kind_text, kind_id, sizeof(kind_id))) {
-        form_set_status("Вид не найден / Kind not found");
+        form_set_status(T("form.status.kind_not_found"));
         return;
     }
     lot_id[0] = '\0';
     if(!purchase && !unit_move && !lot_open && lot_text[0] != '\0') {
         if(!net_view_find_lot(kind_id, lot_text, lot_id, sizeof(lot_id))) {
-            form_set_status("Лот не найден / Lot not found");
+            form_set_status(T("form.status.lot_not_found"));
             return;
         }
     }
@@ -781,12 +906,12 @@ static void save_clicked_cb(lv_event_t * e)
     }
     else if(purchase && place_text[0] == '\0') {
         if(!net_view_inbox(loc_id, sizeof(loc_id))) {
-            form_set_status("Входящие не найдены / Inbox not found");
+            form_set_status(T("form.status.inbox_not_found"));
             return;
         }
     }
     else if(!resolve_location(place_text, loc_id, sizeof(loc_id),
-        "Место не найдено / Place not found")) {
+        T("form.status.place_not_found"))) {
         return;
     }
     const char * lot_arg = lot_id[0] != '\0' ? lot_id : NULL;
@@ -798,61 +923,61 @@ static void save_clicked_cb(lv_event_t * e)
     else if(op == FORM_IN) {
         ok = net_record_stock_in(kind_id, lot_arg, loc_id, qty, form_reason(op),
             err, sizeof(err));
-        done = "Приход записан / Stock in recorded";
+        done = T("form.done.stock_in");
     }
     else if(op == FORM_OUT) {
         ok = net_record_stock_out(kind_id, lot_arg, loc_id, qty, form_reason(op),
             err, sizeof(err));
-        done = "Расход записан / Stock out recorded";
+        done = T("form.done.stock_out");
     }
     else if(purchase) {
         if(!net_view_find_account(&q, pay_text, pay_id, sizeof(pay_id), &exponent)) {
-            form_set_status("Счёт оплаты не найден / Paying account not found");
+            form_set_status(T("form.status.paying_account_not_found"));
             return;
         }
         if(!parse_amount(price_text, exponent, &price_minor)) {
-            form_set_status("Неверная цена / Enter a price like 12.50");
+            form_set_status(T("form.status.bad_price"));
             return;
         }
         if(!net_view_find_account(&q, expense_text, expense_id,
             sizeof(expense_id), NULL)) {
-            form_set_status("Счёт расходов не найден / Expense account not found");
+            form_set_status(T("form.status.expense_account_not_found"));
             return;
         }
         plat_today(date);
         ok = net_record_purchase(kind_id, qty, price_minor, pay_id,
             expense_id, loc_id, date, err, sizeof(err));
-        done = "Покупка записана / Purchase recorded";
+        done = T("form.done.purchase");
     }
     else if(unit_move) {
         char unit_id[64];
         if(!net_view_find_unit(kind_id, lot_text, unit_id, sizeof(unit_id))) {
-            form_set_status("Единица не найдена / Unit not found");
+            form_set_status(T("form.status.unit_not_found"));
             return;
         }
         ok = net_record_unit_move(unit_id, loc_id, err, sizeof(err));
-        done = "Единица перемещена / Unit moved";
+        done = T("form.done.unit_move");
     }
     else if(lot_open) {
         if(!net_view_find_lot(kind_id, lot_text, lot_id, sizeof(lot_id))) {
-            form_set_status("Лот не найден / Lot not found");
+            form_set_status(T("form.status.lot_not_found"));
             return;
         }
         plat_today(date);
         ok = net_record_lot_open(lot_id, date, err, sizeof(err));
-        done = "Лот открыт / Lot opened";
+        done = T("form.done.lot_open");
     }
     else if(transform) {
         if(!net_view_find_kind(&q, out_kind_text, out_kind_id,
             sizeof(out_kind_id))) {
-            form_set_status("Выходной вид не найден / Output kind not found");
+            form_set_status(T("form.status.output_kind_not_found"));
             return;
         }
         if(out_place_text[0] == '\0') {
             (void)SDL_snprintf(out_loc_id, sizeof(out_loc_id), "%s", loc_id);
         }
         else if(!resolve_location(out_place_text, out_loc_id, sizeof(out_loc_id),
-            "Место назначения не найдено / Destination not found")) {
+            T("form.status.destination_not_found"))) {
             return;
         }
         char * out_end = NULL;
@@ -860,29 +985,29 @@ static void save_clicked_cb(lv_event_t * e)
         const long long out_qty = strtoll(out_qty_text, &out_end, 10);
         if(errno != 0 || out_end == out_qty_text || *out_end != '\0'
             || out_qty <= 0) {
-            form_set_status("Выходное количество должно быть больше нуля / "
-                "Enter a positive output quantity");
+            form_set_status(T("form.err.output_qty"));
             return;
         }
         ok = net_record_transform(kind_id, lot_arg, loc_id, qty,
             out_kind_id, out_loc_id, out_qty, err, sizeof(err));
-        done = "Переработка записана / Transform recorded";
+        done = T("form.done.transform");
     }
     else {
         if(!resolve_location(to_text, to_id, sizeof(to_id),
-            "Место назначения не найдено / Destination not found")) {
+            T("form.status.destination_not_found"))) {
             return;
         }
         ok = net_record_move(kind_id, lot_arg, loc_id, to_id, qty,
             err, sizeof(err));
-        done = "Перемещение записано / Move recorded";
+        done = T("form.done.move");
     }
     if(ok) {
         form_set_status(done);
     }
     else {
         char why[384];
-        (void)SDL_snprintf(why, sizeof(why), "Не записано / Not recorded: %s", err);
+        const hc_i18n_arg why_args[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", why_args, 1u);
         form_set_status(why);
     }
 }
@@ -954,7 +1079,7 @@ static void build_form(lv_obj_t * parent)
     lv_image_set_inner_align(img, LV_IMAGE_ALIGN_COVER);
 
     lv_obj_t * cap = lv_label_create(col_photo);
-    lv_label_set_text(cap, "Фото места / Where it is");
+    lv_label_set_text(cap, T("form.label.where"));
 
     /* the fields */
     lv_obj_t * col_form = lv_obj_create(row);
@@ -966,46 +1091,46 @@ static void build_form(lv_obj_t * parent)
     lv_obj_set_style_pad_row(col_form, 6, 0);
 
     lv_obj_t * op_cap = lv_label_create(col_form);
-    lv_label_set_text(op_cap, "Операция / Operation");
-    form_op_dd = add_dropdown(col_form,
-        "Отсчёт / Count\n"
-        "Приход / Stock in\n"
-        "Расход / Stock out\n"
-        "Перемещение / Move\n"
-        "Переместить единицу / Move unit\n"
-        "Открыть лот / Open lot\n"
-        "Покупка / Purchase\n"
-        "Переработка / Transform");
+    lv_label_set_text(op_cap, T("form.label.operation"));
+    form_op_dd = add_dropdown(col_form, T("form.op.count"));
+    {
+        static const char *const op_keys[] = {
+            "form.op.count", "form.op.in", "form.op.out", "form.op.move",
+            "form.op.unit_move", "form.op.lot_open", "form.op.purchase",
+            "form.op.transform"
+        };
+        dropdown_set_keys(form_op_dd, op_keys, 8u);
+    }
     lv_obj_add_event_cb(form_op_dd, form_op_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    form_kind_ta = add_field(col_form, "Название вида / Kind", false, NULL);
-    form_place_ta = add_field(col_form, "Код места / Place code", false, &form_place_cap);
-    form_to_ta = add_field(col_form, "Куда / To", false, &form_to_cap);
-    form_qty_ta = add_field(col_form, "Количество / Count", true, &form_qty_cap);
-    form_lot_ta = add_field(col_form, "Лот (не обязательно) / Lot (optional)", false,
+    form_kind_ta = add_field(col_form, T("form.label.kind"), false, NULL);
+    form_place_ta = add_field(col_form, T("form.label.place_code"), false, &form_place_cap);
+    form_to_ta = add_field(col_form, T("form.label.to"), false, &form_to_cap);
+    form_qty_ta = add_field(col_form, T("form.label.qty"), true, &form_qty_cap);
+    form_lot_ta = add_field(col_form, T("form.label.lot_optional"), false,
         &form_lot_cap);
-    form_price_ta = add_field(col_form, "Цена за ед. / Unit price", false,
+    form_price_ta = add_field(col_form, T("form.label.unit_price"), false,
         &form_price_cap);
-    form_pay_ta = add_field(col_form, "Счёт оплаты / Paying account", false,
+    form_pay_ta = add_field(col_form, T("form.label.paying_account"), false,
         &form_pay_cap);
-    form_expense_ta = add_field(col_form, "Счёт расходов / Expense account", false,
+    form_expense_ta = add_field(col_form, T("form.label.expense_account"), false,
         &form_expense_cap);
-    form_out_kind_ta = add_field(col_form, "Выходной вид / Output kind", false,
+    form_out_kind_ta = add_field(col_form, T("form.label.output_kind"), false,
         &form_out_kind_cap);
-    form_out_qty_ta = add_field(col_form, "Выходное кол-во / Output qty", true,
+    form_out_qty_ta = add_field(col_form, T("form.label.output_qty"), true,
         &form_out_qty_cap);
     form_out_place_ta = add_field(col_form,
-        "Куда (пусто = туда же) / To (blank = same)", false,
+        T("form.label.output_place"), false,
         &form_out_place_cap);
 
     form_reason_cap = lv_label_create(col_form);
-    lv_label_set_text(form_reason_cap, "Причина / Reason");
-    form_reason_dd = add_dropdown(col_form, "Найдено / Found");
+    lv_label_set_text(form_reason_cap, T("form.label.reason"));
+    form_reason_dd = add_dropdown(col_form, T("reason.found"));
 
     lv_obj_t * save = lv_button_create(col_form);
     lv_obj_set_width(save, LV_PCT(100));
     lv_obj_t * save_label = lv_label_create(save);
-    lv_label_set_text(save_label, "Записать / Record");
+    lv_label_set_text(save_label, T("form.label.record"));
     lv_obj_center(save_label);
     lv_obj_add_event_cb(save, save_clicked_cb, LV_EVENT_CLICKED, NULL);
     bridge_group_add(save);
@@ -1014,7 +1139,7 @@ static void build_form(lv_obj_t * parent)
     lv_obj_set_width(form_status, LV_PCT(100));
     lv_label_set_long_mode(form_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(form_status, lv_palette_main(LV_PALETTE_GREY), 0);
-    form_set_status("Введите вид, место и количество / Enter a kind, a place and a quantity");
+    form_set_status(T("form.status.enter_fields"));
     form_apply_op(FORM_COUNT);
 }
 
@@ -1024,28 +1149,12 @@ static lv_obj_t * money_lbl;
 static bool money_seen_valid;
 static uint64_t money_seen_events;
 
-static void format_money(char * out, size_t cap, long long amount, long long exponent)
+static void format_money(char * out, size_t cap, long long amount,
+    const char *currency, long long exponent)
 {
-    const bool neg = amount < 0;
-    const unsigned long long mag = neg
-        ? (unsigned long long)(-(amount + 1)) + 1u
-        : (unsigned long long)amount;
-    long long exp = exponent < 0 ? 0 : (exponent > 6 ? 6 : exponent);
-    unsigned long long pow10 = 1;
-
-    for(long long i = 0; i < exp; i++) pow10 *= 10;
-    if(exp == 0) {
-        (void)SDL_snprintf(out, cap, "%s%llu", neg ? "-" : "", mag);
-        return;
+    if(!hc_i18n_format_money(&ui_i18n, out, cap, amount, currency, exponent)) {
+        (void)SDL_snprintf(out, cap, "%s %lld", currency, amount);
     }
-    char frac[8];
-    unsigned long long f = mag % pow10;
-    for(int i = (int)exp - 1; i >= 0; i--) {
-        frac[i] = (char)('0' + (int)(f % 10u));
-        f /= 10u;
-    }
-    frac[exp] = '\0';
-    (void)SDL_snprintf(out, cap, "%s%llu.%s", neg ? "-" : "", mag / pow10, frac);
 }
 
 static void money_render(void)
@@ -1064,28 +1173,30 @@ static void money_render(void)
     stock_query_init(&q, 0, 24);
     (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
     if(!net_view_accounts(&q, &a, &ar, &an, &at)) {
-        lv_label_set_text(money_lbl, "Нет данных / No data");
+        lv_label_set_text(money_lbl, T("money.no_data"));
         hc_arena_free(&a);
         return;
     }
     used = text_append(sizeof(text), used,
-        SDL_snprintf(text, sizeof(text), "Счета / Accounts\n"));
+        SDL_snprintf(text, sizeof(text), "%s\n", T("money.accounts")));
     if(at == 0) {
         used = text_append(sizeof(text), used,
             SDL_snprintf(text + used, sizeof(text) - used,
-                "Счетов нет / No accounts\n"));
+                "%s\n", T("money.no_accounts")));
     }
     for(size_t i = 0; i < an; i++) {
         char amt[48];
-        format_money(amt, sizeof(amt), ar[i].balance_minor, ar[i].exponent);
+        format_money(amt, sizeof(amt), ar[i].balance_minor, ar[i].currency,
+            ar[i].exponent);
         used = text_append(sizeof(text), used,
             SDL_snprintf(text + used, sizeof(text) - used,
                 "%s: %s %s\n", ar[i].name, amt, ar[i].currency));
     }
     if(at > an) {
+        char more[96];
+        ui_fmt_n(more, sizeof(more), "money.more_accounts", (long long)(at - an));
         used = text_append(sizeof(text), used,
-            SDL_snprintf(text + used, sizeof(text) - used,
-                "… ещё %zu / %zu more accounts\n", at - an, at - an));
+            SDL_snprintf(text + used, sizeof(text) - used, "%s\n", more));
     }
     hc_arena_free(&a);
 
@@ -1094,26 +1205,29 @@ static void money_render(void)
     if(net_view_transactions(&q, &a, &tr, &tn, &tt)) {
         used = text_append(sizeof(text), used,
             SDL_snprintf(text + used, sizeof(text) - used,
-                "\nОперации / Transactions\n"));
+                "\n%s\n", T("money.transactions")));
         if(tt == 0) {
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used,
-                    "Операций нет / No transactions\n"));
+                    "%s\n", T("money.no_transactions")));
         }
         for(size_t i = 0; i < tn; i++) {
             char amt[48];
             const char * who = tr[i].payee_id[0] != '\0'
                 ? tr[i].payee_name
                 : (tr[i].origin[0] != '\0' ? tr[i].origin : "—");
-            format_money(amt, sizeof(amt), tr[i].amount_minor, tr[i].exponent);
+            format_money(amt, sizeof(amt), tr[i].amount_minor, tr[i].currency,
+                tr[i].exponent);
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used,
                     "%s  %s  %s %s\n", tr[i].on, who, amt, tr[i].currency));
         }
         if(tt > tn) {
+            char more[96];
+            ui_fmt_n(more, sizeof(more), "money.more_transactions",
+                (long long)(tt - tn));
             used = text_append(sizeof(text), used,
-                SDL_snprintf(text + used, sizeof(text) - used,
-                    "… ещё %zu / %zu more transactions", tt - tn, tt - tn));
+                SDL_snprintf(text + used, sizeof(text) - used, "%s", more));
         }
     }
     hc_arena_free(&a);
@@ -1123,38 +1237,51 @@ static void money_render(void)
     if(net_view_orders(&q, &a, &orows, &on, &ot)) {
         used = text_append(sizeof(text), used,
             SDL_snprintf(text + used, sizeof(text) - used,
-                "\nЗаказы / Orders\n"));
+                "\n%s\n", T("money.orders")));
         if(ot == 0) {
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used,
-                    "Заказов нет / No orders\n"));
+                    "%s\n", T("money.no_orders")));
         }
         for(size_t i = 0; i < on; i++) {
             char amt[48], got[48];
             const char * who = orows[i].supplier_id[0] != '\0'
                 ? orows[i].supplier_name : "—";
             format_money(amt, sizeof(amt), orows[i].total_minor,
-                orows[i].exponent);
+                orows[i].currency, orows[i].exponent);
+            char status_key[64], status_text[64];
+            (void)SDL_snprintf(status_key, sizeof(status_key), "status.%s",
+                orows[i].status);
+            const char *st_text = T(status_key);
+            if(strcmp(st_text, status_key) == 0) {
+                (void)SDL_snprintf(status_text, sizeof(status_text), "%s",
+                    orows[i].status);
+                st_text = status_text;
+            }
             if(orows[i].received_minor != orows[i].total_minor) {
                 format_money(got, sizeof(got), orows[i].received_minor,
-                    orows[i].exponent);
+                    orows[i].currency, orows[i].exponent);
+                char got_text[96];
+                const hc_i18n_arg got_arg[] = { { "amount", got } };
+                ui_fmt(got_text, sizeof(got_text), "money.order_got", got_arg, 1u);
                 used = text_append(sizeof(text), used,
                     SDL_snprintf(text + used, sizeof(text) - used,
-                        "%s  %s  %s  %s %s  (получено/got %s)\n",
-                        orows[i].on, who, orows[i].status, amt,
-                        orows[i].currency, got));
+                        "%s  %s  %s  %s %s  (%s)\n",
+                        orows[i].on, who, st_text, amt,
+                        orows[i].currency, got_text));
             }
             else {
                 used = text_append(sizeof(text), used,
                     SDL_snprintf(text + used, sizeof(text) - used,
                         "%s  %s  %s  %s %s\n", orows[i].on, who,
-                        orows[i].status, amt, orows[i].currency));
+                        st_text, amt, orows[i].currency));
             }
         }
         if(ot > on) {
+            char more[96];
+            ui_fmt_n(more, sizeof(more), "money.more_orders", (long long)(ot - on));
             (void)text_append(sizeof(text), used,
-                SDL_snprintf(text + used, sizeof(text) - used,
-                    "… ещё %zu / %zu more orders", ot - on, ot - on));
+                SDL_snprintf(text + used, sizeof(text) - used, "%s", more));
         }
     }
     hc_arena_free(&a);
@@ -1181,7 +1308,7 @@ static void build_money(lv_obj_t * parent)
     money_lbl = lv_label_create(parent);
     lv_obj_set_width(money_lbl, LV_PCT(100));
     lv_label_set_long_mode(money_lbl, LV_LABEL_LONG_WRAP);
-    lv_timer_create(money_refresh_cb, 500, NULL);
+    ui_timer(money_refresh_cb, 500, NULL);
     money_refresh_cb(NULL);
 }
 
@@ -1194,11 +1321,10 @@ static uint64_t wishes_seen_events;
 
 static const char *wish_status_text(const char *s)
 {
-    if(strcmp(s, "wanted") == 0) return "нужно/wanted";
-    if(strcmp(s, "ordered") == 0) return "заказано/ordered";
-    if(strcmp(s, "received") == 0) return "получено/received";
-    if(strcmp(s, "cancelled") == 0) return "отменено/cancelled";
-    return s;
+    char key[64];
+    (void)SDL_snprintf(key, sizeof(key), "status.%s", s);
+    const char *t = T(key);
+    return strcmp(t, key) == 0 ? s : t;
 }
 
 static void wish_render(void)
@@ -1214,12 +1340,12 @@ static void wish_render(void)
     stock_query_init(&q, 0, 40);
     (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
     if(!net_view_wishes(&q, &a, &rows, &n, &total)) {
-        lv_label_set_text(wish_list_lbl, "Нет данных / No data");
+        lv_label_set_text(wish_list_lbl, T("money.no_data"));
         hc_arena_free(&a);
         return;
     }
     if(total == 0) {
-        lv_label_set_text(wish_list_lbl, "Список пуст / The list is empty");
+        lv_label_set_text(wish_list_lbl, T("wishes.empty"));
         hc_arena_free(&a);
         return;
     }
@@ -1227,10 +1353,13 @@ static void wish_render(void)
     for(size_t i = 0; i < n; i++) {
         const char *st = wish_status_text(rows[i].status);
         if(rows[i].needed_by[0] != '\0') {
+            char by[96];
+            const hc_i18n_arg by_arg[] = { { "date", rows[i].needed_by } };
+            ui_fmt(by, sizeof(by), "wishes.by", by_arg, 1u);
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used,
-                    "[%s] %s — %lld до/by %s\n", st, rows[i].kind_name,
-                    (long long)rows[i].qty, rows[i].needed_by));
+                    "[%s] %s — %lld %s\n", st, rows[i].kind_name,
+                    (long long)rows[i].qty, by));
         }
         else {
             used = text_append(sizeof(text), used,
@@ -1240,9 +1369,10 @@ static void wish_render(void)
         }
     }
     if(total > n) {
+        char more[96];
+        ui_fmt_n(more, sizeof(more), "wishes.more", (long long)(total - n));
         (void)text_append(sizeof(text), used,
-            SDL_snprintf(text + used, sizeof(text) - used,
-                "… ещё %zu / %zu more", total - n, total - n));
+            SDL_snprintf(text + used, sizeof(text) - used, "%s", more));
     }
     hc_arena_free(&a);
     lv_label_set_text(wish_list_lbl, text);
@@ -1270,28 +1400,25 @@ static void wish_add_clicked_cb(lv_event_t * e)
     (void)trim_copy(lv_textarea_get_text(wish_needed_ta), needed_text,
         sizeof(needed_text));
     if(kind_text[0] == '\0' || qty_text[0] == '\0') {
-        lv_label_set_text(wish_status_lbl,
-            "Введите вид и количество / Enter a kind and a quantity");
+        lv_label_set_text(wish_status_lbl, T("wishes.enter_required"));
         return;
     }
     char * end = NULL;
     errno = 0;
     long long qty = strtoll(qty_text, &end, 10);
     if(errno != 0 || end == qty_text || *end != '\0' || qty <= 0) {
-        lv_label_set_text(wish_status_lbl,
-            "Количество должно быть больше нуля / Enter a positive quantity");
+        lv_label_set_text(wish_status_lbl, T("wishes.bad_qty"));
         return;
     }
     hc_view_query q;
     stock_query_init(&q, 0, 1);
     if(!net_view_find_kind(&q, kind_text, kind_id, sizeof(kind_id))) {
-        lv_label_set_text(wish_status_lbl, "Вид не найден / Kind not found");
+        lv_label_set_text(wish_status_lbl, T("wishes.kind_not_found"));
         return;
     }
     if(net_record_wish_add(kind_id, qty,
         needed_text[0] != '\0' ? needed_text : NULL, err, sizeof(err))) {
-        lv_label_set_text(wish_status_lbl,
-            "Пожелание добавлено / Wish added");
+        lv_label_set_text(wish_status_lbl, T("wishes.added"));
         lv_textarea_set_text(wish_kind_ta, "");
         lv_textarea_set_text(wish_qty_ta, "");
         lv_textarea_set_text(wish_needed_ta, "");
@@ -1299,7 +1426,8 @@ static void wish_add_clicked_cb(lv_event_t * e)
     }
     else {
         char why[384];
-        (void)SDL_snprintf(why, sizeof(why), "Не записано / Not recorded: %s", err);
+        const hc_i18n_arg why_args[] = { { "why", err } };
+        ui_fmt(why, sizeof(why), "form.not_recorded", why_args, 1u);
         lv_label_set_text(wish_status_lbl, why);
     }
 }
@@ -1312,14 +1440,14 @@ static void build_wishes(lv_obj_t * parent)
     lv_obj_set_scroll_dir(parent, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
 
-    wish_kind_ta = add_field(parent, "Название вида / Kind", false, NULL);
-    wish_qty_ta = add_field(parent, "Количество / Quantity", true, NULL);
-    wish_needed_ta = add_field(parent, "Нужно к дате / Needed by (YYYY-MM-DD)",
+    wish_kind_ta = add_field(parent, T("wishes.kind"), false, NULL);
+    wish_qty_ta = add_field(parent, T("wishes.qty"), true, NULL);
+    wish_needed_ta = add_field(parent, T("wishes.needed_by"),
         false, NULL);
     lv_obj_t * add = lv_button_create(parent);
     lv_obj_set_width(add, LV_PCT(100));
     lv_obj_t * add_label = lv_label_create(add);
-    lv_label_set_text(add_label, "Добавить / Add");
+    lv_label_set_text(add_label, T("wishes.add"));
     lv_obj_center(add_label);
     lv_obj_add_event_cb(add, wish_add_clicked_cb, LV_EVENT_CLICKED, NULL);
     bridge_group_add(add);
@@ -1327,15 +1455,14 @@ static void build_wishes(lv_obj_t * parent)
     lv_obj_set_width(wish_status_lbl, LV_PCT(100));
     lv_label_set_long_mode(wish_status_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(wish_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_label_set_text(wish_status_lbl,
-        "Введите вид, количество и дату / Enter a kind, a quantity and a date");
+    lv_label_set_text(wish_status_lbl, T("wishes.enter"));
     lv_obj_t * cap = lv_label_create(parent);
-    lv_label_set_text(cap, "Список / List");
+    lv_label_set_text(cap, T("wishes.list"));
     lv_obj_set_style_text_color(cap, lv_palette_main(LV_PALETTE_GREY), 0);
     wish_list_lbl = lv_label_create(parent);
     lv_obj_set_width(wish_list_lbl, LV_PCT(100));
     lv_label_set_long_mode(wish_list_lbl, LV_LABEL_LONG_WRAP);
-    lv_timer_create(wishes_refresh_cb, 500, NULL);
+    ui_timer(wishes_refresh_cb, 500, NULL);
     wishes_refresh_cb(NULL);
 }
 
@@ -1353,11 +1480,7 @@ static void build_photo(lv_obj_t * parent)
     lv_obj_t * cap = lv_label_create(parent);
     lv_label_set_long_mode(cap, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(cap, LV_PCT(100));
-    lv_label_set_text(cap,
-        "Фотография декодируется из PNG и стоит рядом с формой "
-        "(вкладка «Ввод»); текст — латиница и кириллица.\n"
-        "The photograph decodes from PNG and stands beside the form "
-        "(the \"Entry\" tab); the text is Latin and Cyrillic.");
+    lv_label_set_text(cap, T("photo.caption"));
 }
 
 /* ---------------- sync (spike 2, 12 §13.2) ----------------
@@ -1373,8 +1496,8 @@ static lv_obj_t *sync_status, *sync_peers, *sync_log;
 static lv_obj_t *aggr_btn, *aggr_lbl, *aggr_warn;
 static lv_obj_t *clock_warn_lbl, *clock_row, *clock_repair_btn;
 static lv_obj_t *backup_file_ta, *backup_pass_ta, *backup_status_lbl;
-#define AGGR_TEXT "Сеть\nAggressive"
-#define AGGR_CONFIRM "Точно?\nConfirm"
+#define AGGR_TEXT T("sync.aggressive")
+#define AGGR_CONFIRM T("sync.aggressive_confirm")
 
 static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
 {
@@ -1385,18 +1508,20 @@ static bool clock_warning_text(const hc_net_status *st, char *out, size_t cap)
         const bool local = st->clock_skew_ms < 0;
         const int64_t mag = local ? -st->clock_skew_ms : st->clock_skew_ms;
         const long long mins = (long long)((mag + 59999) / 60000);
-        used = text_append(cap, used, SDL_snprintf(out, cap,
-            local ? "Часы этого устройства спешат примерно на %lld мин.\n"
-                    "This device's clock is ahead by about %lld min.\n"
-                  : "Часы другого устройства спешат примерно на %lld мин.\n"
-                    "Another device's clock is ahead by about %lld min.\n",
-            mins, mins));
+        char line[160], num[32];
+        (void)SDL_snprintf(num, sizeof(num), "%lld", mins);
+        const hc_i18n_arg ca[] = { { "n", num } };
+        ui_fmt(line, sizeof(line), local ? "sync.clock_local" : "sync.clock_peer",
+            ca, 1u);
+        used = text_append(cap, used, SDL_snprintf(out, cap, "%s\n", line));
     }
     if(st->future_events > 0 && used < cap - 1u) {
+        char line[200], num[32];
+        (void)SDL_snprintf(num, sizeof(num), "%zu", st->future_events);
+        const hc_i18n_arg fa[] = { { "n", num } };
+        ui_fmt(line, sizeof(line), "sync.future_events", fa, 1u);
         used = text_append(cap, used, SDL_snprintf(out + used, cap - used,
-            "Событий с будущей меткой времени: %zu; исправьте время и нажмите «Исправить».\n"
-            "Future-stamped events: %zu; fix the clock, then press Repair.\n",
-            st->future_events, st->future_events));
+            "%s\n", line));
     }
     return used > 0;
 }
@@ -1466,13 +1591,11 @@ static void backup_clicked_cb(lv_event_t * e)
     (void)trim_copy(lv_textarea_get_text(backup_file_ta), file, sizeof(file));
     (void)trim_copy(lv_textarea_get_text(backup_pass_ta), pass, sizeof(pass));
     if(file[0] == '\0') {
-        lv_label_set_text(backup_status_lbl,
-            "Введите имя файла / Enter a file name");
+        lv_label_set_text(backup_status_lbl, T("sync.enter_file"));
         return;
     }
     if(pass[0] == '\0') {
-        lv_label_set_text(backup_status_lbl,
-            "Введите пароль / Enter a passphrase");
+        lv_label_set_text(backup_status_lbl, T("sync.enter_pass"));
         return;
     }
     if(which == 0) {
@@ -1483,8 +1606,7 @@ static void backup_clicked_cb(lv_event_t * e)
     }
     lv_textarea_set_text(backup_pass_ta, "");
     lv_label_set_text(backup_status_lbl, which == 0
-        ? "Экспорт запрошен; результат в журнале / Export requested; see the log"
-        : "Импорт запрошен; результат в журнале / Import requested; see the log");
+        ? T("sync.export_requested") : T("sync.import_requested"));
 }
 
 static lv_obj_t * backup_button(lv_obj_t * parent, const char * text,
@@ -1518,14 +1640,22 @@ static void sync_refresh_cb(lv_timer_t * t)
     hc_net_status st;
     net_status(&st);
     char text[1400];
+    char addr_cap[96], num[32];
+    (void)SDL_snprintf(num, sizeof(num), "%u", (unsigned)st.n_addr);
+    const hc_i18n_arg aa[] = { { "n", num } };
+    ui_fmt(addr_cap, sizeof(addr_cap), "sync.address_count", aa, 1u);
     size_t used = (size_t)SDL_snprintf(text, sizeof(text),
-        "Устройство / Device  %.12s…\n"
-        "Ключ / Key  %s\n"
-        "Слушатель / Listener  %s%s\n"
-        "Батарея / Battery  %s\n"
-        "Адреса / Addresses (%u)\n",
-        st.dev, st.key_fp, st.running ? "up" : "DOWN", st.foreground ? ", in front" : "",
-        st.battery_exempt ? "exempt from optimisation" : "NOT exempt", (unsigned)st.n_addr);
+        "%s  %.12s…\n"
+        "%s  %s\n"
+        "%s  %s%s\n"
+        "%s  %s\n"
+        "%s (%u)\n",
+        T("sync.device"), st.dev, T("sync.key"), st.key_fp,
+        T("sync.listener"), st.running ? "up" : T("sync.down"),
+        st.foreground ? T("sync.in_front") : "",
+        T("sync.battery"),
+        st.battery_exempt ? T("sync.battery_exempt") : T("sync.battery_not_exempt"),
+        T("sync.addresses"), (unsigned)st.n_addr);
     for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR && used < sizeof(text); i++) {
         int n = SDL_snprintf(text + used, sizeof(text) - used, "%s\n", st.addr[i]);
         if(n < 0) break;
@@ -1533,18 +1663,25 @@ static void sync_refresh_cb(lv_timer_t * t)
         if(used > sizeof(text)) used = sizeof(text);
     }
     if(used < sizeof(text)) {
+        char search_asked[96], asked_num[32];
+        (void)SDL_snprintf(asked_num, sizeof(asked_num), "%u", st.search_asked);
+        const hc_i18n_arg sa[] = { { "n", asked_num } };
+        ui_fmt(search_asked, sizeof(search_asked), "sync.asked", sa, 1u);
         used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
-            "События / Events  %u total, %u own\n"
-            "Синхронизации / Sessions  %u ok, %u failed\n"
+            "%s  %u %s, %u %s\n"
+            "%s  %u %s, %u %s\n"
             "Last  %s, in %u out %u, %u ms\n"
             "Knocks %u sent, %u received; announces %u; answers %u; bad %u\n"
             "Received by group %u, broadcast %u, unicast %u\n"
-            "Search %s (%u asked)",
-            (unsigned)st.events, (unsigned)st.own_events, st.syncs, st.sessions_failed,
-            st.last_peer, st.last_in, st.last_out, st.last_ms,
+            "%s %s (%s)",
+            T("sync.events"), (unsigned)st.events, T("sync.total"),
+            (unsigned)st.own_events, T("sync.own"),
+            T("sync.sessions"), st.syncs, T("sync.ok"), st.sessions_failed,
+            T("sync.failed"), st.last_peer, st.last_in, st.last_out, st.last_ms,
             st.knocks_sent, st.knocks_rcvd, st.announces_sent, st.answers_rcvd,
             st.datagrams_bad, st.rx_mcast, st.rx_bcast, st.rx_ucast,
-            st.searching ? "on" : "off", st.search_asked);
+            T("sync.search"), st.searching ? T("sync.on") : T("sync.off"),
+            search_asked);
     }
     lv_label_set_text(sync_status, text);
     lv_label_set_text(sync_peers, st.peers_text);
@@ -1596,8 +1733,8 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_pad_all(clock_row, 0, 0);
     lv_obj_set_flex_flow(clock_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(clock_row, 6, 0);
-    lv_obj_t *clock_set_btn = sync_button(clock_row, "Настройки\nвремени", 'T');
-    clock_repair_btn = sync_button(clock_row, "Исправить\nRepair", 'R');
+    lv_obj_t *clock_set_btn = sync_button(clock_row, T("sync.time_settings"), 'T');
+    clock_repair_btn = sync_button(clock_row, T("sync.repair"), 'R');
     lv_obj_set_width(clock_set_btn, LV_PCT(48));
     lv_obj_set_width(clock_repair_btn, LV_PCT(48));
     lv_obj_set_hidden(clock_row, true);
@@ -1609,9 +1746,9 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_pad_all(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 6, 0);
-    (void)sync_button(row, "Анонс\nAnnounce", 'a');
-    (void)sync_button(row, "Стук\nKnock", 'k');
-    (void)sync_button(row, "Поиск\nSearch", 's');
+    (void)sync_button(row, T("sync.announce"), 'a');
+    (void)sync_button(row, T("sync.knock"), 'k');
+    (void)sync_button(row, T("sync.search"), 's');
 
     lv_obj_t * row2 = lv_obj_create(parent);
     lv_obj_set_size(row2, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1620,8 +1757,8 @@ static void build_sync(lv_obj_t * parent)
     lv_obj_set_style_pad_all(row2, 0, 0);
     lv_obj_set_flex_flow(row2, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row2, 6, 0);
-    (void)sync_button(row2, "+10\nсобытий", '1');
-    (void)sync_button(row2, "+500\nсобытий", '5');
+    (void)sync_button(row2, T("sync.more_events"), '1');
+    (void)sync_button(row2, T("sync.more_events_big"), '5');
     aggr_btn = lv_button_create(row2);
     lv_obj_set_size(aggr_btn, LV_PCT(31), 52);
     aggr_lbl = lv_label_create(aggr_btn);
@@ -1631,51 +1768,48 @@ static void build_sync(lv_obj_t * parent)
     bridge_group_add(aggr_btn);
     lv_obj_set_hidden(aggr_btn, true);
     aggr_warn = lv_label_create(parent);
-    lv_label_set_text(aggr_warn,
-        "Полный поиск спрашивает все адреса своей сети; подтвердите вторым нажатием.\n"
-        "Asks every address of your own network; press again to confirm.");
+    lv_label_set_text(aggr_warn, T("sync.aggressive_warn"));
     lv_obj_set_width(aggr_warn, LV_PCT(100));
     lv_label_set_long_mode(aggr_warn, LV_LABEL_LONG_WRAP);
     lv_obj_set_hidden(aggr_warn, true);
 
     lv_obj_t * bcap = lv_label_create(parent);
-    lv_label_set_text(bcap, "Резервная копия / Backup");
+    lv_label_set_text(bcap, T("sync.backup"));
     lv_obj_set_style_text_color(bcap, lv_palette_main(LV_PALETTE_GREY), 0);
     lv_obj_t * bf_cap = lv_label_create(parent);
-    lv_label_set_text(bf_cap, "Файл / File");
+    lv_label_set_text(bf_cap, T("sync.file"));
     char today[11], default_file[64];
     plat_today(today);
     (void)SDL_snprintf(default_file, sizeof(default_file), "backup-%s.hcb", today);
     backup_file_ta = sync_textarea(parent, default_file, 199);
     lv_obj_t * bp_cap = lv_label_create(parent);
-    lv_label_set_text(bp_cap, "Пароль / Passphrase");
+    lv_label_set_text(bp_cap, T("sync.passphrase"));
     backup_pass_ta = sync_textarea(parent, NULL, 63);
     lv_textarea_set_password_mode(backup_pass_ta, true);
     lv_obj_t * brow = sync_row(parent);
-    (void)backup_button(brow, "Экспорт\nExport", 0);
-    (void)backup_button(brow, "Импорт\nImport", 1);
+    (void)backup_button(brow, T("sync.export"), 0);
+    (void)backup_button(brow, T("sync.import"), 1);
     backup_status_lbl = lv_label_create(parent);
     lv_obj_set_width(backup_status_lbl, LV_PCT(100));
     lv_label_set_long_mode(backup_status_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(backup_status_lbl, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_label_set_text(backup_status_lbl,
-        "Копия пишется в каталог приложения / The copy goes to the app's directory");
+    lv_label_set_text(backup_status_lbl, T("sync.backup_note"));
 
     lv_obj_t * cap = lv_label_create(parent);
-    lv_label_set_text(cap, "Устройства / Peers");
+    lv_label_set_text(cap, T("sync.peers"));
     lv_obj_set_style_text_color(cap, lv_palette_main(LV_PALETTE_GREY), 0);
     sync_peers = lv_label_create(parent);
     lv_label_set_long_mode(sync_peers, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sync_peers, LV_PCT(100));
 
     lv_obj_t * cap2 = lv_label_create(parent);
-    lv_label_set_text(cap2, "Журнал / Log");
+    lv_label_set_text(cap2, T("sync.log"));
     lv_obj_set_style_text_color(cap2, lv_palette_main(LV_PALETTE_GREY), 0);
     sync_log = lv_label_create(parent);
     lv_label_set_long_mode(sync_log, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sync_log, LV_PCT(100));
 
-    lv_timer_create(sync_refresh_cb, 1000, NULL);
+    ui_timer(sync_refresh_cb, 1000, NULL);
     sync_refresh_cb(NULL);
 }
 
@@ -1697,13 +1831,14 @@ static void pair_offer_cb(lv_event_t * e)
     char code[HC_PAIR_CODE_DIGITS + 1u];
     if(net_pair_offer(code)) {
         char text[96];
-        (void)SDL_snprintf(text, sizeof(text), "Код / Code: %s", code);
+        const hc_i18n_arg ca[] = { { "code", code } };
+        ui_fmt(text, sizeof(text), "pair.code", ca, 1u);
         lv_label_set_text(pair_offer_lbl, text);
         pair_answered = false;
-        pair_set_status("Оффер открыт на 5 минут / Offer open for 5 minutes");
+        pair_set_status(T("pair.offer_open"));
     }
     else {
-        pair_set_status("Не удалось открыть оффер / Could not open the offer");
+        pair_set_status(T("pair.offer_failed"));
     }
 }
 
@@ -1712,11 +1847,11 @@ static void pair_cancel_cb(lv_event_t * e)
     (void)e;
     net_pair_cancel();
     pair_answered = false;
-    lv_label_set_text(pair_offer_lbl, "Код / Code: —");
-    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_label_set_text(pair_offer_lbl, T("pair.code_none"));
+    lv_label_set_text(pair_safety_lbl, T("pair.safety_none"));
     lv_obj_set_hidden(pair_match_btn, true);
     lv_obj_set_hidden(pair_reject_btn, true);
-    pair_set_status("Отменено / Cancelled");
+    pair_set_status(T("pair.cancelled"));
 }
 
 static void pair_request_cb(lv_event_t * e)
@@ -1726,19 +1861,19 @@ static void pair_request_cb(lv_event_t * e)
     const char *code = lv_textarea_get_text(pair_code_ta);
     struct in_addr addr;
     if(inet_pton(AF_INET, ip, &addr) != 1) {
-        pair_set_status("Введите IPv4 устройства-оффера / Enter the offerer's IPv4 address");
+        pair_set_status(T("pair.bad_ip"));
         return;
     }
     if(SDL_strlen(code) != HC_PAIR_CODE_DIGITS) {
-        pair_set_status("Введите шестизначный код / Enter the six-digit code");
+        pair_set_status(T("pair.bad_code"));
         return;
     }
     net_pair_request(ntohl(addr.s_addr), code);
     pair_answered = false;
-    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_label_set_text(pair_safety_lbl, T("pair.safety_none"));
     lv_obj_set_hidden(pair_match_btn, true);
     lv_obj_set_hidden(pair_reject_btn, true);
-    pair_set_status("Запрос отправлен; сверьте код безопасности / Request sent; compare the safety number");
+    pair_set_status(T("pair.request_sent"));
 }
 
 static void pair_answer_cb(lv_event_t * e)
@@ -1748,9 +1883,7 @@ static void pair_answer_cb(lv_event_t * e)
     net_pair_answer(match);
     lv_obj_set_hidden(pair_match_btn, true);
     lv_obj_set_hidden(pair_reject_btn, true);
-    pair_set_status(match
-        ? "Номера совпали; ждём подтверждения на другом устройстве / Match confirmed here; awaiting the other device"
-        : "Отклонено / Rejected");
+    pair_set_status(match ? T("pair.matched_await") : T("pair.rejected"));
 }
 
 static void pair_refresh_cb(lv_timer_t * t)
@@ -1761,8 +1894,7 @@ static void pair_refresh_cb(lv_timer_t * t)
     size_t used;
 
     net_status(&st);
-    used = (size_t)SDL_snprintf(addrs, sizeof(addrs),
-        "Адрес этого устройства / This device's address:");
+    used = (size_t)SDL_snprintf(addrs, sizeof(addrs), "%s", T("pair.address"));
     for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR && used < sizeof(addrs); i++) {
         int n = SDL_snprintf(addrs + used, sizeof(addrs) - used, " %s", st.addr[i]);
         if(n < 0) break;
@@ -1783,13 +1915,14 @@ static void pair_refresh_cb(lv_timer_t * t)
     char safety[HC_SAFETY_TEXT + 1u];
     if(net_pair_safety(safety)) {
         char text[128];
-        (void)SDL_snprintf(text, sizeof(text), "Код безопасности / Safety number:\n%s", safety);
+        const hc_i18n_arg sa[] = { { "safety", safety } };
+        ui_fmt(text, sizeof(text), "pair.safety", sa, 1u);
         lv_label_set_text(pair_safety_lbl, text);
         lv_obj_set_hidden(pair_match_btn, pair_answered);
         lv_obj_set_hidden(pair_reject_btn, pair_answered);
     }
     else {
-        lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+        lv_label_set_text(pair_safety_lbl, T("pair.safety_none"));
         lv_obj_set_hidden(pair_match_btn, true);
         lv_obj_set_hidden(pair_reject_btn, true);
     }
@@ -1831,12 +1964,12 @@ static void build_pairing(lv_obj_t * parent)
     pair_status_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_status_lbl, LV_PCT(100));
     lv_label_set_long_mode(pair_status_lbl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(pair_status_lbl, "Спаривание двух устройств / Pair two devices");
+    lv_label_set_text(pair_status_lbl, T("pair.title"));
 
     pair_addr_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_addr_lbl, LV_PCT(100));
     lv_label_set_long_mode(pair_addr_lbl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(pair_addr_lbl, "Адрес этого устройства / This device's address: —");
+    lv_label_set_text(pair_addr_lbl, T("pair.address"));
 
     pair_clock_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_clock_lbl, LV_PCT(100));
@@ -1845,11 +1978,11 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_hidden(pair_clock_lbl, true);
 
     lv_obj_t * offer_cap = lv_label_create(parent);
-    lv_label_set_text(offer_cap, "На этом устройстве / On this device");
+    lv_label_set_text(offer_cap, T("pair.on_this"));
     lv_obj_set_style_text_color(offer_cap, lv_palette_main(LV_PALETTE_GREY), 0);
     pair_offer_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_offer_lbl, LV_PCT(100));
-    lv_label_set_text(pair_offer_lbl, "Код / Code: —");
+    lv_label_set_text(pair_offer_lbl, T("pair.code_none"));
     lv_obj_t * offer_row = lv_obj_create(parent);
     lv_obj_set_size(offer_row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(offer_row, 0, 0);
@@ -1857,23 +1990,23 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_style_pad_all(offer_row, 0, 0);
     lv_obj_set_flex_flow(offer_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(offer_row, 6, 0);
-    (void)pair_button(offer_row, "Предложить\nOffer", pair_offer_cb, NULL);
-    (void)pair_button(offer_row, "Отменить\nCancel", pair_cancel_cb, NULL);
+    (void)pair_button(offer_row, T("pair.offer"), pair_offer_cb, NULL);
+    (void)pair_button(offer_row, T("pair.cancel"), pair_cancel_cb, NULL);
 
     lv_obj_t * req_cap = lv_label_create(parent);
-    lv_label_set_text(req_cap, "Подключиться к офферу / Join an offer");
+    lv_label_set_text(req_cap, T("pair.join"));
     lv_obj_set_style_text_color(req_cap, lv_palette_main(LV_PALETTE_GREY), 0);
     pair_ip_ta = pair_textarea(parent, "0123456789.", 15);
     pair_code_ta = pair_textarea(parent, "0123456789", HC_PAIR_CODE_DIGITS);
-    (void)pair_button(parent, "Запросить\nRequest", pair_request_cb, NULL);
+    (void)pair_button(parent, T("pair.request"), pair_request_cb, NULL);
 
     lv_obj_t * safety_cap = lv_label_create(parent);
-    lv_label_set_text(safety_cap, "Сверьте цифры на обоих экранах / Compare on both screens");
+    lv_label_set_text(safety_cap, T("pair.compare"));
     lv_obj_set_style_text_color(safety_cap, lv_palette_main(LV_PALETTE_GREY), 0);
     pair_safety_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_safety_lbl, LV_PCT(100));
     lv_label_set_long_mode(pair_safety_lbl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(pair_safety_lbl, "Код безопасности / Safety number: —");
+    lv_label_set_text(pair_safety_lbl, T("pair.safety_none"));
     lv_obj_t * answer_row = lv_obj_create(parent);
     lv_obj_set_size(answer_row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_border_width(answer_row, 0, 0);
@@ -1881,13 +2014,13 @@ static void build_pairing(lv_obj_t * parent)
     lv_obj_set_style_pad_all(answer_row, 0, 0);
     lv_obj_set_flex_flow(answer_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(answer_row, 6, 0);
-    pair_match_btn = pair_button(answer_row, "Совпало\nMatch", pair_answer_cb,
+    pair_match_btn = pair_button(answer_row, T("pair.match"), pair_answer_cb,
         (void *)(uintptr_t)1);
-    pair_reject_btn = pair_button(answer_row, "Не совпало\nReject", pair_answer_cb, NULL);
+    pair_reject_btn = pair_button(answer_row, T("pair.reject"), pair_answer_cb, NULL);
     lv_obj_set_hidden(pair_match_btn, true);
     lv_obj_set_hidden(pair_reject_btn, true);
 
-    lv_timer_create(pair_refresh_cb, 300, NULL);
+    ui_timer(pair_refresh_cb, 300, NULL);
     pair_refresh_cb(NULL);
 }
 
@@ -1909,8 +2042,41 @@ static void scroll_timer_cb(lv_timer_t * t)
     lv_obj_scroll_by(list_obj, 0, -8, LV_ANIM_OFF);
 }
 
+static bool ui_loaded;
+
+static void lang_toggle_cb(lv_event_t * e)
+{
+    (void)e;
+    (void)SDL_snprintf(ui_locale, sizeof(ui_locale), "%s",
+        strcmp(ui_locale, "ru") == 0 ? "en" : "ru");
+    ui_locale_save();
+    ui_i18n_apply();
+    ui_timers_clear();
+    bridge_group_clear();
+    hc_arena_free(&stock_arena);
+    memset(&stock_arena, 0, sizeof(stock_arena));
+    hc_arena_free(&detail_arena);
+    memset(&detail_arena, 0, sizeof(detail_arena));
+    stock_rows = NULL;
+    stock_n = stock_total = stock_start = 0;
+    stock_seen_valid = false;
+    money_seen_valid = false;
+    wishes_seen_valid = false;
+    detail_id[0] = '\0';
+    detail_title[0] = '\0';
+    detail_unit[0] = '\0';
+    aggr_armed = false;
+    pair_answered = false;
+    lv_obj_clean(lv_screen_active());
+    screens_build();
+}
+
 void screens_build(void)
 {
+    if(!ui_loaded) {
+        ui_locale_load();
+        ui_loaded = true;
+    }
     lv_obj_t * scr = lv_screen_active();
     if(bridge_font_body() != NULL) {
         lv_obj_set_style_text_font(scr, bridge_font_body(), 0);
@@ -1921,33 +2087,33 @@ void screens_build(void)
     tabs_tv = tv;
 
     uint32_t t0 = (uint32_t)SDL_GetTicks();
-    list_obj = build_list(lv_tabview_add_tab(tv, "Склад / Stock"));
+    list_obj = build_list(lv_tabview_add_tab(tv, T("tab.stock")));
     SDL_Log("build_list %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_form(lv_tabview_add_tab(tv, "Ввод / Entry"));
+    build_form(lv_tabview_add_tab(tv, T("tab.entry")));
     SDL_Log("build_form %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_money(lv_tabview_add_tab(tv, "Деньги / Money"));
+    build_money(lv_tabview_add_tab(tv, T("tab.money")));
     SDL_Log("build_money %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_wishes(lv_tabview_add_tab(tv, "Нужно / Wishes"));
+    build_wishes(lv_tabview_add_tab(tv, T("tab.wishes")));
     SDL_Log("build_wishes %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_photo(lv_tabview_add_tab(tv, "Фото / Photo"));
+    build_photo(lv_tabview_add_tab(tv, T("tab.photo")));
     SDL_Log("build_photo %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_sync(lv_tabview_add_tab(tv, "Синхронизация / Sync"));
+    build_sync(lv_tabview_add_tab(tv, T("tab.sync")));
     SDL_Log("build_sync %u ms", (uint32_t)SDL_GetTicks() - t0);
     t0 = (uint32_t)SDL_GetTicks();
-    build_pairing(lv_tabview_add_tab(tv, "Пары / Pairing"));
+    build_pairing(lv_tabview_add_tab(tv, T("tab.pairing")));
     SDL_Log("build_pairing %u ms", (uint32_t)SDL_GetTicks() - t0);
 
     if(SDL_getenv("HC_AUTOSCROLL") != NULL) {
         scroll_ticks_left = SCROLL_TICKS;
-        lv_timer_create(scroll_timer_cb, 50, NULL);
+        ui_timer(scroll_timer_cb, 50, NULL);
     }
     if(SDL_getenv("HC_AUTOTABS") != NULL) {
-        lv_timer_create(tabs_timer_cb, 600, NULL);
+        ui_timer(tabs_timer_cb, 600, NULL);
         SDL_Log("auto tab cycle on");
     }
 }

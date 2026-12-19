@@ -25,6 +25,7 @@ lv_font_t * bridge_font_title(void);
 
 /* Put a focusable widget into the keyboard navigation group. */
 void bridge_group_add(lv_obj_t * obj);
+void bridge_group_clear(void);
 
 /* Register on editable widgets (LV_EVENT_ALL): shows and hides the system
  * keyboard when focus enters and leaves. */
