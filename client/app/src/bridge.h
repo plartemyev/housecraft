@@ -22,6 +22,7 @@ uint32_t tick_cb(void);
 /* The DejaVu fonts; NULL falls back to the built-in Latin font. */
 lv_font_t * bridge_font_body(void);
 lv_font_t * bridge_font_title(void);
+lv_font_t * bridge_font_tab(void);
 
 /* Put a focusable widget into the keyboard navigation group. */
 void bridge_group_add(lv_obj_t * obj);

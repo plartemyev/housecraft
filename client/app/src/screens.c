@@ -3541,11 +3541,41 @@ void screens_build(void)
     build_pairing(lv_tabview_add_tab(tv, T("tab.pairing")));
     SDL_Log("build_pairing %u ms", (uint32_t)SDL_GetTicks() - t0);
 
-    if(SDL_getenv("HC_AUTOSCROLL") != NULL) {
+    /* nine tabs in 360 logical pixels: a 10 px font, no button padding and
+     * clipping the label to its cell keeps every tab name readable */
+    lv_obj_t * tabbar = lv_tabview_get_tab_bar(tv);
+    if(tabbar != NULL) {
+        lv_obj_set_style_pad_all(tabbar, 0, 0);
+        lv_obj_set_style_pad_column(tabbar, 0, 0);
+        if(bridge_font_tab() != NULL) {
+            lv_obj_set_style_text_font(tabbar, bridge_font_tab(), 0);
+        }
+        for(int32_t i = 0; i < 9; i++) {
+            lv_obj_t * btn = lv_tabview_get_tab_button(tv, i);
+            if(btn == NULL) continue;
+            lv_obj_set_style_pad_all(btn, 0, 0);
+            lv_obj_set_style_pad_hor(btn, 1, 0);
+            lv_obj_t * lbl = lv_obj_get_child(btn, 0);
+            if(lbl != NULL) {
+                lv_obj_set_width(lbl, LV_PCT(100));
+                lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+                lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+            }
+        }
+    }
+
+    /* the Android manifest carries SDL_ENV.HC_AUTOSCROLL=0, which SDL
+     * turns into an environment variable whose value is "0": the switch
+     * must test the value, not just presence, or every phone starts
+     * scrolling its list to the bottom by itself */
+    const char *autoscroll = SDL_getenv("HC_AUTOSCROLL");
+    if(autoscroll != NULL && autoscroll[0] != '\0'
+        && strcmp(autoscroll, "0") != 0) {
         scroll_ticks_left = SCROLL_TICKS;
         ui_timer(scroll_timer_cb, 50, NULL);
     }
-    if(SDL_getenv("HC_AUTOTABS") != NULL) {
+    const char *autotabs = SDL_getenv("HC_AUTOTABS");
+    if(autotabs != NULL && autotabs[0] != '\0' && strcmp(autotabs, "0") != 0) {
         ui_timer(tabs_timer_cb, 600, NULL);
         SDL_Log("auto tab cycle on");
     }

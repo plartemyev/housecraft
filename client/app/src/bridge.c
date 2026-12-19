@@ -41,6 +41,7 @@ static lv_group_t * group;
 
 static lv_font_t * font_body;   /* DejaVu Sans 18: Latin and Cyrillic */
 static lv_font_t * font_title;  /* DejaVu Sans 24 */
+static lv_font_t * font_tab;    /* DejaVu Sans 10: the nine tabs fit 360 px */
 
 /* Keyboard events arrive as SDL events; the keypad read callback drains
  * this ring buffer. SDL_AppEvent and the read callback run on one thread. */
@@ -480,11 +481,13 @@ bool bridge_open(void)
     fs_register();
     font_body = font_open(18);
     font_title = font_open(24);
+    font_tab = font_open(10);
     /* DejaVu has no glyphs for LVGL's symbols (the dropdown arrow and
      * friends live in the private-use area); the built-in Montserrat
      * carries them, chained as the fallback. */
     if(font_body != NULL) font_body->fallback = &lv_font_montserrat_14;
     if(font_title != NULL) font_title->fallback = &lv_font_montserrat_14;
+    if(font_tab != NULL) font_tab->fallback = &lv_font_montserrat_14;
 
     /* Re-init the default theme with our font: the theme carries font_normal
      * to every widget (the tab bar, labels, buttons), which a style on the
@@ -560,6 +563,7 @@ void bridge_close(void)
 {
     if(font_body != NULL) lv_tiny_ttf_destroy(font_body);
     if(font_title != NULL) lv_tiny_ttf_destroy(font_title);
+    if(font_tab != NULL) lv_tiny_ttf_destroy(font_tab);
     free(font_data);
     font_data = NULL;
     font_data_size = 0;
@@ -586,6 +590,11 @@ lv_font_t * bridge_font_body(void)
 lv_font_t * bridge_font_title(void)
 {
     return font_title;
+}
+
+lv_font_t * bridge_font_tab(void)
+{
+    return font_tab;
 }
 
 void bridge_group_add(lv_obj_t * obj)

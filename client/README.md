@@ -493,6 +493,20 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
+- **Device acceptance, first pass (2026-12-20, not finished).** Fresh APKs
+  of this build were installed on the baseline phone and the Android 16
+  guest. The Stock tab's blank first paint on Android was a buried lab
+  switch: the manifest's `SDL_ENV.HC_AUTOSCROLL=0` reaches the process as a
+  non-NULL environment value `"0"`, and the old presence test started the
+  three-second autoscroll timer on every Android start, scrolling the page
+  to empty space at once. The switches now test the value; the nine tabs
+  also share a 10 px tab font with clipped labels so their names fit the
+  360-pixel bar. Still open on devices: the first pairing between the two
+  fresh installs matched safety numbers but the handshake refused the peer
+  signature; the guest's LAN interface lost its static address across a
+  reboot; and a day's shopping with no hub, a late-delivery order through
+  the UI, the backup share sheet/scheduled export and a bundle between two
+  installations have not yet been exercised end to end.
 - **ICU4C in the Android build (2026-12-20).** `third_party/icu.sh` builds
   the host and both Android ABIs cleanly; the cross build's shell variables
   no longer collide with the host install prefix. The linked and signed
