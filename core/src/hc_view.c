@@ -764,6 +764,86 @@ bool hc_view_find_location(hc_store *s, const char *text, char *id, size_t cap)
 	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
 }
 
+static bool find_lot_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *batch = hc_stmt_text(st, 1);
+
+	if(id == NULL || batch == NULL) {
+		return true;
+	}
+	if(fold_equal(id, c->qfold)) {
+		find_consider(c, id, 0);
+	}
+	else if(batch[0] != '\0' && fold_equal(batch, c->qfold)) {
+		find_consider(c, id, 1);
+	}
+	return true;
+}
+
+bool hc_view_find_lot(hc_store *s, const char *kind_id, const char *text,
+	char *id, size_t cap)
+{
+	static const char SQL[] =
+		"SELECT id, COALESCE(batch_code, '') FROM lot"
+		" WHERE kind_id = ?1 AND deleted_at IS NULL ORDER BY id";
+	find_ctx c;
+	const char *args[1] = { kind_id };
+
+	assert(s != NULL);
+	assert(kind_id != NULL);
+	assert(text != NULL);
+	assert(id != NULL);
+	memset(&c, 0, sizeof(c));
+	c.best_rank = VIEW_RANK_NONE;
+	if(!fold_utf8(text, c.qfold, sizeof(c.qfold))
+		|| !hc_store_read(s, SQL, args, 1u, find_lot_row, &c)) {
+		return false;
+	}
+	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+}
+
+static bool find_unit_row(void *v, hc_stmt *st)
+{
+	find_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *serial = hc_stmt_text(st, 1);
+
+	if(id == NULL || serial == NULL) {
+		return true;
+	}
+	if(fold_equal(id, c->qfold)) {
+		find_consider(c, id, 0);
+	}
+	else if(serial[0] != '\0' && fold_equal(serial, c->qfold)) {
+		find_consider(c, id, 1);
+	}
+	return true;
+}
+
+bool hc_view_find_unit(hc_store *s, const char *kind_id, const char *text,
+	char *id, size_t cap)
+{
+	static const char SQL[] =
+		"SELECT id, COALESCE(serial, '') FROM unit"
+		" WHERE kind_id = ?1 AND deleted_at IS NULL ORDER BY id";
+	find_ctx c;
+	const char *args[1] = { kind_id };
+
+	assert(s != NULL);
+	assert(kind_id != NULL);
+	assert(text != NULL);
+	assert(id != NULL);
+	memset(&c, 0, sizeof(c));
+	c.best_rank = VIEW_RANK_NONE;
+	if(!fold_utf8(text, c.qfold, sizeof(c.qfold))
+		|| !hc_store_read(s, SQL, args, 1u, find_unit_row, &c)) {
+		return false;
+	}
+	return c.best_id[0] != '\0' && copy_str(id, cap, c.best_id);
+}
+
 /* ─────────────────────────── accounts and the inbox ─────────────────────────── */
 
 typedef struct {

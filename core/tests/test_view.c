@@ -3,7 +3,8 @@
  * kind stock levels and unit counts, pages and totals, lookup by name,
  * alias and code, counts, receipts, write-offs and moves that check their
  * references and fold, where a kind is (stock levels, lots and units),
- * accounts, the inbox, and a one-item purchase written as one group.
+ * accounts, the inbox, a one-item purchase written as one group, and the
+ * lookup, opening and moving of lots and units.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +40,7 @@
 #define ACC3 U(4, 3)
 #define ACC4 U(4, 4)
 #define SUP0 U(4, 5)
+#define PERSON0 U(4, 6)
 
 static int failures;
 
@@ -174,6 +176,8 @@ static bool setup(hc_store *s)
 	(void)snprintf(pay, sizeof(pay), "{\"id\":\"%s\"}", SUP0);
 	emit(s, 2230u, "supplier.upsert", pay);
 	add_names(s, "supplier", SUP0, "The corner shop", "Магазин у дома");
+	(void)snprintf(pay, sizeof(pay), "{\"id\":\"%s\"}", PERSON0);
+	emit(s, 2240u, "person.upsert", pay);
 
 	/* K0: 1000 in at L0, 250 out, 500 in at L1 -> 1250 over two places. */
 	(void)snprintf(pay, sizeof(pay),
@@ -190,7 +194,8 @@ static bool setup(hc_store *s)
 	emit(s, 3002u, "stock.in", pay);
 	/* K1: a lot of 300 at L2. */
 	(void)snprintf(pay, sizeof(pay),
-		"{\"id\":\"%s\",\"kind_id\":\"%s\",\"qty_initial\":300}", LOT1, K1);
+		"{\"id\":\"%s\",\"kind_id\":\"%s\",\"qty_initial\":300,"
+		"\"batch_code\":\"SUG-1\"}", LOT1, K1);
 	emit(s, 3100u, "lot.upsert", pay);
 	(void)snprintf(pay, sizeof(pay),
 		"{\"kind\":\"%s\",\"lot\":\"%s\",\"loc\":\"%s\",\"qty\":300,"
@@ -800,6 +805,79 @@ static void test_purchase(hc_store *s)
 	hc_arena_free(&a);
 }
 
+static void test_lot_unit_actions(hc_store *s)
+{
+	char err[256], id[64], sn2[64];
+	hc_store_stats before, after;
+
+	expect(hc_view_find_lot(s, K1, "sug-1", id, sizeof(id))
+		&& strcmp(id, LOT1) == 0, "find a lot by batch code, any case",
+		"did not find LOT1");
+	expect(hc_view_find_lot(s, K1, LOT1, id, sizeof(id))
+		&& strcmp(id, LOT1) == 0, "find a lot by id", "did not find LOT1");
+	expect(!hc_view_find_lot(s, K0, "SUG-1", id, sizeof(id)),
+		"a lot of another kind", "was found");
+	expect(!hc_view_find_lot(s, K1, "no-such-lot", id, sizeof(id)),
+		"a missing lot", "was found");
+	expect(hc_view_find_unit(s, K2, "sn-1", id, sizeof(id))
+		&& strcmp(id, UNIT0) == 0, "find a unit by serial, any case",
+		"did not find UNIT0");
+	expect(hc_view_find_unit(s, K2, UNIT0, id, sizeof(id))
+		&& strcmp(id, UNIT0) == 0, "find a unit by id", "did not find UNIT0");
+	expect(!hc_view_find_unit(s, K1, "SN-1", id, sizeof(id)),
+		"a unit of another kind", "was found");
+	expect(!hc_view_find_unit(s, K2, "no-such-unit", id, sizeof(id)),
+		"a missing unit", "was found");
+
+	hc_store_info(s, &before);
+	expect(!hc_action_lot_open(s, 7400u, "no-such-lot", "2026-12-20",
+		err, sizeof(err)), "opening an unknown lot", "was accepted");
+	expect(!hc_action_lot_open(s, 7400u, LOT1, "not-a-date",
+		err, sizeof(err)), "opening a lot with a bad date", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events, "refused lot openings write nothing",
+		"an event was kept");
+	expect(hc_action_lot_open(s, 7401u, LOT1, "2026-12-20", err, sizeof(err)),
+		"hc_action_lot_open", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 1u, "a lot opening is one event",
+		"wrong event count");
+	expect_text(s, "SELECT opened_on FROM lot WHERE id = '" LOT1 "'",
+		"2026-12-20\n", "the lot is opened");
+
+	hc_store_info(s, &before);
+	expect(!hc_action_unit_move(s, 7410u, "no-such-unit", L0, NULL, NULL,
+		err, sizeof(err)), "moving an unknown unit", "was accepted");
+	expect(!hc_action_unit_move(s, 7410u, UNIT0, "no-such-loc", NULL, NULL,
+		err, sizeof(err)), "moving a unit to an unknown place", "was accepted");
+	expect(!hc_action_unit_move(s, 7410u, UNIT0, L0, "no-such-person", NULL,
+		err, sizeof(err)), "moving a unit to an unknown holder", "was accepted");
+	expect(!hc_action_unit_move(s, 7410u, UNIT0, L0, NULL, "nonsense",
+		err, sizeof(err)), "moving a unit with a bad status", "was accepted");
+	hc_store_info(s, &after);
+	expect(after.events == before.events, "refused unit moves write nothing",
+		"an event was kept");
+	expect(hc_action_unit_move(s, 7411u, UNIT0, L0, PERSON0, "needs-service",
+		err, sizeof(err)), "hc_action_unit_move", err);
+	hc_store_info(s, &after);
+	expect(after.events == before.events + 1u, "a unit move is one event",
+		"wrong event count");
+	expect_text(s,
+		"SELECT current_location_id, holder_person_id, status FROM unit"
+		" WHERE id = '" UNIT0 "'",
+		L0 "\t" PERSON0 "\tneeds-service\n", "the unit is moved");
+
+	expect(hc_view_find_unit(s, K2, "sn-2", sn2, sizeof(sn2)),
+		"find the bought unit by serial", "did not find SN-2");
+	expect(hc_action_unit_move(s, 7412u, sn2, L2, NULL, NULL, err,
+		sizeof(err)), "moving the bought unit", err);
+	char sql[256];
+	(void)snprintf(sql, sizeof(sql),
+		"SELECT current_location_id, COALESCE(holder_person_id, ''), status"
+		" FROM unit WHERE id = '%s'", sn2);
+	expect_text(s, sql, L2 "\t\tok\n", "the bought unit is put away");
+}
+
 int main(void)
 {
 	hc_store *s;
@@ -819,10 +897,11 @@ int main(void)
 		test_stock_view(s);
 		test_accounts(s);
 		test_purchase(s);
+		test_lot_unit_actions(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, pages, lookup, actions, places and purchases — all pass\n");
+		(void)printf("view: names, pages, lookup, actions, places, purchases, lots and units — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

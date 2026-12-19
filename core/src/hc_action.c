@@ -873,3 +873,117 @@ bool hc_action_purchase(hc_store *s, uint64_t now_ms,
 	}
 	return true;
 }
+
+/* ─────────────────────────── lots and units ─────────────────────────── */
+
+static bool check_person(hc_store *s, const char *person, char *err,
+	size_t errsz)
+{
+	static const char SQL[] =
+		"SELECT count(*) FROM person WHERE id = ?1 AND deleted_at IS NULL";
+	const char *args[1] = { person };
+
+	if(!row_exists(s, SQL, args, 1u)) {
+		set_err(err, errsz, "the holder is not a live person");
+		return false;
+	}
+	return true;
+}
+
+bool hc_action_lot_open(hc_store *s, uint64_t now_ms, const char *lot,
+	const char *on, char *err, size_t errsz)
+{
+	static const char LOT_SQL[] =
+		"SELECT count(*) FROM lot WHERE id = ?1 AND deleted_at IS NULL";
+	assert(s != NULL);
+	assert(lot != NULL);
+	assert(on != NULL);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	const char *args[1] = { lot };
+	if(!row_exists(s, LOT_SQL, args, 1u)) {
+		set_err(err, errsz, "the lot is not live");
+		return false;
+	}
+	if(!hc_valid_date(on)) {
+		set_err(err, errsz, "the date is not a valid date");
+		return false;
+	}
+	hc_ev_lot_open_t ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.lot = lot;
+	ev.on = on;
+	hc_buf pay;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_lot_open(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the lot.open payload did not encode");
+	}
+	else {
+		ok = emit_group(s, now_ms, "lot.open", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_unit_move(hc_store *s, uint64_t now_ms, const char *unit,
+	const char *to, const char *holder, const char *status,
+	char *err, size_t errsz)
+{
+	static const char *const STATES[] = {
+		"unsorted", "ok", "needs-service", "broken", "lent", "lost", "retired"
+	};
+	static const char UNIT_SQL[] =
+		"SELECT count(*) FROM unit WHERE id = ?1 AND deleted_at IS NULL";
+	const char *held = optional(holder);
+	const char *state = optional(status);
+
+	assert(s != NULL);
+	assert(unit != NULL);
+	assert(to != NULL);
+
+	if(err != NULL && errsz > 0u) {
+		err[0] = '\0';
+	}
+	const char *args[1] = { unit };
+	if(!row_exists(s, UNIT_SQL, args, 1u)) {
+		set_err(err, errsz, "the unit is not live");
+		return false;
+	}
+	if(!check_location(s, to, err, errsz)) {
+		return false;
+	}
+	if(held != NULL && !check_person(s, held, err, errsz)) {
+		return false;
+	}
+	if(state != NULL
+		&& !reason_ok(state, STATES, sizeof(STATES) / sizeof(STATES[0]))) {
+		set_err(err, errsz, "the status is not a unit status");
+		return false;
+	}
+	hc_ev_unit_move_t ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.unit = unit;
+	ev.to = to;
+	ev.holder = held;
+	ev.status = state;
+	hc_buf pay;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_unit_move(&pay, &ev);
+	if(!ok) {
+		set_err(err, errsz, "the unit.move payload did not encode");
+	}
+	else {
+		ok = emit_group(s, now_ms, "unit.move", &pay, err, errsz);
+	}
+	hc_buf_free(&pay);
+	return ok;
+}

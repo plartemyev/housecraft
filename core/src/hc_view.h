@@ -113,4 +113,11 @@ bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
  * ignoring case alike. */
 bool hc_view_find_location(hc_store *s, const char *text, char *id, size_t cap);
 
+/* Find a live lot of kind_id by its id or its batch code, or a live unit of
+ * kind_id by its id or serial, ignoring case for ASCII and Cyrillic. */
+bool hc_view_find_lot(hc_store *s, const char *kind_id, const char *text,
+	char *id, size_t cap);
+bool hc_view_find_unit(hc_store *s, const char *kind_id, const char *text,
+	char *id, size_t cap);
+
 #endif /* HC_VIEW_H */

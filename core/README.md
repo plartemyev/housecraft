@@ -58,10 +58,11 @@ the bundle — and the mock data generator (14).
   pair), `hc_handshake` (the signed handshake of a session, the pairing
   code, the safety number). The interface's read side is `hc_view` (the
   localized, paged lists of kinds, locations and open accounts, lookup by
-  name, alias or code, where a kind is: its lot and bulk stock levels and
-  its units, and the inbox); the entry checks and payloads of common
-  actions are `hc_action` (a stock count, receipt, write-off or move as one
-  signed event, and a one-item purchase as one group of events).
+  name, alias or code, lots and units, where a kind is: its lot and bulk
+  stock levels and its units, and the inbox); the entry checks and payloads
+  of common actions are `hc_action` (a stock count, receipt, write-off,
+  move, lot opening or unit move as one signed event, and a one-item
+  purchase as one group of events).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
@@ -70,8 +71,8 @@ the bundle — and the mock data generator (14).
   the store, below), `test_bundle` (the bundle, below), `test_mock` (the
   generator's profiles on the store, below), `test_pair` (the device
   identity and the handshake, below) and `test_view` (the read side, stock
-  actions, accounts and a purchase group, below); `state_text.h` is what
-  two replicas must hold the same.
+  actions, accounts, lots, units and a purchase group, below);
+  `state_text.h` is what two replicas must hold the same.
 - Third party (`../third_party/PIN`): SQLite (public domain), the
   amalgamation built with the core for the host and both ABIs with one
   engine everywhere; libsodium (ISC), built out of tree by
@@ -238,21 +239,26 @@ kind's places in pages — its non-zero stock levels per lot and location
 status, or unplaced) — ordered by location code, then lot and unit id.
 Open accounts come in localized-name pages with type, currency and
 minor-unit exponent; `hc_view_find_account` resolves a typed name or id
-alike; `hc_view_inbox` names the first live inbox location. The rows and
-strings live in the caller's arena. `hc_view_find_kind`,
-`hc_view_find_location` and `hc_view_find_account` resolve typed text to
-an id, ignoring case for ASCII and Cyrillic (full Unicode folding comes
-with ICU4C); aliases match beside names. The pages are ordered by the
+alike; `hc_view_inbox` names the first live inbox location;
+`hc_view_find_lot` and `hc_view_find_unit` resolve a batch code or serial
+(or id) within a kind. The rows and strings live in the caller's arena.
+`hc_view_find_kind`, `hc_view_find_location`, `hc_view_find_account`,
+`hc_view_find_lot` and `hc_view_find_unit` resolve typed text to an id,
+ignoring case for ASCII and Cyrillic (full Unicode folding comes with
+ICU4C); aliases match beside names. The pages are ordered by the
 localized name, then the id.
 
 `hc_action` is where entry begins: `hc_action_count`, `hc_action_stock_in`,
 `hc_action_stock_out` and `hc_action_move` check that the kind, locations
 and optional lot exist and are live, that the quantity is allowed (a count
 may be zero, a change must be positive), that the reason is one of the
-event's reasons, and that a move names two different places; they encode
-the event with the generated codec and emit it as its own group of one
-event. `hc_action_purchase` writes a one-item over-the-counter purchase as
-one transaction and one group: the order and line for `delivered`, the
+event's reasons, and that a move names two different places;
+`hc_action_lot_open` checks a live lot and date, and
+`hc_action_unit_move` checks a live unit, destination, optional live holder
+and unit status. They encode the event with the generated codec and emit
+it as its own group of one event. `hc_action_purchase` writes a one-item
+over-the-counter purchase as one transaction and one group: the order and
+line for `delivered`, the
 transaction with an expense split and a paying split in the paying
 account's currency, the order payment link, the delivery and line, the
 lot or unit the delivery line creates (one unit at a time for a
@@ -265,8 +271,9 @@ failure rolls the whole group back. The client's Stock tab reads
 `hc_view_kinds` a window of 64 rows at a time and refreshes when the event
 count moves; tapping a kind reads `hc_view_stock` and shows its places,
 lots and units below the list. Its Entry tab looks up the typed kind,
-places and accounts and records a count, a receipt, a write-off, a
-put-away move or a purchase, choosing the reason from the event's enum.
+places, accounts, lots and units and records a count, a receipt, a
+write-off, a put-away move, a unit move, a lot opening or a purchase,
+choosing the reason from the event's enum.
 
 ## The mock data generator (14)
 

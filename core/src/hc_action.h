@@ -65,4 +65,13 @@ typedef struct {
 bool hc_action_purchase(hc_store *s, uint64_t now_ms,
 	const hc_action_purchase_t *p, char *err, size_t errsz);
 
+/* Start a lot's opened shelf life (02 §6.1) and move a durable unit to a
+ * live location (02 §4.2): the optional holder must be a live person and
+ * the optional status one of the unit states; both emit one signed event. */
+bool hc_action_lot_open(hc_store *s, uint64_t now_ms, const char *lot,
+	const char *on, char *err, size_t errsz);
+bool hc_action_unit_move(hc_store *s, uint64_t now_ms, const char *unit,
+	const char *to, const char *holder, const char *status,
+	char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */
