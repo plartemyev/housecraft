@@ -164,6 +164,9 @@ bool net_record_unit_move(const char *unit, const char *to,
     char *err, size_t errsz);
 bool net_record_wish_add(const char *kind, long long qty,
     const char *needed_by, char *err, size_t errsz);
+bool net_record_transform(const char *in_kind, const char *in_lot,
+    const char *in_loc, long long in_qty, const char *out_kind,
+    const char *out_loc, long long out_qty, char *err, size_t errsz);
 
 void net_status(hc_net_status *st);
 

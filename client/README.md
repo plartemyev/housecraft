@@ -490,9 +490,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   the paying account's currency exponent, falls back to the inbox
   (`hc_view_inbox`) when no place is typed, and records the whole order,
   payment, delivery and stock receipt through `hc_action_purchase` as one
-  group; the status line says what happened. Not yet exercised on the
-  baseline device; the host run against a store folded from the `tiny`
-  profile (232 events) painted the list and the host builds the
-  seven-operation form, and `core/tests/test_view` covers the read side and
-  every action's checks, including purchase refusals and rollback, lot
-  opening and unit moves.
+  group; Transform takes an input kind, place, quantity and optional lot
+  plus an output kind, quantity and optional place (blank means the input
+  place) and records one input to one output through `hc_action_transform`,
+  which creates an explicit lot for a lot-tracked output. The status line
+  says what happened. Not yet exercised on the baseline device; the host
+  run against a store folded from the `tiny` profile (232 events) painted
+  the list and the host builds the eight-operation form, and
+  `core/tests/test_view` covers the read side and every action's checks,
+  including purchase refusals and rollback, lot opening, unit moves and
+  transforms.

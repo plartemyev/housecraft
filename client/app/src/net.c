@@ -1714,6 +1714,32 @@ bool net_record_wish_add(const char *kind, long long qty,
     return ok;
 }
 
+bool net_record_transform(const char *in_kind, const char *in_lot,
+    const char *in_loc, long long in_qty, const char *out_kind,
+    const char *out_loc, long long out_qty, char *err, size_t errsz)
+{
+    hc_action_transform_in_t in;
+    hc_action_transform_out_t out;
+    bool ok;
+
+    if(store == NULL) return false;
+    memset(&in, 0, sizeof(in));
+    memset(&out, 0, sizeof(out));
+    in.kind = in_kind;
+    in.lot = in_lot;
+    in.loc = in_loc;
+    in.qty = in_qty;
+    out.kind = out_kind;
+    out.loc = out_loc;
+    out.qty = out_qty;
+    session_store_lock();
+    ok = hc_action_transform(store, plat_unix_ms(), &in, 1u, &out, 1u,
+        err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
 
 static void command(uint8_t cmd, uint32_t arg)
 {
