@@ -1050,13 +1050,14 @@ static void format_money(char * out, size_t cap, long long amount, long long exp
 
 static void money_render(void)
 {
-    char text[3000];
+    char text[4200];
     size_t used = 0;
     hc_arena a;
     hc_view_query q;
     const hc_view_account *ar = NULL;
     const hc_view_transaction *tr = NULL;
-    size_t an = 0, at = 0, tn = 0, tt = 0;
+    const hc_view_order *orows = NULL;
+    size_t an = 0, at = 0, tn = 0, tt = 0, on = 0, ot = 0;
 
     if(money_lbl == NULL) return;
     text[0] = '\0';
@@ -1113,6 +1114,47 @@ static void money_render(void)
             used = text_append(sizeof(text), used,
                 SDL_snprintf(text + used, sizeof(text) - used,
                     "… ещё %zu / %zu more transactions", tt - tn, tt - tn));
+        }
+    }
+    hc_arena_free(&a);
+
+    stock_query_init(&q, 0, 8);
+    (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+    if(net_view_orders(&q, &a, &orows, &on, &ot)) {
+        used = text_append(sizeof(text), used,
+            SDL_snprintf(text + used, sizeof(text) - used,
+                "\nЗаказы / Orders\n"));
+        if(ot == 0) {
+            used = text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "Заказов нет / No orders\n"));
+        }
+        for(size_t i = 0; i < on; i++) {
+            char amt[48], got[48];
+            const char * who = orows[i].supplier_id[0] != '\0'
+                ? orows[i].supplier_name : "—";
+            format_money(amt, sizeof(amt), orows[i].total_minor,
+                orows[i].exponent);
+            if(orows[i].received_minor != orows[i].total_minor) {
+                format_money(got, sizeof(got), orows[i].received_minor,
+                    orows[i].exponent);
+                used = text_append(sizeof(text), used,
+                    SDL_snprintf(text + used, sizeof(text) - used,
+                        "%s  %s  %s  %s %s  (получено/got %s)\n",
+                        orows[i].on, who, orows[i].status, amt,
+                        orows[i].currency, got));
+            }
+            else {
+                used = text_append(sizeof(text), used,
+                    SDL_snprintf(text + used, sizeof(text) - used,
+                        "%s  %s  %s  %s %s\n", orows[i].on, who,
+                        orows[i].status, amt, orows[i].currency));
+            }
+        }
+        if(ot > on) {
+            (void)text_append(sizeof(text), used,
+                SDL_snprintf(text + used, sizeof(text) - used,
+                    "… ещё %zu / %zu more orders", ot - on, ot - on));
         }
     }
     hc_arena_free(&a);
