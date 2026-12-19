@@ -57,10 +57,11 @@ the bundle — and the mock data generator (14).
   and the pairing of the third spike: `hc_identity` (the device's key
   pair), `hc_handshake` (the signed handshake of a session, the pairing
   code, the safety number). The interface's read side is `hc_view` (the
-  localized, paged lists of kinds and locations, and lookup by name, alias
-  or code); the entry checks and payloads of common actions are
-  `hc_action` (a stock count, receipt, write-off or move, each checked for
-  its references and reason and emitted as one signed group).
+  localized, paged lists of kinds and locations, lookup by name, alias or
+  code, and where a kind is: its lot and bulk stock levels and its units);
+  the entry checks and payloads of common actions are `hc_action` (a stock
+  count, receipt, write-off or move, each checked for its references and
+  reason and emitted as one signed group).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
@@ -231,8 +232,11 @@ projection: live kinds in pages, each with the name its locales pick (the
 caller's list, then English, then any translation, then the record's own
 id — 09 §4), its unit and tracking, the sum of its stock levels (plus the
 live units of a unit-tracked kind) and how many places hold some of it;
-live locations in code order with code, name and the inbox mark. The rows
-and strings live in the caller's arena. `hc_view_find_kind` and
+live locations in code order with code, name and the inbox mark; and a
+kind's places in pages — its non-zero stock levels per lot and location
+(batch and expiry when the lot has them) and its live units (serial and
+status, or unplaced) — ordered by location code, then lot and unit id.
+The rows and strings live in the caller's arena. `hc_view_find_kind` and
 `hc_view_find_location` resolve typed text to an id, ignoring case for
 ASCII and Cyrillic (full Unicode folding comes with ICU4C); aliases match
 beside names. The pages are ordered by the localized name, then the id.
@@ -244,9 +248,11 @@ may be zero, a change must be positive), that the reason is one of the
 event's reasons, and that a move names two different places; they encode
 the event with the generated codec and emit it as its own group of one
 event. The client's Stock tab reads `hc_view_kinds` a window of 64 rows at
-a time and refreshes when the event count moves; its Entry tab looks up the
-typed kind and places and records a count, a receipt, a write-off or a
-put-away move, choosing the reason from the event's enum.
+a time and refreshes when the event count moves; tapping a kind reads
+`hc_view_stock` and shows its places, lots and units below the list. Its
+Entry tab looks up the typed kind and places and records a count, a
+receipt, a write-off or a put-away move, choosing the reason from the
+event's enum.
 
 ## The mock data generator (14)
 

@@ -1,8 +1,8 @@
 /* test_view.c — the read side of the store (hc_view.h) and the stock entry
  * actions (hc_action.h): localized names with the fallback chain of 09 §4,
  * kind stock levels and unit counts, pages and totals, lookup by name,
- * alias and code, and counts, receipts, write-offs and moves that check
- * their references and fold.
+ * alias and code, counts, receipts, write-offs and moves that check their
+ * references and fold, and where a kind is (stock levels, lots and units).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -468,6 +468,83 @@ static void test_stock_actions(hc_store *s)
 	hc_arena_free(&a);
 }
 
+static void test_stock_view(hc_store *s)
+{
+	hc_arena a;
+	const hc_view_stock_row *rows = NULL;
+	size_t n = 0, total = 0;
+	hc_view_query q = query_ru();
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 10;
+	expect(hc_view_stock(s, &q, K0, &a, &rows, &n, &total),
+		"hc_view_stock K0", hc_store_error(s));
+	expect(n == 2u && total == 2u, "K0 stock rows", "not two places");
+	if(n == 2u) {
+		expect(strcmp(rows[0].location_id, L1) == 0
+			&& strcmp(rows[0].location_code, "B-01") == 0
+			&& strcmp(rows[0].location_name, "Входящие") == 0
+			&& strcmp(rows[0].location_name_lang, "ru") == 0
+			&& rows[0].qty == 600 && rows[0].lot_id[0] == '\0'
+			&& rows[0].unit_id[0] == '\0',
+			"K0 first place in code order", "wrong row");
+		expect(strcmp(rows[1].location_id, L0) == 0
+			&& strcmp(rows[1].location_code, "B-02") == 0
+			&& strcmp(rows[1].location_name, L0) == 0
+			&& rows[1].location_name_lang[0] == '\0'
+			&& rows[1].qty == 550,
+			"K0 second place falls back to the id", "wrong row");
+	}
+	hc_arena_free(&a);
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_stock(s, &q, K1, &a, &rows, &n, &total),
+		"hc_view_stock K1", hc_store_error(s));
+	expect(n == 2u && total == 2u, "K1 lot rows", "not two places");
+	if(n == 2u) {
+		expect(strcmp(rows[0].location_id, L0) == 0
+			&& strcmp(rows[0].lot_id, LOT1) == 0 && rows[0].qty == 100,
+			"K1 lot at L0", "wrong row");
+		expect(strcmp(rows[1].location_id, L2) == 0
+			&& strcmp(rows[1].lot_id, LOT1) == 0 && rows[1].qty == 200,
+			"K1 lot at L2", "wrong row");
+	}
+	hc_arena_free(&a);
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_stock(s, &q, K2, &a, &rows, &n, &total),
+		"hc_view_stock K2 units", hc_store_error(s));
+	expect(n == 1u && total == 1u, "K2 unit row", "not one unit");
+	if(n == 1u) {
+		expect(strcmp(rows[0].unit_id, UNIT0) == 0
+			&& strcmp(rows[0].lot_id, "") == 0
+			&& strcmp(rows[0].location_id, L1) == 0
+			&& strcmp(rows[0].location_code, "B-01") == 0
+			&& strcmp(rows[0].unit_serial, "SN-1") == 0
+			&& strcmp(rows[0].unit_status, "ok") == 0
+			&& rows[0].qty == 1,
+			"K2 unit in the inbox", "wrong row");
+	}
+	hc_arena_free(&a);
+
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	expect(hc_view_stock(s, &q, K3, &a, &rows, &n, &total),
+		"hc_view_stock K3", hc_store_error(s));
+	expect(n == 0u && total == 0u, "a kind with no stock",
+		"rows or total not zero");
+	hc_arena_free(&a);
+
+	/* Paging: the second place of K0 alone. */
+	(void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
+	q.limit = 1;
+	q.offset = 1;
+	expect(hc_view_stock(s, &q, K0, &a, &rows, &n, &total),
+		"hc_view_stock page two", hc_store_error(s));
+	expect(n == 1u && total == 2u && strcmp(rows[0].location_id, L0) == 0
+		&& rows[0].qty == 550, "K0 second page", "wrong page");
+	hc_arena_free(&a);
+}
+
 int main(void)
 {
 	hc_store *s;
@@ -484,10 +561,11 @@ int main(void)
 		test_find(s);
 		test_count_action(s);
 		test_stock_actions(s);
+		test_stock_view(s);
 		hc_store_close(s);
 	}
 	if(failures == 0) {
-		(void)printf("view: names, pages, lookup and stock actions — all pass\n");
+		(void)printf("view: names, pages, lookup, stock actions and places — all pass\n");
 		return 0;
 	}
 	(void)printf("view: %d failure(s)\n", failures);

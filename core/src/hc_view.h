@@ -50,6 +50,23 @@ typedef struct {
 	bool is_inbox;
 } hc_view_location;
 
+/* One place a kind is: a stock level (lot_id set for a lot key, empty for
+ * bulk) or a live unit (unit_id set, qty 1). Unplaced units have an empty
+ * location id and code. */
+typedef struct {
+	const char *lot_id;       /* empty unless a lot key */
+	const char *unit_id;      /* empty unless a unit row */
+	const char *location_id;  /* empty when a unit has no place */
+	const char *location_code;
+	const char *location_name;
+	const char *location_name_lang;
+	const char *lot_batch;
+	const char *lot_expires_on;
+	const char *unit_serial;
+	const char *unit_status;
+	long long qty;            /* the level, or 1 for a unit */
+} hc_view_stock_row;
+
 /* A page of the live kinds, in the catalog's time order, and how many live
  * kinds there are in all. */
 bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
@@ -58,6 +75,11 @@ bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
 /* A page of the live storage locations, in code order, and the total. */
 bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_location **rows, size_t *n, size_t *total);
+
+/* Where a kind is: a page of its non-zero stock levels and its live units,
+ * in location code order, then lot and unit id, and the total rows. */
+bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
+	hc_arena *a, const hc_view_stock_row **rows, size_t *n, size_t *total);
 
 /* Find a live kind whose name in any language, or whose alias, equals text,
  * ignoring case for ASCII and Cyrillic; the caller's locales break ties

@@ -373,6 +373,149 @@ bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
 	return true;
 }
 
+/* ─────────────────────────── where a kind is ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_stock_row *rows;
+	size_t n, limit;
+	bool failed;
+} stock_ctx;
+
+static const char *dup_text(hc_arena *a, const char *text)
+{
+	return hc_arena_strdup(a, text, strlen(text));
+}
+
+static bool stock_row(void *v, hc_stmt *st)
+{
+	stock_ctx *c = v;
+	const char *text[8];
+	char loc_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	for(size_t i = 0; i < 8u; i++) {
+		text[i] = hc_stmt_text(st, (int)i);
+		if(text[i] == NULL) {
+			c->failed = true;
+			return false;
+		}
+	}
+	hc_view_stock_row *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->lot_id = dup_text(c->a, text[0]);
+	r->unit_id = dup_text(c->a, text[1]);
+	r->location_id = dup_text(c->a, text[2]);
+	r->location_code = dup_text(c->a, text[3]);
+	r->lot_batch = dup_text(c->a, text[4]);
+	r->lot_expires_on = dup_text(c->a, text[5]);
+	r->unit_serial = dup_text(c->a, text[6]);
+	r->unit_status = dup_text(c->a, text[7]);
+	r->qty = hc_stmt_int(st, 8);
+	if(r->lot_id == NULL || r->unit_id == NULL || r->location_id == NULL
+		|| r->location_code == NULL || r->lot_batch == NULL
+		|| r->lot_expires_on == NULL || r->unit_serial == NULL
+		|| r->unit_status == NULL) {
+		c->failed = true;
+		return false;
+	}
+	if(text[2][0] != '\0') {
+		if(!copy_str(loc_buf, sizeof(loc_buf), text[2])
+			|| !lookup_name(c->s, c->q, c->a, "location", loc_buf,
+				&r->location_name, &r->location_name_lang)) {
+			c->failed = true;
+			return false;
+		}
+	}
+	else {
+		r->location_name = dup_text(c->a, "");
+		r->location_name_lang = dup_text(c->a, "");
+		if(r->location_name == NULL || r->location_name_lang == NULL) {
+			c->failed = true;
+			return false;
+		}
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_stock(hc_store *s, const hc_view_query *q, const char *kind_id,
+	hc_arena *a, const hc_view_stock_row **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT (SELECT count(*) FROM stock_level"
+		"         WHERE kind_id = ?1 AND qty <> 0)"
+		" + (SELECT count(*) FROM unit"
+		"     WHERE kind_id = ?1 AND deleted_at IS NULL)";
+	static const char PAGE_SQL[] =
+		"SELECT lot_id, unit_id, location_id, location_code,"
+		" lot_batch, lot_expires_on, unit_serial, unit_status, qty FROM ("
+		" SELECT sl.lot_id AS lot_id, '' AS unit_id,"
+		"   sl.location_id AS location_id,"
+		"   COALESCE(l.code, '') AS location_code, sl.qty AS qty,"
+		"   COALESCE(lo.batch_code, '') AS lot_batch,"
+		"   COALESCE(lo.expires_on, '') AS lot_expires_on,"
+		"   '' AS unit_serial, '' AS unit_status"
+		" FROM stock_level sl"
+		" LEFT JOIN location l ON l.id = sl.location_id"
+		" LEFT JOIN lot lo ON lo.id = sl.lot_id"
+		" WHERE sl.kind_id = ?1 AND sl.qty <> 0"
+		" UNION ALL"
+		" SELECT '', u.id, COALESCE(u.current_location_id, ''),"
+		"   COALESCE(l.code, ''), 1, '', '',"
+		"   COALESCE(u.serial, ''), u.status"
+		" FROM unit u"
+		" LEFT JOIN location l ON l.id = u.current_location_id"
+		" WHERE u.kind_id = ?1 AND u.deleted_at IS NULL"
+		") ORDER BY location_code, lot_id, unit_id LIMIT %zu OFFSET %zu";
+	const char *args[1] = { kind_id };
+	count_ctx cc = { 0 };
+	char sql[2048];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(kind_id != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!hc_store_read(s, COUNT_SQL, args, 1u, count_row, &cc)) {
+		return false;
+	}
+	*total = (size_t)cc.total;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_stock_row *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	stock_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, args, 1u, stock_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
 /* ─────────────────────────── lookup by name or code ─────────────────────────── */
 
 /* Fold a UTF-8 string to lower case for ASCII and Cyrillic — the two
