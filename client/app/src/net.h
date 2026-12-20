@@ -230,6 +230,8 @@ bool net_record_location_add(const char *parent, const char *code,
     const char *type, const char *environment, bool is_inbox,
     const char *name, const char *lang, char *id_out, size_t id_cap,
     char *err, size_t errsz);
+bool net_record_location_move(const char *location, const char *to,
+    char *err, size_t errsz);
 bool net_record_currency_add(const char *code, long long exponent,
     bool preferred, char *err, size_t errsz);
 bool net_record_measure_unit_add(const char *code, const char *dimension,

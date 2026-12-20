@@ -87,7 +87,7 @@ static void test_actions(void)
 	expect(hc_action_location_add(s, 3300u, loc1, "R01", "room", "heated", false,
 		"Shelf & <drawer>", "en", loc2, sizeof(loc2), err, sizeof(err)),
 		"child location add", err);
-	expect(!hc_action_location_add(s, 3400u, NULL, "R2", "room", "moon", false,
+	expect(!hc_action_location_add(s, 3400u, NULL, "R02", "room", "moon", false,
 		NULL, NULL, loc2, sizeof(loc2), err, sizeof(err)),
 		"bad environment refused", "accepted");
 	expect(!hc_action_location_add(s, 3500u, "nope", "R3", "room", NULL, false,
@@ -109,9 +109,15 @@ static void test_actions(void)
 	if(total == 2u) {
 		expect(strcmp(rows[0].code, "B12") == 0
 			&& strcmp(rows[0].name, "House") == 0, "parent name", rows[0].name);
+		expect(strcmp(rows[0].type, "building") == 0
+			&& rows[0].environment[0] == '\0', "building type and inherited env",
+			rows[0].type);
 		expect(strcmp(rows[1].code, "R01") == 0
 			&& strcmp(rows[1].name, "Shelf & <drawer>") == 0,
 			"child name", rows[1].name);
+		expect(strcmp(rows[1].type, "room") == 0
+			&& strcmp(rows[1].environment, "heated") == 0,
+			"room type and own env", rows[1].environment);
 	}
 	char found[64];
 	expect(hc_view_find_location(s, "R01", found, sizeof(found))
@@ -236,11 +242,126 @@ static void test_setup_actions(void)
 	hc_store_close(s);
 }
 
+static const char *loc_parent_of(hc_store *s, const char *id, char *out,
+	size_t cap)
+{
+	hc_arena a;
+	hc_view_query q;
+	const hc_view_location *lr = NULL;
+	size_t n = 0, total = 0;
+	bool found = false;
+
+	memset(&q, 0, sizeof(q));
+	q.langs[0] = "en";
+	q.n_langs = 1u;
+	q.limit = 32u;
+	if(!hc_arena_init(&a, 16u * 1024u, 128u * 1024u)) return NULL;
+	if(hc_view_locations(s, &q, &a, &lr, &n, &total)) {
+		for(size_t i = 0; i < n; i++) {
+			if(strcmp(lr[i].id, id) == 0) {
+				(void)snprintf(out, cap, "%s", lr[i].parent_id);
+				found = true;
+				break;
+			}
+		}
+	}
+	hc_arena_free(&a);
+	return found ? out : NULL;
+}
+
+static void test_move_and_env(void)
+{
+	hc_store *s = NULL;
+	hc_identity id;
+	unsigned char seed[HC_IDENTITY_SEED];
+	char err[256];
+	char site[64], b1[64], r1[64], box[64], fridge[64], shelf[64],
+		equip[64], b2[64], r2[64], parent[64];
+
+	memset(seed, 11, sizeof(seed));
+	if(!hc_identity_from_seed(&id, DEV_A, seed)
+		|| !hc_store_open(&s, NULL, DEV_A, err, sizeof(err))
+		|| !hc_store_set_identity(s, &id)) {
+		fail("store", err);
+		return;
+	}
+	expect(hc_action_location_add(s, 1000u, NULL, "S01", "site", NULL, false,
+		"Property", "en", site, sizeof(site), err, sizeof(err)),
+		"site add", err);
+	expect(hc_action_location_add(s, 1100u, site, "B01", "building", "heated",
+		false, "House", "en", b1, sizeof(b1), err, sizeof(err)),
+		"building add", err);
+	expect(hc_action_location_add(s, 1200u, b1, "R01", "room", "ambient",
+		false, "Kitchen", "en", r1, sizeof(r1), err, sizeof(err)),
+		"room add", err);
+	expect(hc_action_location_add(s, 1300u, r1, "M06", "container", NULL,
+		false, "Box", "en", box, sizeof(box), err, sizeof(err)),
+		"ordinary container inherits", err);
+	expect(hc_action_location_add(s, 1400u, r1, "F01", "container", "cold",
+		false, "Fridge", "en", fridge, sizeof(fridge), err, sizeof(err)),
+		"fridge container", err);
+	expect(!hc_action_location_add(s, 1500u, r1, "M07", "container", "ambient",
+		false, "Box 2", "en", box, sizeof(box), err, sizeof(err)),
+		"a container cannot set room temperature", "accepted");
+	expect(!hc_action_location_add(s, 1600u, r1, "S03", "furniture", "heated",
+		false, "Shelf", "en", shelf, sizeof(shelf), err, sizeof(err)),
+		"furniture cannot set environment", "accepted");
+	expect(hc_action_location_add(s, 1700u, r1, "S04", "furniture", NULL, false,
+		"Shelf", "en", shelf, sizeof(shelf), err, sizeof(err)),
+		"furniture inherits", err);
+	expect(!hc_action_location_add(s, 1800u, r1, "E01", "equipment", "ambient",
+		false, "Pump", "en", equip, sizeof(equip), err, sizeof(err)),
+		"equipment cannot set environment", "accepted");
+
+	expect(hc_action_location_add(s, 2000u, NULL, "B02", "building", NULL,
+		false, "Barn", "en", b2, sizeof(b2), err, sizeof(err)),
+		"second building", err);
+	expect(hc_action_location_add(s, 2100u, b2, "R02", "room", "outdoor",
+		false, "Store", "en", r2, sizeof(r2), err, sizeof(err)),
+		"second room", err);
+	expect(hc_action_location_move(s, 2200u, box, r2, err, sizeof(err)),
+		"move box into another room", err);
+	expect(loc_parent_of(s, box, parent, sizeof(parent)) != NULL
+		&& strcmp(parent, r2) == 0, "box now in the second room", parent);
+	expect(loc_parent_of(s, fridge, parent, sizeof(parent)) != NULL
+		&& strcmp(parent, r1) == 0, "other contents stay", parent);
+
+	expect(!hc_action_location_move(s, 2300u, box, box, err, sizeof(err)),
+		"move into itself refused", "accepted");
+	expect(!hc_action_location_move(s, 2400u, b1, r1, err, sizeof(err)),
+		"move an ancestor into its descendant refused", "accepted");
+	expect(!hc_action_location_move(s, 2500u, box,
+		"0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1fff", err, sizeof(err)),
+		"move to a missing place refused", "accepted");
+
+	/* a chain to level 12, then one more refused; moving a tall subtree
+	 * under a deep place is refused too */
+	char cur[64], nxt[64], code[16];
+	(void)snprintf(cur, sizeof(cur), "%s", box);
+	for(int i = 0; i < 9; i++) {
+		(void)snprintf(code, sizeof(code), "D%02d", i + 1);
+		if(!hc_action_location_add(s, 3000u + (unsigned)i * 100u, cur, code,
+			"container", NULL, false, NULL, NULL, nxt, sizeof(nxt), err,
+			sizeof(err))) {
+			fail("deep chain add", err);
+			break;
+		}
+		(void)snprintf(cur, sizeof(cur), "%s", nxt);
+	}
+	expect(!hc_action_location_add(s, 4000u, cur, "D99", "container", NULL,
+		false, NULL, NULL, nxt, sizeof(nxt), err, sizeof(err)),
+		"thirteenth level refused", "accepted");
+	expect(!hc_action_location_move(s, 4100u, box, cur, err, sizeof(err)),
+		"move a tall subtree into a deep place refused", "accepted");
+	hc_store_close(s);
+}
+
 int main(void)
 {
 	test_codes();
 	test_actions();
 	test_setup_actions();
+	test_move_and_env();
 	if(failures != 0) {
 		(void)printf("labels: %d failure(s)\n", failures);
 		return 1;

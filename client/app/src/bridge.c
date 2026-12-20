@@ -6,6 +6,7 @@
 
 #include "bridge.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -586,6 +587,13 @@ void bridge_color_bars(void)
  * widgets (the other tab's fields) never raise it. A CLICKED on the field
  * that already holds focus raises it too: the build-time autofocus fires
  * no FOCUSED of its own when the user taps that field. */
+void bridge_input_type_set(lv_obj_t * obj, bridge_input_t type)
+{
+    if(obj != NULL) {
+        lv_obj_set_user_data(obj, (void *)(uintptr_t)type);
+    }
+}
+
 void bridge_textarea_event_cb(lv_event_t * e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -610,7 +618,38 @@ void bridge_textarea_event_cb(lv_event_t * e)
             };
             SDL_SetTextInputArea(win, &r, 0);
         }
-        SDL_StartTextInput(win);
+        bridge_input_t input = HC_INPUT_TEXT;
+        if(target != NULL) {
+            uintptr_t ud = (uintptr_t)lv_obj_get_user_data(target);
+            if(ud <= (uintptr_t)HC_INPUT_DECIMAL) {
+                input = (bridge_input_t)ud;
+            }
+        }
+        if(input == HC_INPUT_TEXT) {
+            SDL_StartTextInput(win);
+        }
+        else {
+            /* TYPE_CLASS_NUMBER and TYPE_NUMBER_FLAG_DECIMAL of Android's
+             * InputType: a digital numpad, with a decimal separator when
+             * the field takes one. On other platforms SDL maps the number
+             * input type to its own hint. */
+            SDL_PropertiesID props = SDL_CreateProperties();
+            bool ok = props != 0;
+            if(ok) {
+                ok = SDL_SetNumberProperty(props,
+                    SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+                    SDL_TEXTINPUT_TYPE_NUMBER);
+            }
+            if(ok) {
+                ok = SDL_SetNumberProperty(props,
+                    SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+                    input == HC_INPUT_DECIMAL
+                        ? (0x00000002 | 0x00002000) : 0x00000002);
+            }
+            if(ok) SDL_StartTextInputWithProperties(win, props);
+            else SDL_StartTextInput(win);
+            if(props != 0) SDL_DestroyProperties(props);
+        }
     }
     else if(code == LV_EVENT_DEFOCUSED) {
         SDL_StopTextInput(win);

@@ -211,10 +211,17 @@ bool hc_action_transfer(hc_store *s, uint64_t now_ms, const char *on,
 bool hc_action_kind_merge(hc_store *s, uint64_t now_ms, const char *survivor,
 	const char *const *merged, size_t n, char *err, size_t errsz);
 
+/* The place tree is bounded: a place at any level is 1, its child 2, and
+ * no chain may pass 12 levels (02 §5.1). */
+#define HC_LOCATION_MAX_DEPTH 12u
+
 /* Catalog and space setup typed on the phone: create a kind (a live base
  * unit and tracking; a name in lang) or a location (the code checked by
  * 02 §5.1 and unique even among deleted rows; type and environment of the
- * enums; optional parent and name). The new id is written to id_out. */
+ * enums; optional parent and name). Environment belongs to enclosing
+ * places (site, building, room, vehicle); furniture and equipment inherit
+ * it, and a container only sets it when it is a cool or freezer container
+ * (cold, freezer). The new id is written to id_out. */
 bool hc_action_kind_add(hc_store *s, uint64_t now_ms, const char *base_unit,
 	const char *tracking, const char *name, const char *lang,
 	char *id_out, size_t id_cap, char *err, size_t errsz);
@@ -222,6 +229,13 @@ bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
 	const char *code, const char *type, const char *environment, bool is_inbox,
 	const char *name, const char *lang, char *id_out, size_t id_cap,
 	char *err, size_t errsz);
+
+/* Move a place under another one (02 §5.1): the subtree follows, stock
+ * and units keep their places. Both places must be live; a place cannot be
+ * moved into itself or its own subtree, and the resulting tree may not
+ * pass HC_LOCATION_MAX_DEPTH levels. */
+bool hc_action_location_move(hc_store *s, uint64_t now_ms, const char *location,
+	const char *to, char *err, size_t errsz);
 
 /* Installation setup typed on the phone: add or update a currency (code
  * three uppercase letters, exponent 0..6; preferred records it as the

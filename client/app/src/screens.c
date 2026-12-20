@@ -18,9 +18,14 @@
 #include <string.h>
 
 #define STACK_MAX 16U
-#define PICKERS_MAX 12U
+#define SELECTS_MAX 64U
+#define SELECT_OPT_MAX 40U
+#define SELECT_OPT_LEN 96U
 #define DATE_PICKERS_MAX 8U
 #define DISCLOSURES_MAX 16U
+#define MODAL_ITEMS_MAX 64U
+#define MODAL_ITEM_TEXT 160U
+#define MODAL_SUB_TEXT 240U
 
 hc_i18n ui_i18n;
 char ui_locale[16] = "en";
@@ -45,6 +50,8 @@ static lv_obj_t *page_status[16];
 static size_t n_page_status;
 
 static bool modal_is_open(void);
+static void modal_close_select(void);
+static void modal_close_top(void);
 
 static lv_timer_t * ui_timers[24];
 static size_t ui_n_timers;
@@ -509,7 +516,7 @@ void ui_pop_to(ui_page_t page)
 bool screens_back(void)
 {
     if(modal_is_open()) {
-        ui_modal_close();
+        modal_close_top();
         return true;
     }
     return ui_back();
@@ -599,7 +606,8 @@ lv_obj_t *ui_status_label(lv_obj_t *parent)
 void ui_field_error(lv_obj_t *obj, bool bad)
 {
     if(obj == NULL) return;
-    lv_obj_set_user_data(obj, bad ? (void *)(uintptr_t)1 : NULL);
+    if(bad) lv_obj_add_state(obj, LV_STATE_USER_1);
+    else lv_obj_clear_state(obj, LV_STATE_USER_1);
     field_style_apply(obj);
 }
 
@@ -686,7 +694,7 @@ lv_obj_t *ui_button_row(lv_obj_t *parent)
 static void field_style_apply(lv_obj_t *obj)
 {
     if(obj == NULL) return;
-    const bool bad = lv_obj_get_user_data(obj) != NULL;
+    const bool bad = lv_obj_has_state(obj, LV_STATE_USER_1);
     const bool focused = lv_obj_has_state(obj, LV_STATE_FOCUSED);
     if(bad) {
         lv_obj_set_style_border_color(obj, ui_col_err(), 0);
@@ -707,8 +715,8 @@ static void field_edit_cb(lv_event_t *e)
     lv_obj_t *obj = lv_event_get_target(e);
     const lv_event_code_t code = lv_event_get_code(e);
     if(code == LV_EVENT_VALUE_CHANGED) {
-        if(lv_obj_get_user_data(obj) != NULL) {
-            lv_obj_set_user_data(obj, NULL);
+        if(lv_obj_has_state(obj, LV_STATE_USER_1)) {
+            lv_obj_clear_state(obj, LV_STATE_USER_1);
         }
         for(size_t i = 0; i < n_page_status; i++) {
             lv_obj_t *sl = page_status[i];
@@ -726,7 +734,8 @@ static void field_edit_cb(lv_event_t *e)
 }
 
 lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
-    const char *placeholder, bool digits_only, uint32_t max_len, bool password)
+    const char *placeholder, bridge_input_t input, uint32_t max_len,
+    bool password)
 {
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_textarea_set_one_line(ta, true);
@@ -734,7 +743,11 @@ lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
     lv_obj_set_height(ta, bridge_dp(48));
     if(initial != NULL) lv_textarea_set_text(ta, initial);
     if(placeholder != NULL) lv_textarea_set_placeholder_text(ta, placeholder);
-    if(digits_only) {
+    if(input == HC_INPUT_INT) {
+        lv_textarea_set_accepted_chars(ta, "0123456789");
+        if(max_len == 0 || max_len > 16u) max_len = 16u;
+    }
+    else if(input == HC_INPUT_DECIMAL) {
         lv_textarea_set_accepted_chars(ta, "0123456789.,");
         if(max_len == 0 || max_len > 16u) max_len = 16u;
     }
@@ -754,6 +767,7 @@ lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
     lv_obj_set_style_pad_hor(ta, bridge_dp(10), 0);
     lv_obj_set_style_pad_ver(ta, bridge_dp(8), 0);
     lv_obj_set_style_outline_width(ta, 0, 0);
+    bridge_input_type_set(ta, input);
     lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ta, field_edit_cb, LV_EVENT_ALL, NULL);
     bridge_group_add(ta);
@@ -769,13 +783,12 @@ static void sync_text_cb(lv_event_t *e)
 }
 
 lv_obj_t *ui_field_sync(lv_obj_t *parent, const char *caption,
-    const char *initial, bool digits_only, uint32_t max_len, char *dst,
+    const char *initial, bridge_input_t input, uint32_t max_len, char *dst,
     size_t dst_cap)
 {
     (void)dst_cap;
     ui_caption(parent, caption);
-    lv_obj_t *ta = ui_textarea(parent, initial, NULL, digits_only, max_len,
-        false);
+    lv_obj_t *ta = ui_textarea(parent, initial, NULL, input, max_len, false);
     if(dst != NULL) {
         lv_obj_add_event_cb(ta, sync_text_cb, LV_EVENT_VALUE_CHANGED, dst);
         (void)SDL_snprintf(dst, UI_TEXT_MAX, "%s", initial != NULL ? initial : "");
@@ -784,271 +797,695 @@ lv_obj_t *ui_field_sync(lv_obj_t *parent, const char *caption,
 }
 
 lv_obj_t *ui_field(lv_obj_t *parent, const char *caption, const char *initial,
-    bool digits_only, uint32_t max_len)
+    bridge_input_t input, uint32_t max_len)
 {
     ui_caption(parent, caption);
-    return ui_textarea(parent, initial, NULL, digits_only, max_len, false);
+    return ui_textarea(parent, initial, NULL, input, max_len, false);
 }
 
-static void dropdown_common(lv_obj_t *dd)
+/* ---------------- places tree and environment labels ---------------- */
+
+const char *ui_env_label(const char *env)
 {
-    lv_obj_set_width(dd, LV_PCT(100));
-    lv_obj_set_style_bg_color(dd, ui_col_card(), 0);
-    lv_obj_set_style_border_color(dd, ui_col_border(), 0);
-    lv_obj_set_style_border_width(dd, 1, 0);
-    lv_obj_set_style_radius(dd, bridge_dp(8), 0);
-    lv_obj_set_style_pad_hor(dd, bridge_dp(10), 0);
-    lv_obj_set_style_pad_ver(dd, bridge_dp(10), 0);
-    lv_obj_set_style_min_height(dd, bridge_dp(48), 0);
-    lv_obj_set_style_text_color(dd, ui_col_text(), 0);
-    lv_obj_set_style_text_color(dd, ui_col_muted(), LV_PART_INDICATOR);
-    if(bridge_font_body() != NULL) {
-        lv_obj_set_style_text_font(dd, bridge_font_body(), 0);
+    if(env == NULL || env[0] == '\0') return "";
+    if(strcmp(env, "heated") == 0) return T("loc.env.heated");
+    if(strcmp(env, "ambient") == 0) return T("loc.env.ambient");
+    if(strcmp(env, "cold") == 0) return T("loc.env.cold");
+    if(strcmp(env, "freezer") == 0) return T("loc.env.freezer");
+    if(strcmp(env, "outdoor") == 0) return T("loc.env.outdoor");
+    return env;
+}
+
+const char *ui_type_label(const char *type)
+{
+    if(type == NULL || type[0] == '\0') return "";
+    if(strcmp(type, "site") == 0) return T("loc.type.site");
+    if(strcmp(type, "building") == 0) return T("loc.type.building");
+    if(strcmp(type, "room") == 0) return T("loc.type.room");
+    if(strcmp(type, "furniture") == 0) return T("loc.type.furniture");
+    if(strcmp(type, "container") == 0) return T("loc.type.container");
+    if(strcmp(type, "vehicle") == 0) return T("loc.type.vehicle");
+    if(strcmp(type, "equipment") == 0) return T("loc.type.equipment");
+    return type;
+}
+
+size_t ui_places_tree(ui_place_row_t *out, size_t cap)
+{
+    if(out == NULL || cap == 0) return 0;
+    if(cap > UI_PLACES_MAX) cap = UI_PLACES_MAX;
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_location *rows = NULL;
+    size_t n = 0, total = 0;
+    if(!hc_arena_init(&a, 32u * 1024u, 512u * 1024u)) return 0;
+    ui_query_init(&q, 0, UI_PLACES_MAX);
+    bool ok = net_view_locations(&q, &a, &rows, &n, &total);
+    if(!ok || rows == NULL || n == 0) {
+        hc_arena_free(&a);
+        return 0;
     }
+    if(n > cap) n = cap;
+    static ui_place_row_t raw[UI_PLACES_MAX];
+    static int parent[UI_PLACES_MAX];
+    static int depth[UI_PLACES_MAX];
+    static int first_child[UI_PLACES_MAX];
+    static int next_sibling[UI_PLACES_MAX];
+    static int last_child[UI_PLACES_MAX];
+    static int stack[UI_PLACES_MAX];
+    static bool seen[UI_PLACES_MAX];
+    memset(raw, 0, n * sizeof(raw[0]));
+    for(size_t i = 0; i < n; i++) {
+        const hc_view_location *r = &rows[i];
+        const char *nm = (r->name != NULL && r->name[0] != '\0'
+            && r->name_lang != NULL && r->name_lang[0] != '\0')
+            ? r->name : "";
+        (void)SDL_snprintf(raw[i].id, sizeof(raw[i].id), "%s",
+            r->id != NULL ? r->id : "");
+        (void)SDL_snprintf(raw[i].code, sizeof(raw[i].code), "%s",
+            r->code != NULL ? r->code : "");
+        (void)SDL_snprintf(raw[i].name, sizeof(raw[i].name), "%s",
+            nm[0] != '\0' ? nm : raw[i].code);
+        (void)SDL_snprintf(raw[i].parent, sizeof(raw[i].parent), "%s",
+            r->parent_id != NULL ? r->parent_id : "");
+        (void)SDL_snprintf(raw[i].type, sizeof(raw[i].type), "%s",
+            r->type != NULL ? r->type : "");
+        (void)SDL_snprintf(raw[i].env, sizeof(raw[i].env), "%s",
+            r->environment != NULL ? r->environment : "");
+        parent[i] = -1;
+        depth[i] = 0;
+        first_child[i] = last_child[i] = next_sibling[i] = -1;
+        seen[i] = false;
+    }
+    hc_arena_free(&a);
+    for(size_t i = 0; i < n; i++) {
+        if(raw[i].parent[0] == '\0') continue;
+        for(size_t j = 0; j < n; j++) {
+            if(j != i && strcmp(raw[j].id, raw[i].parent) == 0) {
+                parent[i] = (int)j;
+                break;
+            }
+        }
+    }
+    for(size_t i = 0; i < n; i++) {
+        int cur = (int)i;
+        int d = 0;
+        char eff[24] = "";
+        for(int guard = 0; guard < 64 && cur >= 0; guard++) {
+            if(eff[0] == '\0' && raw[cur].env[0] != '\0') {
+                (void)SDL_snprintf(eff, sizeof(eff), "%s", raw[cur].env);
+            }
+            if(parent[cur] < 0) break;
+            d++;
+            cur = parent[cur];
+            if(cur == (int)i) {
+                d = 0;
+                break;
+            }
+        }
+        depth[i] = d;
+        (void)SDL_snprintf(raw[i].eff_env, sizeof(raw[i].eff_env), "%s", eff);
+        int chain[64];
+        int cn = 0;
+        cur = (int)i;
+        for(int guard = 0; guard < 64 && cur >= 0; guard++) {
+            chain[cn++] = cur;
+            if(parent[cur] < 0 || parent[cur] == (int)i) break;
+            cur = parent[cur];
+        }
+        size_t used = 0;
+        raw[i].path[0] = '\0';
+        for(int k = cn - 1; k >= 0 && used + 1u < sizeof(raw[i].path); k--) {
+            used += (size_t)SDL_snprintf(raw[i].path + used,
+                sizeof(raw[i].path) - used, "%s%s", k == cn - 1 ? "" : " / ",
+                raw[chain[k]].name);
+        }
+    }
+    for(size_t i = 0; i < n; i++) {
+        const int p = parent[i];
+        if(p < 0) continue;
+        if(first_child[p] < 0) first_child[p] = (int)i;
+        else next_sibling[last_child[p]] = (int)i;
+        last_child[p] = (int)i;
+    }
+    size_t stack_n = 0;
+    for(size_t k = n; k > 0; k--) {
+        const int i = (int)(k - 1u);
+        if(parent[i] < 0 && stack_n < UI_PLACES_MAX) stack[stack_n++] = i;
+    }
+    size_t out_n = 0;
+    while(stack_n > 0 && out_n < cap) {
+        const int idx = stack[--stack_n];
+        if(idx < 0 || (size_t)idx >= n || seen[idx]) continue;
+        seen[idx] = true;
+        out[out_n] = raw[idx];
+        out[out_n].depth = depth[idx];
+        out_n++;
+        int kids[UI_PLACES_MAX];
+        size_t kn = 0;
+        for(int c = first_child[idx]; c >= 0 && kn < UI_PLACES_MAX;
+            c = next_sibling[c]) {
+            kids[kn++] = c;
+        }
+        for(size_t k = kn; k > 0; k--) {
+            if(stack_n < UI_PLACES_MAX) stack[stack_n++] = kids[k - 1u];
+        }
+    }
+    for(size_t i = 0; i < n && out_n < cap; i++) {
+        if(!seen[i]) {
+            out[out_n] = raw[i];
+            out[out_n].depth = 0;
+            out_n++;
+        }
+    }
+    return out_n;
+}
+
+/* ---------------- dropdown selects and autocomplete pickers ---------------- */
+
+typedef struct {
+    lv_obj_t *btn;
+    lv_obj_t *lbl;
+    char title[160];
+    bool is_picker;
+    ui_pick_kind_t kind;
+    char text[160];
+    char *dst;
+    size_t dst_cap;
+    uint32_t selected;
+    size_t n;
+    char opts[SELECT_OPT_MAX][SELECT_OPT_LEN];
+} ui_select_t;
+
+static ui_select_t selects[SELECTS_MAX];
+static size_t n_selects;
+
+static lv_obj_t * modal_select_overlay;
+static lv_obj_t * modal_select_list;
+static lv_obj_t * modal_select_search;
+static ui_select_t * modal_select_sel;
+static char modal_search_text[128];
+static int modal_row_idx[MODAL_ITEMS_MAX];
+static char modal_item_names[MODAL_ITEMS_MAX][MODAL_ITEM_TEXT];
+static char modal_item_subs[MODAL_ITEMS_MAX][MODAL_SUB_TEXT];
+static int modal_item_n;
+static ui_place_row_t modal_places[UI_PLACES_MAX];
+
+static void select_update_label(ui_select_t *s);
+static void open_picker_modal(ui_select_t *s);
+static void open_select_modal(ui_select_t *s);
+static void modal_rebuild_list(void);
+static void open_new_kind_modal(const char *initial, ui_select_t *p);
+
+static ui_select_t * select_of(lv_obj_t *obj)
+{
+    if(obj == NULL) return NULL;
+    for(size_t i = 0; i < n_selects; i++) {
+        if(selects[i].btn == obj) return &selects[i];
+    }
+    return NULL;
+}
+
+static void select_update_label(ui_select_t *s)
+{
+    if(s == NULL || s->lbl == NULL) return;
+    if(s->is_picker) {
+        if(s->text[0] != '\0') {
+            lv_label_set_text(s->lbl, s->text);
+            lv_obj_set_style_text_color(s->lbl, ui_col_text(), 0);
+        }
+        else {
+            lv_label_set_text(s->lbl, T("pick.choose_placeholder"));
+            lv_obj_set_style_text_color(s->lbl, ui_col_muted(), 0);
+        }
+    }
+    else if(s->selected < s->n) {
+        lv_label_set_text(s->lbl, s->opts[s->selected]);
+        lv_obj_set_style_text_color(s->lbl, ui_col_text(), 0);
+    }
+    else {
+        lv_label_set_text(s->lbl, "");
+        lv_obj_set_style_text_color(s->lbl, ui_col_text(), 0);
+    }
+}
+
+static void select_click_cb(lv_event_t *e)
+{
+    ui_select_t *s = (ui_select_t *)lv_event_get_user_data(e);
+    if(s == NULL || s->btn == NULL) return;
+    if(s->is_picker) open_picker_modal(s);
+    else open_select_modal(s);
+}
+
+static ui_select_t * select_new(lv_obj_t *parent, const char *title,
+    bool is_picker)
+{
+    if(n_selects >= SELECTS_MAX) return NULL;
+    ui_select_t *s = &selects[n_selects++];
+    memset(s, 0, sizeof(*s));
+    s->is_picker = is_picker;
+    (void)SDL_snprintf(s->title, sizeof(s->title), "%s",
+        title != NULL ? title : "");
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(b, bridge_dp(48), 0);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(b, bridge_dp(10), 0);
+    lv_obj_set_style_pad_ver(b, bridge_dp(10), 0);
+    lv_obj_set_style_pad_column(b, bridge_dp(8), 0);
+    lv_obj_set_style_bg_color(b, ui_col_card(), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(b, ui_col_border(), 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_radius(b, bridge_dp(8), 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_width(l, 0);
+    lv_obj_set_flex_grow(l, 1);
+    lv_obj_set_height(l, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    if(bridge_font_body() != NULL) {
+        lv_obj_set_style_text_font(l, bridge_font_body(), 0);
+    }
+    lv_obj_t *arrow = lv_label_create(b);
+    lv_label_set_text(arrow, LV_SYMBOL_DOWN);
+    lv_obj_set_style_text_color(arrow, ui_col_muted(), 0);
+    if(bridge_font_body() != NULL) {
+        lv_obj_set_style_text_font(arrow, bridge_font_body(), 0);
+    }
+    s->btn = b;
+    s->lbl = l;
+    lv_obj_add_event_cb(b, select_click_cb, LV_EVENT_CLICKED, s);
+    lv_obj_add_event_cb(b, field_edit_cb, LV_EVENT_ALL, NULL);
+    bridge_group_add(b);
+    return s;
+}
+
+static void select_set_options_joined(ui_select_t *s, const char *options,
+    uint32_t selected)
+{
+    if(s == NULL) return;
+    s->n = 0;
+    if(options != NULL) {
+        const char *p = options;
+        while(*p != '\0' && s->n < SELECT_OPT_MAX) {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl != NULL ? (size_t)(nl - p) : strlen(p);
+            if(len >= SELECT_OPT_LEN) len = SELECT_OPT_LEN - 1u;
+            memcpy(s->opts[s->n], p, len);
+            s->opts[s->n][len] = '\0';
+            s->n++;
+            if(nl == NULL) break;
+            p = nl + 1;
+        }
+    }
+    s->selected = selected < s->n ? selected : 0u;
+    select_update_label(s);
 }
 
 lv_obj_t *ui_dropdown_keys(lv_obj_t *parent, const char *caption,
     const char *const *keys, size_t n, uint32_t selected)
 {
     if(caption != NULL) ui_caption(parent, caption);
-    char buf[2048];
-    size_t used = 0;
-    buf[0] = '\0';
-    for(size_t i = 0; i < n; i++) {
-        const char *text = T(keys[i]);
-        const size_t len = strlen(text);
-        if(used + (i > 0 ? 1u : 0u) + len + 1u >= sizeof(buf)) break;
-        if(i > 0) buf[used++] = '\n';
-        memcpy(buf + used, text, len);
-        used += len;
-        buf[used] = '\0';
+    ui_select_t *s = select_new(parent,
+        caption != NULL ? caption : T("pick.choose_title"), false);
+    if(s == NULL) return NULL;
+    for(size_t i = 0; i < n && s->n < SELECT_OPT_MAX; i++) {
+        (void)SDL_snprintf(s->opts[s->n], sizeof(s->opts[s->n]), "%s",
+            T(keys[i]));
+        s->n++;
     }
-    lv_obj_t *dd = lv_dropdown_create(parent);
-    lv_dropdown_set_options(dd, buf);
-    lv_dropdown_set_symbol(dd, LV_SYMBOL_DOWN);
-    if(selected < n) lv_dropdown_set_selected(dd, selected);
-    dropdown_common(dd);
-    bridge_group_add(dd);
-    return dd;
+    s->selected = selected < s->n ? selected : 0u;
+    select_update_label(s);
+    return s->btn;
 }
 
 lv_obj_t *ui_dropdown_options(lv_obj_t *parent, const char *caption,
     const char *options, uint32_t selected)
 {
     if(caption != NULL) ui_caption(parent, caption);
-    lv_obj_t *dd = lv_dropdown_create(parent);
-    lv_dropdown_set_options(dd, options);
-    lv_dropdown_set_symbol(dd, LV_SYMBOL_DOWN);
-    lv_dropdown_set_selected(dd, selected);
-    dropdown_common(dd);
-    bridge_group_add(dd);
-    return dd;
+    ui_select_t *s = select_new(parent,
+        caption != NULL ? caption : T("pick.choose_title"), false);
+    if(s == NULL) return NULL;
+    select_set_options_joined(s, options, selected);
+    return s->btn;
 }
 
-/* ---------------- autocomplete pickers ---------------- */
-
-typedef struct {
-    ui_pick_kind_t kind;
-    lv_obj_t *ta;
-    lv_obj_t *box;
-    lv_obj_t *rows[6];
-    lv_obj_t *row_lbl[6];
-    lv_obj_t *hint;
-    lv_obj_t *new_btn;
-    lv_obj_t *new_lbl;
-    char names[6][160];
-    char ids[6][64];
-    int n;
-    bool suppress;
-    bool filter;
-    char new_query[128];
-    struct {
-        int idx;
-    } click[6];
-} ui_picker_t;
-
-static ui_picker_t pickers[PICKERS_MAX];
-static size_t n_pickers;
-
-static void picker_refresh(ui_picker_t *p);
-static void open_new_kind_modal(const char *initial, ui_picker_t *p);
-
-static void picker_pick_cb(lv_event_t *e)
+uint32_t ui_select_get_selected(lv_obj_t *obj)
 {
-    void *ud = lv_event_get_user_data(e);
-    ui_picker_t *p = NULL;
-    int idx = 0;
-    for(size_t i = 0; i < n_pickers; i++) {
-        for(int j = 0; j < 6; j++) {
-            if((void *)&pickers[i].click[j] == ud) {
-                p = &pickers[i];
-                idx = j;
-                break;
-            }
-        }
-        if(p != NULL) break;
-    }
-    if(p == NULL || idx < 0 || idx >= p->n || p->names[idx][0] == '\0') return;
-    p->suppress = true;
-    lv_textarea_set_text(p->ta, p->names[idx]);
-    p->suppress = false;
-    lv_obj_set_hidden(p->box, true);
+    ui_select_t *s = select_of(obj);
+    return s != NULL ? s->selected : 0u;
 }
 
-static void picker_new_kind_cb(lv_event_t *e)
+void ui_select_set_selected(lv_obj_t *obj, uint32_t selected)
 {
-    void *ud = lv_event_get_user_data(e);
-    for(size_t i = 0; i < n_pickers; i++) {
-        if(&pickers[i] == ud) {
-            open_new_kind_modal(pickers[i].new_query, &pickers[i]);
-            return;
-        }
+    ui_select_t *s = select_of(obj);
+    if(s == NULL) return;
+    s->selected = selected < s->n ? selected : 0u;
+    select_update_label(s);
+}
+
+void ui_select_set_options(lv_obj_t *obj, const char *options,
+    uint32_t selected)
+{
+    select_set_options_joined(select_of(obj), options, selected);
+}
+
+void ui_select_set_title(lv_obj_t *obj, const char *title)
+{
+    ui_select_t *s = select_of(obj);
+    if(s != NULL) {
+        (void)SDL_snprintf(s->title, sizeof(s->title), "%s",
+            title != NULL ? title : "");
     }
 }
 
-static void picker_fill_all_kinds(ui_picker_t *p)
+const char *ui_picker_text(lv_obj_t *obj)
 {
-    hc_arena a;
-    hc_view_query q;
-    const hc_view_kind *rows = NULL;
-    size_t n = 0, total = 0;
-    ui_query_init(&q, 0, 6);
-    if(!hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) return;
-    if(net_view_kinds(&q, &a, &rows, &n, &total)) {
-        if(n > 6) n = 6;
-        for(size_t i = 0; i < n; i++) {
-            (void)SDL_snprintf(p->names[i], sizeof(p->names[i]), "%s",
-                rows[i].name != NULL ? rows[i].name : "");
-            (void)SDL_snprintf(p->ids[i], sizeof(p->ids[i]), "%s",
-                rows[i].id != NULL ? rows[i].id : "");
-            lv_label_set_text(p->row_lbl[i], p->names[i]);
-            lv_obj_set_hidden(p->rows[i], false);
-        }
-        p->n = (int)n;
-    }
-    hc_arena_free(&a);
+    ui_select_t *s = select_of(obj);
+    return (s != NULL && s->is_picker) ? s->text : "";
 }
 
-static void picker_refresh(ui_picker_t *p)
+void ui_picker_set_text(lv_obj_t *obj, const char *text)
 {
-    if(p == NULL || p->suppress) return;
-    char text[128], qfold[256];
-    ui_trim_copy(lv_textarea_get_text(p->ta), text, sizeof(text));
-    for(int i = 0; i < 6; i++) {
-        lv_obj_set_hidden(p->rows[i], true);
-        p->names[i][0] = '\0';
-        p->ids[i][0] = '\0';
+    ui_select_t *s = select_of(obj);
+    if(s == NULL || !s->is_picker) return;
+    (void)SDL_snprintf(s->text, sizeof(s->text), "%s", text != NULL ? text : "");
+    if(s->dst != NULL && s->dst_cap > 0) {
+        const size_t cap = s->dst_cap < UI_TEXT_MAX ? s->dst_cap : UI_TEXT_MAX;
+        (void)SDL_snprintf(s->dst, cap, "%s", s->text);
     }
-    lv_obj_set_hidden(p->hint, true);
-    lv_obj_set_hidden(p->new_btn, true);
-    p->n = 0;
-    const char *filter_text = p->filter ? text : "";
-    if(!hc_i18n_fold(&ui_i18n, filter_text, qfold, sizeof(qfold))) {
-        (void)SDL_snprintf(qfold, sizeof(qfold), "%s", filter_text);
+    select_update_label(s);
+    if(s->btn != NULL) {
+        lv_obj_clear_state(s->btn, LV_STATE_USER_1);
+        field_style_apply(s->btn);
+        lv_obj_send_event(s->btn, LV_EVENT_VALUE_CHANGED, NULL);
     }
-    if(p->kind == PICK_KIND) {
-        if(text[0] == '\0') {
-            if(!p->filter) {
-                picker_fill_all_kinds(p);
-                lv_obj_set_hidden(p->box, p->n == 0);
-            }
-            else {
-                lv_obj_set_hidden(p->box, true);
-            }
-            return;
+}
+
+void ui_picker_refresh_all(void)
+{
+    for(size_t i = 0; i < n_selects; i++) select_update_label(&selects[i]);
+}
+
+lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
+    ui_pick_kind_t kind, const char *initial, char *dst, size_t dst_cap)
+{
+    if(caption != NULL) ui_caption(parent, caption);
+    ui_select_t *s = select_new(parent,
+        caption != NULL ? caption : T("pick.choose_title"), true);
+    if(s == NULL) return NULL;
+    s->kind = kind;
+    s->dst = dst;
+    s->dst_cap = dst_cap;
+    (void)SDL_snprintf(s->text, sizeof(s->text), "%s",
+        initial != NULL ? initial : "");
+    if(dst != NULL && dst_cap > 0) {
+        const size_t cap = dst_cap < UI_TEXT_MAX ? dst_cap : UI_TEXT_MAX;
+        (void)SDL_snprintf(dst, cap, "%s", s->text);
+    }
+    select_update_label(s);
+    return s->btn;
+}
+
+lv_obj_t *ui_picker(lv_obj_t *parent, const char *caption, ui_pick_kind_t kind,
+    const char *initial)
+{
+    return ui_picker_options(parent, caption, kind, initial, NULL, 0);
+}
+
+/* ---------------- modal select and picker lists ---------------- */
+
+static void modal_sheet_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_modal_close();
+}
+
+static void modal_row_click_cb(lv_event_t *e)
+{
+    const int idx = *(const int *)lv_event_get_user_data(e);
+    ui_select_t *s = modal_select_sel;
+    if(s == NULL || s->btn == NULL || idx < 0 || idx >= modal_item_n) return;
+    if(s->is_picker) {
+        char value[MODAL_ITEM_TEXT];
+        (void)SDL_snprintf(value, sizeof(value), "%s", modal_item_names[idx]);
+        modal_close_select();
+        ui_picker_set_text(s->btn, value);
+        lv_group_focus_obj(s->btn);
+    }
+    else {
+        modal_close_select();
+        s->selected = (uint32_t)idx;
+        select_update_label(s);
+        lv_obj_clear_state(s->btn, LV_STATE_USER_1);
+        field_style_apply(s->btn);
+        lv_obj_send_event(s->btn, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_group_focus_obj(s->btn);
+    }
+}
+
+static void modal_new_kind_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_select_t *p = modal_select_sel;
+    char initial[128];
+    (void)SDL_snprintf(initial, sizeof(initial), "%s", modal_search_text);
+    open_new_kind_modal(initial, p);
+}
+
+static void modal_search_cb(lv_event_t *e)
+{
+    lv_obj_t *ta = lv_event_get_target(e);
+    if(ta == NULL) return;
+    ui_trim_copy(lv_textarea_get_text(ta), modal_search_text,
+        sizeof(modal_search_text));
+    modal_rebuild_list();
+}
+
+static void modal_add_candidate(const char *main_text, const char *sub_text,
+    const char *value, bool selected, int depth)
+{
+    if(modal_item_n >= (int)MODAL_ITEMS_MAX || modal_select_list == NULL) return;
+    const int idx = modal_item_n++;
+    (void)SDL_snprintf(modal_item_names[idx], sizeof(modal_item_names[idx]),
+        "%s", value != NULL ? value : (main_text != NULL ? main_text : ""));
+    (void)SDL_snprintf(modal_item_subs[idx], sizeof(modal_item_subs[idx]),
+        "%s", sub_text != NULL ? sub_text : "");
+    modal_row_idx[idx] = idx;
+    lv_obj_t *row = lv_button_create(modal_select_list);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, bridge_dp(48), 0);
+    lv_obj_set_style_bg_color(row,
+        selected ? ui_col_accent_soft() : ui_col_card(), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_shadow_width(row, 0, 0);
+    lv_obj_set_style_radius(row, bridge_dp(8), 0);
+    lv_obj_set_style_pad_hor(row, bridge_dp(10), 0);
+    lv_obj_set_style_pad_ver(row, bridge_dp(8), 0);
+    lv_obj_set_style_pad_left(row, bridge_dp(10 + (depth > 0 ? depth : 0) * 16), 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, bridge_dp(8), 0);
+    lv_obj_t *left = lv_obj_create(row);
+    lv_obj_set_width(left, 0);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(left, 0, 0);
+    lv_obj_set_style_pad_row(left, bridge_dp(2), 0);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(left, 0, 0);
+    lv_obj_set_style_shadow_width(left, 0, 0);
+    lv_obj_set_scrollable(left, false);
+    lv_obj_set_clickable(left, false);
+    ui_label(left, main_text != NULL ? main_text : "", bridge_font_body(),
+        ui_col_text(), true);
+    if(sub_text != NULL && sub_text[0] != '\0') {
+        ui_caption(left, sub_text);
+    }
+    if(selected) {
+        lv_obj_t *mark = lv_label_create(row);
+        lv_label_set_text(mark, LV_SYMBOL_OK);
+        lv_obj_set_style_text_color(mark, ui_col_accent(), 0);
+        if(bridge_font_body() != NULL) {
+            lv_obj_set_style_text_font(mark, bridge_font_body(), 0);
         }
-        hc_arena a;
-        hc_view_query q;
-        const hc_view_kind_suggestion *rows = NULL;
-        size_t n = 0, total = 0;
-        ui_query_init(&q, 0, 6);
-        (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
-        if(net_view_suggest_kinds(&q, &a, text, &rows, &n, &total)) {
-            if(n > 6) n = 6;
-            for(size_t i = 0; i < n; i++) {
-                (void)SDL_snprintf(p->names[i], sizeof(p->names[i]), "%s",
-                    rows[i].name != NULL ? rows[i].name : "");
-                (void)SDL_snprintf(p->ids[i], sizeof(p->ids[i]), "%s",
-                    rows[i].id != NULL ? rows[i].id : "");
-                lv_label_set_text(p->row_lbl[i], p->names[i]);
-                lv_obj_set_hidden(p->rows[i], false);
-            }
-            p->n = (int)n;
+    }
+    lv_obj_add_event_cb(row, modal_row_click_cb, LV_EVENT_CLICKED,
+        &modal_row_idx[idx]);
+    bridge_group_add(row);
+}
+
+static void modal_add_new_kind(const char *query)
+{
+    if(modal_select_list == NULL) return;
+    char msg[256];
+    const hc_i18n_arg a[] = { { "name", query != NULL ? query : "" } };
+    ui_fmt(msg, sizeof(msg), "pick.new_kind", a, 1u);
+    lv_obj_t *b = lv_button_create(modal_select_list);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(b, bridge_dp(48), 0);
+    lv_obj_set_style_bg_color(b, ui_col_accent(), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_radius(b, bridge_dp(8), 0);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, msg);
+    lv_obj_set_width(l, LV_PCT(94));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+    if(bridge_font_body() != NULL) {
+        lv_obj_set_style_text_font(l, bridge_font_body(), 0);
+    }
+    lv_obj_add_event_cb(b, modal_new_kind_cb, LV_EVENT_CLICKED, NULL);
+    bridge_group_add(b);
+}
+
+static int place_name_count(const ui_place_row_t *rows, size_t n,
+    const char *name)
+{
+    int count = 0;
+    for(size_t i = 0; i < n; i++) {
+        if(strcmp(rows[i].name, name) == 0) count++;
+    }
+    return count;
+}
+
+static void modal_rebuild_list(void)
+{
+    if(modal_select_list == NULL || modal_select_sel == NULL) return;
+    lv_obj_clean(modal_select_list);
+    modal_item_n = 0;
+    ui_select_t *s = modal_select_sel;
+    if(!s->is_picker) {
+        for(size_t i = 0; i < s->n; i++) {
+            modal_add_candidate(s->opts[i], NULL, s->opts[i],
+                i == s->selected, 0);
         }
-        hc_arena_free(&a);
-        if(p->n == 0) {
-            (void)SDL_snprintf(p->new_query, sizeof(p->new_query), "%s", text);
-            const hc_i18n_arg na[] = { { "name", text } };
-            char msg[256];
-            ui_fmt(msg, sizeof(msg), "pick.new_kind", na, 1u);
-            lv_label_set_text(p->new_lbl, msg);
-            lv_obj_set_hidden(p->new_btn, false);
-            lv_label_set_text(p->hint, T("pick.no_kind"));
-            lv_obj_set_hidden(p->hint, false);
-        }
-        lv_obj_set_hidden(p->box, false);
         return;
     }
+    char text[128], qfold[256];
+    ui_trim_copy(modal_search_text, text, sizeof(text));
+    if(text[0] != '\0') {
+        if(!hc_i18n_fold(&ui_i18n, text, qfold, sizeof(qfold))) {
+            (void)SDL_snprintf(qfold, sizeof(qfold), "%s", text);
+        }
+    }
+    else qfold[0] = '\0';
     hc_arena a;
-    if(!hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) return;
     hc_view_query q;
-    ui_query_init(&q, 0, 64);
-    if(p->kind == PICK_CURRENCY) {
+    if(!hc_arena_init(&a, 32u * 1024u, 512u * 1024u)) return;
+    if(s->kind == PICK_KIND) {
+        ui_query_init(&q, 0, MODAL_ITEMS_MAX);
+        if(text[0] == '\0') {
+            const hc_view_kind *rows = NULL;
+            size_t n = 0, total = 0;
+            if(net_view_kinds(&q, &a, &rows, &n, &total)) {
+                for(size_t i = 0; i < n; i++) {
+                    const char *nm = rows[i].name != NULL ? rows[i].name : "";
+                    modal_add_candidate(nm, NULL, nm,
+                        strcmp(s->text, nm) == 0, 0);
+                }
+            }
+        }
+        else {
+            const hc_view_kind_suggestion *rows = NULL;
+            size_t n = 0, total = 0;
+            if(net_view_suggest_kinds(&q, &a, text, &rows, &n, &total)) {
+                for(size_t i = 0; i < n; i++) {
+                    const char *nm = rows[i].name != NULL ? rows[i].name : "";
+                    modal_add_candidate(nm, NULL, nm,
+                        strcmp(s->text, nm) == 0, 0);
+                }
+            }
+            if(n == 0) {
+                ui_caption(modal_select_list, T("pick.no_kind"));
+                modal_add_new_kind(text);
+            }
+        }
+    }
+    else if(s->kind == PICK_LOCATION) {
+        const size_t pn = ui_places_tree(modal_places, UI_PLACES_MAX);
+        size_t shown = 0;
+        for(size_t i = 0; i < pn; i++) {
+            const ui_place_row_t *p = &modal_places[i];
+            if(text[0] != '\0') {
+                char hay[640], fold[1280];
+                (void)SDL_snprintf(hay, sizeof(hay), "%s %s %s", p->code,
+                    p->name, p->path);
+                if(!hc_i18n_fold(&ui_i18n, hay, fold, sizeof(fold))) {
+                    (void)SDL_snprintf(fold, sizeof(fold), "%s", hay);
+                }
+                if(strstr(fold, qfold) == NULL) continue;
+            }
+            const bool duplicate = place_name_count(modal_places, pn, p->name) > 1;
+            const char *value = duplicate ? p->code : p->name;
+            const bool selected = strcmp(s->text, p->name) == 0
+                || strcmp(s->text, p->code) == 0;
+            char sub[MODAL_SUB_TEXT];
+            if(text[0] != '\0') {
+                (void)SDL_snprintf(sub, sizeof(sub), "%s", p->path);
+            }
+            else {
+                char envtext[160] = "";
+                if(p->env[0] != '\0') {
+                    (void)SDL_snprintf(envtext, sizeof(envtext), "%s",
+                        ui_env_label(p->env));
+                }
+                else if(p->eff_env[0] != '\0') {
+                    const hc_i18n_arg ea[] = {
+                        { "env", ui_env_label(p->eff_env) }
+                    };
+                    ui_fmt(envtext, sizeof(envtext),
+                        "catalog.env_inherited_value", ea, 1u);
+                }
+                if(envtext[0] != '\0') {
+                    (void)SDL_snprintf(sub, sizeof(sub), "%s · %s", p->code,
+                        envtext);
+                }
+                else {
+                    (void)SDL_snprintf(sub, sizeof(sub), "%s", p->code);
+                }
+            }
+            modal_add_candidate(p->name, sub, value, selected,
+                text[0] == '\0' ? p->depth : 0);
+            shown++;
+        }
+        if(shown == 0) ui_caption(modal_select_list, T("pick.no_location"));
+    }
+    else if(s->kind == PICK_CURRENCY) {
         const hc_view_currency *rows = NULL;
         size_t n = 0, total = 0;
         if(net_view_currencies(&q, &a, &rows, &n, &total)) {
-            for(size_t i = 0; i < n && p->n < 6; i++) {
+            for(size_t i = 0; i < n; i++) {
                 char fold[640];
                 if(!hc_i18n_fold(&ui_i18n, rows[i].code, fold, sizeof(fold))) {
                     (void)SDL_snprintf(fold, sizeof(fold), "%s", rows[i].code);
                 }
                 if(qfold[0] != '\0' && strstr(fold, qfold) == NULL) continue;
-                const int idx = p->n++;
-                lv_label_set_text(p->row_lbl[idx], rows[i].code);
-                lv_obj_set_hidden(p->rows[idx], false);
-                (void)SDL_snprintf(p->names[idx], sizeof(p->names[idx]), "%s",
-                    rows[i].code);
-                (void)SDL_snprintf(p->ids[idx], sizeof(p->ids[idx]), "%s",
-                    rows[i].code);
+                modal_add_candidate(rows[i].code, NULL, rows[i].code,
+                    strcmp(s->text, rows[i].code) == 0, 0);
             }
         }
-    }
-    else if(p->kind == PICK_LOCATION) {
-        const hc_view_location *rows = NULL;
-        size_t n = 0, total = 0;
-        if(net_view_locations(&q, &a, &rows, &n, &total)) {
-            for(size_t i = 0; i < n && p->n < 6; i++) {
-                char hay[320], fold[640], label[320];
-                const char *name = (rows[i].name != NULL && rows[i].name[0] != '\0'
-                    && rows[i].name_lang != NULL && rows[i].name_lang[0] != '\0')
-                    ? rows[i].name : "";
-                (void)SDL_snprintf(hay, sizeof(hay), "%s %s", rows[i].code, name);
-                if(!hc_i18n_fold(&ui_i18n, hay, fold, sizeof(fold))) {
-                    (void)SDL_snprintf(fold, sizeof(fold), "%s", hay);
-                }
-                if(qfold[0] != '\0' && strstr(fold, qfold) == NULL) continue;
-                if(name[0] != '\0') {
-                    (void)SDL_snprintf(label, sizeof(label), "%s", name);
-                }
-                else {
-                    (void)SDL_snprintf(label, sizeof(label), "%s", rows[i].code);
-                }
-                const int idx = p->n++;
-                lv_label_set_text(p->row_lbl[idx], label);
-                lv_obj_set_hidden(p->rows[idx], false);
-                (void)SDL_snprintf(p->names[idx], sizeof(p->names[idx]), "%s",
-                    name[0] != '\0' ? name : rows[i].code);
-                (void)SDL_snprintf(p->ids[idx], sizeof(p->ids[idx]), "%s",
-                    rows[i].id);
-            }
+        if(modal_item_n == 0) {
+            ui_caption(modal_select_list, T("pick.no_currency"));
         }
     }
     else {
         const hc_view_account *rows = NULL;
         size_t n = 0, total = 0;
-        const bool want_expense = p->kind == PICK_EXPENSE;
+        const bool want_expense = s->kind == PICK_EXPENSE;
         if(net_view_accounts(&q, &a, &rows, &n, &total)) {
-            for(size_t i = 0; i < n && p->n < 6; i++) {
+            for(size_t i = 0; i < n; i++) {
                 const bool is_expense = strcmp(rows[i].type, "expense") == 0;
                 const bool is_paying = strcmp(rows[i].type, "asset") == 0
                     || strcmp(rows[i].type, "liability") == 0;
@@ -1058,147 +1495,76 @@ static void picker_refresh(ui_picker_t *p)
                     (void)SDL_snprintf(fold, sizeof(fold), "%s", rows[i].name);
                 }
                 if(qfold[0] != '\0' && strstr(fold, qfold) == NULL) continue;
-                const int idx = p->n++;
-                lv_label_set_text(p->row_lbl[idx], rows[i].name);
-                lv_obj_set_hidden(p->rows[idx], false);
-                (void)SDL_snprintf(p->names[idx], sizeof(p->names[idx]), "%s",
-                    rows[i].name);
-                (void)SDL_snprintf(p->ids[idx], sizeof(p->ids[idx]), "%s",
-                    rows[i].id);
+                modal_add_candidate(rows[i].name, rows[i].currency,
+                    rows[i].name, strcmp(s->text, rows[i].name) == 0, 0);
             }
+        }
+        if(modal_item_n == 0) {
+            ui_caption(modal_select_list, T("pick.no_account"));
         }
     }
     hc_arena_free(&a);
-    if(p->n == 0) {
-        lv_label_set_text(p->hint,
-            T(p->kind == PICK_LOCATION ? "pick.no_location"
-                : (p->kind == PICK_CURRENCY ? "pick.no_currency"
-                    : "pick.no_account")));
-        lv_obj_set_hidden(p->hint, false);
-    }
-    if(p->n > 0 || text[0] != '\0') {
-        lv_obj_set_hidden(p->box, false);
+}
+
+static lv_obj_t * modal_sheet_open(const char *title, bool with_search)
+{
+    modal_close_select();
+    lv_obj_t *overlay = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(overlay, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(overlay, LV_OPA_40, 0);
+    lv_obj_set_style_border_width(overlay, 0, 0);
+    lv_obj_set_style_pad_all(overlay, bridge_dp(14), 0);
+    lv_obj_set_flex_flow(overlay, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(overlay, false);
+    lv_obj_t *card = ui_card(overlay);
+    lv_obj_set_width(card, LV_PCT(100));
+    ui_heading(card, title != NULL && title[0] != '\0'
+        ? title : T("pick.choose_title"));
+    if(with_search) {
+        modal_select_search = ui_textarea(card, "",
+            T("pick.search_placeholder"), HC_INPUT_TEXT, 120, false);
+        lv_obj_add_event_cb(modal_select_search, modal_search_cb,
+            LV_EVENT_VALUE_CHANGED, NULL);
     }
     else {
-        lv_obj_set_hidden(p->box, true);
+        modal_select_search = NULL;
     }
+    modal_select_list = lv_obj_create(card);
+    lv_obj_set_width(modal_select_list, LV_PCT(100));
+    lv_obj_set_height(modal_select_list, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(modal_select_list, bridge_dp(360), 0);
+    lv_obj_set_flex_flow(modal_select_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(modal_select_list, 0, 0);
+    lv_obj_set_style_pad_row(modal_select_list, bridge_dp(4), 0);
+    lv_obj_set_style_bg_opa(modal_select_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(modal_select_list, 0, 0);
+    lv_obj_set_style_shadow_width(modal_select_list, 0, 0);
+    lv_obj_set_scroll_dir(modal_select_list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(modal_select_list, LV_SCROLLBAR_MODE_AUTO);
+    ui_button(card, T("ui.cancel"), modal_sheet_cancel_cb, NULL, BTN_SECONDARY);
+    modal_select_overlay = overlay;
+    return card;
 }
 
-static void picker_event_cb(lv_event_t *e)
+static void open_select_modal(ui_select_t *s)
 {
-    ui_picker_t *p = (ui_picker_t *)lv_event_get_user_data(e);
-    if(p == NULL) return;
-    const lv_event_code_t code = lv_event_get_code(e);
-    if(code == LV_EVENT_VALUE_CHANGED) p->filter = true;
-    else if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED)
-        p->filter = false;
-    picker_refresh(p);
+    if(s == NULL || s->btn == NULL) return;
+    modal_sheet_open(s->title, false);
+    modal_select_sel = s;
+    modal_search_text[0] = '\0';
+    modal_rebuild_list();
 }
 
-void ui_picker_refresh_all(void)
+static void open_picker_modal(ui_select_t *s)
 {
-    for(size_t i = 0; i < n_pickers; i++) {
-        picker_refresh(&pickers[i]);
-    }
-}
-
-lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
-    ui_pick_kind_t kind, const char *initial, char *dst, size_t dst_cap)
-{
-    if(n_pickers >= PICKERS_MAX) {
-        if(caption != NULL) ui_caption(parent, caption);
-        return ui_textarea(parent, initial, NULL, false, 120, false);
-    }
-    ui_picker_t *p = &pickers[n_pickers++];
-    memset(p, 0, sizeof(*p));
-    p->kind = kind;
-    if(caption != NULL) ui_caption(parent, caption);
-    lv_obj_t *wrap = lv_obj_create(parent);
-    lv_obj_set_width(wrap, LV_PCT(100));
-    lv_obj_set_height(wrap, bridge_dp(48));
-    lv_obj_set_style_pad_all(wrap, 0, 0);
-    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(wrap, 0, 0);
-    lv_obj_set_style_shadow_width(wrap, 0, 0);
-    lv_obj_set_scrollable(wrap, false);
-    lv_obj_set_clickable(wrap, false);
-    p->ta = ui_textarea(wrap, initial, NULL, false, 120, false);
-    lv_obj_set_style_pad_right(p->ta, bridge_dp(30), 0);
-    lv_obj_t *arrow = lv_label_create(wrap);
-    lv_label_set_text(arrow, LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_color(arrow, ui_col_muted(), 0);
-    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -bridge_dp(10), 0);
-    if(bridge_font_body() != NULL)
-        lv_obj_set_style_text_font(arrow, bridge_font_body(), 0);
-    lv_obj_set_clickable(arrow, false);
-    if(dst != NULL) {
-        lv_obj_add_event_cb(p->ta, sync_text_cb, LV_EVENT_VALUE_CHANGED, dst);
-        if(dst != initial) {
-            (void)SDL_snprintf(dst, dst_cap < UI_TEXT_MAX ? dst_cap
-                : UI_TEXT_MAX, "%s", initial != NULL ? initial : "");
-        }
-    }
-    lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_VALUE_CHANGED, p);
-    lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_FOCUSED, p);
-    lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_CLICKED, p);
-    p->filter = false;
-    p->box = lv_obj_create(parent);
-    lv_obj_set_width(p->box, LV_PCT(100));
-    lv_obj_set_height(p->box, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(p->box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(p->box, 0, 0);
-    lv_obj_set_style_pad_row(p->box, bridge_dp(4), 0);
-    lv_obj_set_style_bg_opa(p->box, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(p->box, 0, 0);
-    lv_obj_set_style_shadow_width(p->box, 0, 0);
-    lv_obj_set_scrollable(p->box, false);
-    lv_obj_set_hidden(p->box, true);
-    for(int i = 0; i < 6; i++) {
-        lv_obj_t *row = lv_button_create(p->box);
-        lv_obj_set_size(row, LV_PCT(100), bridge_dp(48));
-        lv_obj_set_style_bg_color(row, ui_col_accent_soft(), 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(row, 0, 0);
-        lv_obj_set_style_shadow_width(row, 0, 0);
-        lv_obj_set_style_radius(row, bridge_dp(8), 0);
-        lv_obj_t *lbl = lv_label_create(row);
-        lv_label_set_text(lbl, "");
-        lv_obj_set_width(lbl, LV_PCT(94));
-        lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
-        lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 0, 0);
-        lv_obj_set_style_text_color(lbl, ui_col_text(), 0);
-        if(bridge_font_body() != NULL) {
-            lv_obj_set_style_text_font(lbl, bridge_font_body(), 0);
-        }
-        p->click[i].idx = i;
-        lv_obj_add_event_cb(row, picker_pick_cb, LV_EVENT_CLICKED,
-            &p->click[i]);
-        lv_obj_set_hidden(row, true);
-        p->rows[i] = row;
-        p->row_lbl[i] = lbl;
-    }
-    p->hint = ui_caption(p->box, "");
-    lv_obj_set_hidden(p->hint, true);
-    p->new_btn = lv_button_create(p->box);
-    lv_obj_set_size(p->new_btn, LV_PCT(100), bridge_dp(48));
-    lv_obj_set_style_bg_color(p->new_btn, ui_col_accent(), 0);
-    lv_obj_set_style_bg_opa(p->new_btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(p->new_btn, 0, 0);
-    lv_obj_set_style_radius(p->new_btn, bridge_dp(8), 0);
-    p->new_lbl = lv_label_create(p->new_btn);
-    lv_obj_set_width(p->new_lbl, LV_PCT(94));
-    lv_label_set_long_mode(p->new_lbl, LV_LABEL_LONG_DOT);
-    lv_obj_center(p->new_lbl);
-    lv_obj_set_style_text_color(p->new_lbl, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_add_event_cb(p->new_btn, picker_new_kind_cb, LV_EVENT_CLICKED, p);
-    lv_obj_set_hidden(p->new_btn, true);
-    return p->ta;
-}
-
-lv_obj_t *ui_picker(lv_obj_t *parent, const char *caption, ui_pick_kind_t kind,
-    const char *initial)
-{
-    return ui_picker_options(parent, caption, kind, initial, NULL, 0);
+    if(s == NULL || s->btn == NULL) return;
+    modal_sheet_open(s->title, true);
+    modal_select_sel = s;
+    modal_search_text[0] = '\0';
+    modal_rebuild_list();
 }
 
 /* ---------------- modal: confirm and new kind ---------------- */
@@ -1208,22 +1574,54 @@ static void (*modal_cb)(void *);
 static void * modal_data;
 static lv_obj_t * kind_modal;
 static lv_obj_t * km_name, * km_unit, * km_track, * km_status;
-static ui_picker_t * km_picker;
+static ui_select_t * km_picker;
+static size_t kind_select_mark;
 
 static bool modal_is_open(void)
 {
-    return modal_overlay != NULL || kind_modal != NULL;
+    return modal_overlay != NULL || kind_modal != NULL
+        || modal_select_overlay != NULL;
 }
 
-void ui_modal_close(void)
+static void modal_close_select(void)
 {
+    const bool had_modal = modal_overlay != NULL
+        || modal_select_overlay != NULL;
     if(modal_overlay != NULL) {
         lv_obj_delete(modal_overlay);
         modal_overlay = NULL;
     }
+    if(modal_select_overlay != NULL) {
+        lv_obj_delete(modal_select_overlay);
+        modal_select_overlay = NULL;
+    }
+    modal_select_list = NULL;
+    modal_select_search = NULL;
+    modal_select_sel = NULL;
+    modal_search_text[0] = '\0';
+    modal_item_n = 0;
+    modal_cb = NULL;
+    modal_data = NULL;
+    if(had_modal) bridge_keyboard_down();
+}
+
+static void modal_close_top(void)
+{
+    if(modal_select_overlay != NULL) {
+        modal_close_select();
+        return;
+    }
+    ui_modal_close();
+}
+
+void ui_modal_close(void)
+{
+    const bool had_kind_modal = kind_modal != NULL;
+    modal_close_select();
     if(kind_modal != NULL) {
         lv_obj_delete(kind_modal);
         kind_modal = NULL;
+        n_selects = kind_select_mark;
     }
     if(km_status != NULL) {
         for(size_t i = 0; i < n_page_status; i++) {
@@ -1234,8 +1632,7 @@ void ui_modal_close(void)
         }
         km_status = NULL;
     }
-    modal_cb = NULL;
-    modal_data = NULL;
+    if(had_kind_modal) bridge_keyboard_down();
 }
 
 static lv_obj_t * modal_card(const char *title, lv_obj_t **overlay_out)
@@ -1304,19 +1701,17 @@ static void km_add_cb(lv_event_t *e)
         ui_status_set(km_status, T("form.err.fill"), 2);
         return;
     }
-    uint32_t usel = lv_dropdown_get_selected(km_unit);
-    uint32_t tsel = lv_dropdown_get_selected(km_track);
+    uint32_t usel = ui_select_get_selected(km_unit);
+    uint32_t tsel = ui_select_get_selected(km_track);
     if(usel > 4u) usel = 0;
     if(tsel > 3u) tsel = 0;
     if(net_record_kind_add(unit_codes[usel], track_codes[tsel], name,
         ui_locale, id, sizeof(id), err, sizeof(err))) {
-        ui_picker_t *p = km_picker;
+        ui_select_t *p = km_picker;
         ui_modal_close();
-        if(p != NULL) {
-            p->suppress = true;
-            lv_textarea_set_text(p->ta, name);
-            p->suppress = false;
-            lv_obj_set_hidden(p->box, true);
+        if(p != NULL && p->btn != NULL) {
+            ui_picker_set_text(p->btn, name);
+            lv_group_focus_obj(p->btn);
         }
     }
     else {
@@ -1326,14 +1721,15 @@ static void km_add_cb(lv_event_t *e)
     }
 }
 
-static void open_new_kind_modal(const char *initial, ui_picker_t *p)
+static void open_new_kind_modal(const char *initial, ui_select_t *p)
 {
     ui_modal_close();
+    kind_select_mark = n_selects;
     km_picker = p;
     lv_obj_t *overlay = NULL;
     lv_obj_t *card = modal_card(T("kind.new.title"), &overlay);
     kind_modal = overlay;
-    km_name = ui_field(card, T("kind.new.name"), initial, false, 120);
+    km_name = ui_field(card, T("kind.new.name"), initial, HC_INPUT_TEXT, 120);
     static const char *const units[] = {
         "unit.g", "unit.kg", "unit.ml", "unit.l", "unit.pc"
     };
@@ -1361,7 +1757,7 @@ static void date_mode_cb(lv_event_t *e)
 {
     ui_date_picker_t *p = (ui_date_picker_t *)lv_event_get_user_data(e);
     if(p == NULL || p->mode == NULL) return;
-    const bool on = lv_dropdown_get_selected(p->mode) == 1u;
+    const bool on = ui_select_get_selected(p->mode) == 1u;
     if(on) lv_obj_set_hidden(p->row, false);
     else lv_obj_set_hidden(p->row, true);
 }
@@ -1381,8 +1777,8 @@ static int date_days_in_month(int y, int mon)
 static void date_days_sync(ui_date_picker_t *p)
 {
     if(p == NULL || p->day == NULL || p->month == NULL || p->year == NULL) return;
-    const int mon = (int)lv_dropdown_get_selected(p->month) + 1;
-    const int year = p->year0 + (int)lv_dropdown_get_selected(p->year);
+    const int mon = (int)ui_select_get_selected(p->month) + 1;
+    const int year = p->year0 + (int)ui_select_get_selected(p->year);
     const int days = date_days_in_month(year, mon);
     char opts[128];
     size_t used = 0;
@@ -1391,10 +1787,9 @@ static void date_days_sync(ui_date_picker_t *p)
         used += (size_t)SDL_snprintf(opts + used, sizeof(opts) - used, "%s%d",
             i > 1 ? "\n" : "", i);
     }
-    uint32_t sel = lv_dropdown_get_selected(p->day);
+    uint32_t sel = ui_select_get_selected(p->day);
     if((int)sel >= days) sel = (uint32_t)(days - 1);
-    lv_dropdown_set_options(p->day, opts);
-    lv_dropdown_set_selected(p->day, sel);
+    ui_select_set_options(p->day, opts, sel);
 }
 
 static void date_days_cb(lv_event_t *e)
@@ -1426,6 +1821,7 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
         static const char *const modes[] = { "date.none", "date.set" };
         p->mode = ui_dropdown_keys(parent, NULL, modes, 2,
             (initial_iso != NULL && initial_iso[0] != '\0') ? 1u : 0u);
+        ui_select_set_title(p->mode, T("date.set"));
         lv_obj_add_event_cb(p->mode, date_mode_cb, LV_EVENT_VALUE_CHANGED, p);
     }
     p->row = ui_row(parent);
@@ -1436,13 +1832,10 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
         used += (size_t)SDL_snprintf(days + used, sizeof(days) - used, "%s%d",
             i > 1 ? "\n" : "", i);
     }
-    p->day = lv_dropdown_create(p->row);
-    lv_dropdown_set_options(p->day, days);
-    lv_dropdown_set_selected(p->day, (uint32_t)(id - 1));
-    lv_dropdown_set_symbol(p->day, LV_SYMBOL_DOWN);
-    dropdown_common(p->day);
+    p->day = ui_dropdown_options(p->row, NULL, days,
+        (uint32_t)((id >= 1 && id <= 31) ? id - 1 : 0));
+    ui_select_set_title(p->day, T("date.day"));
     lv_obj_set_width(p->day, LV_PCT(28));
-    bridge_group_add(p->day);
 
     static const char *const months[] = {
         "month.1", "month.2", "month.3", "month.4", "month.5", "month.6",
@@ -1456,13 +1849,10 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
         mu += (size_t)SDL_snprintf(mopts + mu, sizeof(mopts) - mu, "%s%s",
             i > 0 ? "\n" : "", text);
     }
-    p->month = lv_dropdown_create(p->row);
-    lv_dropdown_set_options(p->month, mopts);
-    lv_dropdown_set_selected(p->month, (uint32_t)((imo >= 1 && imo <= 12) ? imo - 1 : 0));
-    lv_dropdown_set_symbol(p->month, LV_SYMBOL_DOWN);
-    dropdown_common(p->month);
+    p->month = ui_dropdown_options(p->row, NULL, mopts,
+        (uint32_t)((imo >= 1 && imo <= 12) ? imo - 1 : 0));
+    ui_select_set_title(p->month, T("date.month"));
     lv_obj_set_width(p->month, LV_PCT(40));
-    bridge_group_add(p->month);
 
     p->year0 = today_year;
     char years[128];
@@ -1474,19 +1864,15 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
     int ysel = iy - today_year;
     if(ysel < 0) ysel = 0;
     if(ysel > 8) ysel = 8;
-    p->year = lv_dropdown_create(p->row);
-    lv_dropdown_set_options(p->year, years);
-    lv_dropdown_set_selected(p->year, (uint32_t)ysel);
-    lv_dropdown_set_symbol(p->year, LV_SYMBOL_DOWN);
-    dropdown_common(p->year);
+    p->year = ui_dropdown_options(p->row, NULL, years, (uint32_t)ysel);
+    ui_select_set_title(p->year, T("date.year"));
     lv_obj_set_width(p->year, LV_PCT(28));
-    bridge_group_add(p->year);
     lv_obj_add_event_cb(p->month, date_days_cb, LV_EVENT_VALUE_CHANGED, p);
     lv_obj_add_event_cb(p->year, date_days_cb, LV_EVENT_VALUE_CHANGED, p);
     date_days_sync(p);
-    lv_dropdown_set_selected(p->day,
+    ui_select_set_selected(p->day,
         (uint32_t)((id >= 1 && id <= date_days_in_month(iy, imo)) ? id - 1 : 0));
-    if(optional && lv_dropdown_get_selected(p->mode) == 0u) {
+    if(optional && ui_select_get_selected(p->mode) == 0u) {
         lv_obj_set_hidden(p->row, true);
     }
     return p;
@@ -1495,13 +1881,13 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
 bool ui_date_get(ui_date_picker_t *pick, char out[11])
 {
     if(pick == NULL) return false;
-    if(pick->optional && lv_dropdown_get_selected(pick->mode) == 0u) {
+    if(pick->optional && ui_select_get_selected(pick->mode) == 0u) {
         out[0] = '\0';
         return true;
     }
-    const int day = (int)lv_dropdown_get_selected(pick->day) + 1;
-    const int mon = (int)lv_dropdown_get_selected(pick->month) + 1;
-    const int year = pick->year0 + (int)lv_dropdown_get_selected(pick->year);
+    const int day = (int)ui_select_get_selected(pick->day) + 1;
+    const int mon = (int)ui_select_get_selected(pick->month) + 1;
+    const int year = pick->year0 + (int)ui_select_get_selected(pick->year);
     (void)SDL_snprintf(out, 11, "%04d-%02d-%02d", year, mon, day);
     return true;
 }
@@ -1618,7 +2004,7 @@ lv_obj_t *ui_page_open(const char *title, bool show_back, bool scrollable)
 {
     timers_clear();
     ui_modal_close();
-    n_pickers = 0;
+    n_selects = 0;
     n_date_pickers = 0;
     n_disclosures = 0;
     n_page_status = 0;

@@ -2052,6 +2052,20 @@ bool net_record_location_add(const char *parent, const char *code,
     return ok;
 }
 
+bool net_record_location_move(const char *location, const char *to,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_location_move(store, plat_unix_ms(), location, to, err,
+        errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
 bool net_record_currency_add(const char *code, long long exponent,
     bool preferred, char *err, size_t errsz)
 {

@@ -363,7 +363,7 @@ typedef struct {
 static bool loc_row(void *v, hc_stmt *st)
 {
 	loc_ctx *c = v;
-	const char *id, *code, *parent;
+	const char *id, *code, *parent, *type, *environment;
 	char id_buf[HC_ID_TEXT];
 
 	if(c->n >= c->limit) {
@@ -372,7 +372,10 @@ static bool loc_row(void *v, hc_stmt *st)
 	id = hc_stmt_text(st, 0);
 	code = hc_stmt_text(st, 1);
 	parent = hc_stmt_text(st, 3);
-	if(id == NULL || code == NULL || parent == NULL
+	type = hc_stmt_text(st, 4);
+	environment = hc_stmt_text(st, 5);
+	if(id == NULL || code == NULL || parent == NULL || type == NULL
+		|| environment == NULL
 		|| !copy_str(id_buf, sizeof(id_buf), id)) {
 		c->failed = true;
 		return false;
@@ -382,8 +385,12 @@ static bool loc_row(void *v, hc_stmt *st)
 	r->id = hc_arena_strdup(c->a, id, strlen(id));
 	r->code = hc_arena_strdup(c->a, code, strlen(code));
 	r->parent_id = hc_arena_strdup(c->a, parent, strlen(parent));
+	r->type = hc_arena_strdup(c->a, type, strlen(type));
+	r->environment = hc_arena_strdup(c->a, environment,
+		strlen(environment));
 	r->is_inbox = (hc_stmt_int(st, 2) != 0);
 	if(r->id == NULL || r->code == NULL || r->parent_id == NULL
+		|| r->type == NULL || r->environment == NULL
 		|| !lookup_name(c->s, c->q, c->a, "location", id_buf, &r->name, &r->name_lang)) {
 		c->failed = true;
 		return false;
@@ -398,7 +405,8 @@ bool hc_view_locations(hc_store *s, const hc_view_query *q, hc_arena *a,
 	static const char COUNT_SQL[] =
 		"SELECT count(*) FROM location WHERE deleted_at IS NULL";
 	static const char PAGE_SQL[] =
-		"SELECT id, code, is_inbox, COALESCE(parent_id, '')"
+		"SELECT id, code, is_inbox, COALESCE(parent_id, ''), type,"
+		" COALESCE(environment, '')"
 		" FROM location WHERE deleted_at IS NULL ORDER BY code LIMIT %zu OFFSET %zu";
 	long long total_ll = 0;
 	char sql[320];

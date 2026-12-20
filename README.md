@@ -134,6 +134,13 @@ readable results, unit/currency captions and formatting, styled pickers with
 chevrons and all choices on focus, dialog back handling and danger styling,
 backup file picking and inline statuses, stock context and over-write-off
 warnings, and account/category and device layouts (docs/design/ui/README.md).
+The same day the place and input pass (D68) made every place view a tree of at
+most 12 levels, added moving a place with its whole subtree, moved environment
+to enclosing places (with fridge/freezer containers as the explicit exception),
+and replaced native popup dropdowns with titled selection sheets: options are
+listed first, places are an indented tree, search appears in the sheet and
+raises the keyboard only when tapped, and numeric fields ask for the integer or
+decimal numpad (docs/design/ui/README.md, v4).
 The interface model and its Salt wireframes are generated from
 `client/ui/model.json` and checked by `client/check.sh`. All writes still pass through the core's
 `hc_view` and `hc_action` (stock counts, receipts, write-offs, moves, unit

@@ -790,7 +790,7 @@ static void purchase_add_labels_update(void)
     if(pal_qty_cap != NULL) {
         char unit[24];
         if(pal_kind_ta != NULL
-            && kind_unit_from_text(lv_textarea_get_text(pal_kind_ta), unit)) {
+            && kind_unit_from_text(ui_picker_text(pal_kind_ta), unit)) {
             ui_label_suffix(pal_qty_cap, T("form.label.qty"), unit_short(unit));
         }
         else {
@@ -818,7 +818,7 @@ static void purchase_add_real_cb(lv_event_t *e)
     long long pay_exp = 2;
     char pay_cur[16];
     long long exp = 2, qty = 0, price = 0;
-    ui_trim_copy(lv_textarea_get_text(pal_kind_ta), kind_text,
+    ui_trim_copy(ui_picker_text(pal_kind_ta), kind_text,
         sizeof(kind_text));
     ui_trim_copy(lv_textarea_get_text(pal_qty_ta), qty_text, sizeof(qty_text));
     ui_trim_copy(lv_textarea_get_text(pal_price_ta), price_text,
@@ -894,9 +894,9 @@ static void build_purchase_add(void)
         LV_EVENT_VALUE_CHANGED, NULL);
     pal_qty_cap = ui_caption(body, "");
     pal_qty_ta = ui_textarea(body, add_qty_text, T("op.qty_placeholder"),
-        true, 9, false);
+        HC_INPUT_INT, 9, false);
     pal_price_cap = ui_caption(body, "");
-    pal_price_ta = ui_textarea(body, "", NULL, true, 16, false);
+    pal_price_ta = ui_textarea(body, "", NULL, HC_INPUT_DECIMAL, 16, false);
     purchase_add_labels_update();
     ui_button(body, T("purchase.add_button"), purchase_add_real_cb, NULL,
         BTN_PRIMARY);
@@ -1207,7 +1207,7 @@ static void wish_add_labels_update(void)
     if(wa_qty_cap == NULL) return;
     char unit[24];
     if(wa_kind_ta != NULL
-        && kind_unit_from_text(lv_textarea_get_text(wa_kind_ta), unit)) {
+        && kind_unit_from_text(ui_picker_text(wa_kind_ta), unit)) {
         ui_label_suffix(wa_qty_cap, T("form.label.qty"), unit_short(unit));
     }
     else {
@@ -1226,7 +1226,7 @@ static void wish_add_submit_cb(lv_event_t *e)
     (void)e;
     char kind_text[160], qty_text[32], kind_id[64], err[256], date[11];
     long long qty = 0;
-    ui_trim_copy(lv_textarea_get_text(wa_kind_ta), kind_text,
+    ui_trim_copy(ui_picker_text(wa_kind_ta), kind_text,
         sizeof(kind_text));
     ui_trim_copy(lv_textarea_get_text(wa_qty_ta), qty_text, sizeof(qty_text));
     ui_field_error(wa_kind_ta, false);
@@ -1273,7 +1273,7 @@ static void build_wish_add(void)
     lv_obj_add_event_cb(wa_kind_ta, wish_add_labels_cb,
         LV_EVENT_VALUE_CHANGED, NULL);
     wa_qty_cap = ui_caption(body, "");
-    wa_qty_ta = ui_textarea(body, "1", T("op.qty_placeholder"), true, 9,
+    wa_qty_ta = ui_textarea(body, "1", T("op.qty_placeholder"), HC_INPUT_INT, 9,
         false);
     wish_add_labels_update();
     wa_date = ui_date_picker(body, T("wishes.needed_by_optional"), true, NULL);
@@ -1292,7 +1292,7 @@ static void order_new_labels_update(void)
     if(on_qty_cap != NULL) {
         char unit[24];
         if(on_kind_ta != NULL
-            && kind_unit_from_text(lv_textarea_get_text(on_kind_ta), unit)) {
+            && kind_unit_from_text(ui_picker_text(on_kind_ta), unit)) {
             ui_label_suffix(on_qty_cap, T("form.label.qty"), unit_short(unit));
         }
         else {
@@ -1302,7 +1302,7 @@ static void order_new_labels_update(void)
     if(on_price_cap != NULL) {
         char cur[16] = "";
         if(on_cur_ta != NULL) {
-            ui_trim_copy(lv_textarea_get_text(on_cur_ta), cur, sizeof(cur));
+            ui_trim_copy(ui_picker_text(on_cur_ta), cur, sizeof(cur));
             for(size_t i = 0; cur[i] != '\0'; i++) {
                 if(cur[i] >= 'a' && cur[i] <= 'z') cur[i] = (char)(cur[i] - 'a' + 'A');
             }
@@ -1324,14 +1324,14 @@ static void order_new_submit_cb(lv_event_t *e)
     char cur[16] = "", kind_id[64], exp_id[64], oid[64], err[256], why[UI_STATUS_LEN];
     char date[11];
     long long qty = 0, price = 0;
-    ui_trim_copy(lv_textarea_get_text(on_kind_ta), kind_text,
+    ui_trim_copy(ui_picker_text(on_kind_ta), kind_text,
         sizeof(kind_text));
     ui_trim_copy(lv_textarea_get_text(on_qty_ta), qty_text, sizeof(qty_text));
     ui_trim_copy(lv_textarea_get_text(on_price_ta), price_text,
         sizeof(price_text));
-    ui_trim_copy(lv_textarea_get_text(on_exp_ta), exp_text, sizeof(exp_text));
+    ui_trim_copy(ui_picker_text(on_exp_ta), exp_text, sizeof(exp_text));
     char cur_in[32];
-    ui_trim_copy(lv_textarea_get_text(on_cur_ta), cur_in, sizeof(cur_in));
+    ui_trim_copy(ui_picker_text(on_cur_ta), cur_in, sizeof(cur_in));
     for(size_t i = 0; cur_in[i] != '\0' && i + 1u < sizeof(cur); i++) {
         char c = cur_in[i];
         if(c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
@@ -1399,10 +1399,10 @@ static void build_order_new(void)
     lv_obj_add_event_cb(on_kind_ta, order_new_labels_cb,
         LV_EVENT_VALUE_CHANGED, NULL);
     on_qty_cap = ui_caption(body, "");
-    on_qty_ta = ui_textarea(body, "1", T("op.qty_placeholder"), true, 9,
+    on_qty_ta = ui_textarea(body, "1", T("op.qty_placeholder"), HC_INPUT_INT, 9,
         false);
     on_price_cap = ui_caption(body, "");
-    on_price_ta = ui_textarea(body, "", NULL, true, 16, false);
+    on_price_ta = ui_textarea(body, "", NULL, HC_INPUT_DECIMAL, 16, false);
     char dpay[UI_TEXT_MAX], dexp[UI_TEXT_MAX], dplace[UI_TEXT_MAX];
     if(pur_pay[0] != '\0') {
         (void)SDL_snprintf(dpay, sizeof(dpay), "%s", pur_pay);
@@ -1649,7 +1649,7 @@ static void order_pay_submit_cb(lv_event_t *e)
     long long exp = 2, amount = 0;
     ui_field_error(opay_acct_ta, false);
     ui_field_error(opay_amount_ta, false);
-    ui_trim_copy(lv_textarea_get_text(opay_acct_ta), acct, sizeof(acct));
+    ui_trim_copy(ui_picker_text(opay_acct_ta), acct, sizeof(acct));
     ui_trim_copy(lv_textarea_get_text(opay_amount_ta), amount_text,
         sizeof(amount_text));
     if(acct[0] == '\0') {
@@ -1703,7 +1703,7 @@ static void build_order_pay(void)
     lv_obj_t *adv = ui_disclosure(body, T("order.other_amount"), false);
     lv_obj_t *acap = ui_caption(adv, "");
     ui_label_suffix(acap, T("money.amount"), ocur);
-    opay_amount_ta = ui_textarea(adv, "", NULL, true, 16, false);
+    opay_amount_ta = ui_textarea(adv, "", NULL, HC_INPUT_DECIMAL, 16, false);
     ui_button(body, T("orders.pay"), order_pay_submit_cb, NULL, BTN_PRIMARY);
     opay_status = ui_status_label(body);
 }
@@ -1766,7 +1766,7 @@ static void order_deliver_submit_cb(lv_event_t *e)
     long long qty = 0;
     ui_field_error(odl_place_ta, false);
     ui_field_error(odl_qty_ta, false);
-    ui_trim_copy(lv_textarea_get_text(odl_place_ta), place, sizeof(place));
+    ui_trim_copy(ui_picker_text(odl_place_ta), place, sizeof(place));
     if(place[0] == '\0') {
         if(!net_view_inbox(inbox_id, sizeof(inbox_id))) {
             ui_field_error(odl_place_ta, true);
@@ -1852,16 +1852,16 @@ static void build_order_deliver(void)
         lv_obj_t *qcap = ui_caption(body, "");
         ui_label_suffix(qcap, T("order.qty_partial"),
             deliver_lines[deliver_sel].unit);
-        odl_qty_ta = ui_textarea(body, "", T("order.qty_all_hint"), true, 12,
+        odl_qty_ta = ui_textarea(body, "", T("order.qty_all_hint"), HC_INPUT_INT, 12,
             false);
     }
     else {
         odl_qty_ta = NULL;
     }
     lv_obj_t *adv = ui_disclosure(body, T("ui.advanced"), false);
-    odl_batch_ta = ui_field(adv, T("orders.batch"), "", false, 60);
+    odl_batch_ta = ui_field(adv, T("orders.batch"), "", HC_INPUT_TEXT, 60);
     odl_expires = ui_date_picker(adv, T("orders.expires"), true, NULL);
-    odl_serial_ta = ui_field(adv, T("orders.serial"), "", false, 60);
+    odl_serial_ta = ui_field(adv, T("orders.serial"), "", HC_INPUT_TEXT, 60);
     ui_button(body, T("order.deliver_save"), order_deliver_submit_cb, NULL,
         BTN_PRIMARY);
     odl_status = ui_status_label(body);

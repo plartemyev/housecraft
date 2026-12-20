@@ -260,11 +260,11 @@ static void build_setup(void)
     }
     ui_caption(body, T("setup.intro"));
     su_cur_ta = ui_field(body, T("setup.currency"), T("setup.currency_default"),
-        false, 8);
+        HC_INPUT_TEXT, 8);
     su_cash_ta = ui_field(body, T("setup.cash"), T("setup.cash_default"),
-        false, 120);
+        HC_INPUT_TEXT, 120);
     su_exp_ta = ui_field(body, T("setup.expense"), T("setup.expense_default"),
-        false, 120);
+        HC_INPUT_TEXT, 120);
     ui_button(body, T("setup.start"), setup_start_cb, NULL, BTN_PRIMARY);
     su_status = ui_status_label(body);
 }
@@ -355,7 +355,7 @@ static void account_add_cb(lv_event_t *e)
     (void)e;
     char name[128], cur[16], err[256], id[64], why[UI_STATUS_LEN];
     ui_trim_copy(lv_textarea_get_text(an_name_ta), name, sizeof(name));
-    ui_trim_copy(lv_textarea_get_text(an_cur_ta), cur, sizeof(cur));
+    ui_trim_copy(ui_picker_text(an_cur_ta), cur, sizeof(cur));
     for(size_t i = 0; cur[i] != '\0'; i++) {
         if(cur[i] >= 'a' && cur[i] <= 'z') cur[i] = (char)(cur[i] - 'a' + 'A');
     }
@@ -367,7 +367,7 @@ static void account_add_cb(lv_event_t *e)
         ui_status_set(an_status, T("form.err.fill"), 2);
         return;
     }
-    const uint32_t tsel = lv_dropdown_get_selected(an_type_dd);
+    const uint32_t tsel = ui_select_get_selected(an_type_dd);
     const char *type = tsel == 1u ? "expense" : "asset";
     if(!net_record_currency_add(cur, 2, false, err, sizeof(err))) {
         ui_field_error(an_cur_ta, true);
@@ -403,7 +403,7 @@ static void build_accounts(void)
 
     lv_obj_t *add = ui_card(body);
     ui_heading(add, T("account.add_title"));
-    an_name_ta = ui_field(add, T("account.name"), "", false, 120);
+    an_name_ta = ui_field(add, T("account.name"), "", HC_INPUT_TEXT, 120);
     static const char *const types[] = {
         "account.type.asset", "account.type.expense"
     };
@@ -431,54 +431,55 @@ static char cm_names[64][160];
 static size_t cm_n;
 static lv_obj_t * clabel_place, * clabel_name, * clabel_status;
 
-static size_t cat_loc_limit = 24;
+static lv_obj_t * cl_env_wrap;
+static lv_obj_t * cl_env_hint;
+static lv_obj_t * cl_move_place, * cl_move_to, * cl_move_status;
 static void catalog_locations_refresh(void);
-
-static void cat_loc_more_cb(lv_event_t *e)
-{
-    (void)e;
-    cat_loc_limit += 24;
-    if(cat_loc_limit > 256) cat_loc_limit = 256;
-    catalog_locations_refresh();
-}
 
 static void catalog_locations_refresh(void)
 {
     if(cat_loc_list == NULL) return;
     lv_obj_clean(cat_loc_list);
-    hc_arena a;
-    hc_view_query q;
-    const hc_view_location *rows = NULL;
-    size_t n = 0, total = 0;
-    ui_query_init(&q, 0, 256);
-    if(!hc_arena_init(&a, 64u * 1024u, 512u * 1024u)) return;
-    if(net_view_locations(&q, &a, &rows, &n, &total)) {
-        if(total == 0) ui_caption(cat_loc_list, T("catalog.no_locations"));
-        size_t shown = 0;
-        for(size_t i = 0; i < n && shown < cat_loc_limit; i++) {
-            char line[280];
-            const char *nm = (rows[i].name != NULL && rows[i].name[0] != '\0'
-                && rows[i].name_lang != NULL && rows[i].name_lang[0] != '\0')
-                ? rows[i].name : "";
-            if(nm[0] != '\0') {
-                (void)SDL_snprintf(line, sizeof(line), "%s — %s",
-                    rows[i].code, nm);
-            }
-            else {
-                (void)SDL_snprintf(line, sizeof(line), "%s", rows[i].code);
-            }
-            ui_text(cat_loc_list, line);
-            shown++;
-        }
-        if(total > shown) {
-            char more[96];
-            ui_fmt_n(more, sizeof(more), "stock.show_more",
-                (long long)(total - shown));
-            ui_button(cat_loc_list, more, cat_loc_more_cb, NULL,
-                BTN_SECONDARY);
-        }
+    static ui_place_row_t places[UI_PLACES_MAX];
+    const size_t n = ui_places_tree(places, UI_PLACES_MAX);
+    if(n == 0) {
+        ui_caption(cat_loc_list, T("catalog.no_locations"));
+        return;
     }
-    hc_arena_free(&a);
+    for(size_t i = 0; i < n; i++) {
+        const ui_place_row_t *p = &places[i];
+        lv_obj_t *row = lv_obj_create(cat_loc_list);
+        lv_obj_set_width(row, LV_PCT(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_all(row, 0, 0);
+        lv_obj_set_style_pad_left(row, bridge_dp(p->depth * 16), 0);
+        lv_obj_set_style_pad_row(row, bridge_dp(2), 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_shadow_width(row, 0, 0);
+        lv_obj_set_scrollable(row, false);
+        lv_obj_set_clickable(row, false);
+        ui_text(row, p->name);
+        char envtext[160] = "";
+        if(p->env[0] != '\0') {
+            (void)SDL_snprintf(envtext, sizeof(envtext), "%s",
+                ui_env_label(p->env));
+        }
+        else if(p->eff_env[0] != '\0') {
+            const hc_i18n_arg ea[] = { { "env", ui_env_label(p->eff_env) } };
+            ui_fmt(envtext, sizeof(envtext), "catalog.env_inherited_value",
+                ea, 1u);
+        }
+        char sub[320];
+        if(envtext[0] != '\0') {
+            (void)SDL_snprintf(sub, sizeof(sub), "%s · %s", p->code, envtext);
+        }
+        else {
+            (void)SDL_snprintf(sub, sizeof(sub), "%s", p->code);
+        }
+        ui_caption(row, sub);
+    }
 }
 
 static void kind_add_cb(lv_event_t *e)
@@ -494,8 +495,8 @@ static void kind_add_cb(lv_event_t *e)
         ui_status_set(ck_status, T("form.err.fill"), 2);
         return;
     }
-    uint32_t usel = lv_dropdown_get_selected(ck_unit);
-    uint32_t tsel = lv_dropdown_get_selected(ck_track);
+    uint32_t usel = ui_select_get_selected(ck_unit);
+    uint32_t tsel = ui_select_get_selected(ck_track);
     if(usel > 4u) usel = 0;
     if(tsel > 3u) tsel = 0;
     if(net_record_kind_add(units[usel], tracks[tsel], name, ui_locale, id,
@@ -535,19 +536,80 @@ static void next_location_code(char out[16], size_t cap)
     (void)SDL_snprintf(out, cap, "M%03zu", next);
 }
 
+static const char *const loc_type_codes[] = {
+    "site", "building", "room", "furniture", "container", "vehicle",
+    "equipment"
+};
+static const char *const loc_env_general_codes[] = {
+    NULL, "heated", "ambient", "cold", "freezer", "outdoor"
+};
+static const char *const loc_env_container_codes[] = { NULL, "cold", "freezer" };
+
+static void location_env_join(char *out, size_t cap, const char *const *keys,
+    size_t n)
+{
+    size_t used = 0;
+    if(cap == 0) return;
+    out[0] = '\0';
+    for(size_t i = 0; i < n; i++) {
+        const char *text = T(keys[i]);
+        used += (size_t)SDL_snprintf(out + used, cap - used, "%s%s",
+            i > 0 ? "\n" : "", text);
+        if(used + 1u >= cap) break;
+    }
+}
+
+static void location_env_apply(void)
+{
+    if(cl_type == NULL || cl_env == NULL) return;
+    uint32_t t = ui_select_get_selected(cl_type);
+    if(t > 6u) t = 0;
+    const char *type = loc_type_codes[t];
+    if(strcmp(type, "furniture") == 0 || strcmp(type, "equipment") == 0) {
+        if(cl_env_wrap != NULL) lv_obj_set_hidden(cl_env_wrap, true);
+        if(cl_env_hint != NULL) {
+            lv_label_set_text(cl_env_hint, T("catalog.env_inherited_hint"));
+            lv_obj_set_hidden(cl_env_hint, false);
+        }
+        return;
+    }
+    if(cl_env_wrap != NULL) lv_obj_set_hidden(cl_env_wrap, false);
+    if(strcmp(type, "container") == 0) {
+        static const char *const keys[] = {
+            "loc.env.inherit", "loc.env.cold", "loc.env.freezer"
+        };
+        char opts[512];
+        location_env_join(opts, sizeof(opts), keys, 3);
+        ui_select_set_options(cl_env, opts, 0);
+        if(cl_env_hint != NULL) {
+            lv_label_set_text(cl_env_hint, T("catalog.env_container_hint"));
+            lv_obj_set_hidden(cl_env_hint, false);
+        }
+    }
+    else {
+        static const char *const keys[] = {
+            "loc.env.inherit", "loc.env.heated", "loc.env.ambient",
+            "loc.env.cold", "loc.env.freezer", "loc.env.outdoor"
+        };
+        char opts[640];
+        location_env_join(opts, sizeof(opts), keys, 6);
+        ui_select_set_options(cl_env, opts, 2);
+        if(cl_env_hint != NULL) lv_obj_set_hidden(cl_env_hint, true);
+    }
+}
+
+static void location_type_cb(lv_event_t *e)
+{
+    (void)e;
+    location_env_apply();
+}
+
 static void location_add_cb(lv_event_t *e)
 {
     (void)e;
-    static const char *const types[] = {
-        "site", "building", "room", "furniture", "container", "vehicle",
-        "equipment"
-    };
-    static const char *const envs[] = {
-        "heated", "ambient", "cold", "freezer", "outdoor"
-    };
     char name[128], parent[128], parent_id[64], code[32], id[64], err[256];
     ui_trim_copy(lv_textarea_get_text(cl_name), name, sizeof(name));
-    ui_trim_copy(lv_textarea_get_text(cl_parent), parent, sizeof(parent));
+    ui_trim_copy(ui_picker_text(cl_parent), parent, sizeof(parent));
     ui_trim_copy(lv_textarea_get_text(cl_code), code, sizeof(code));
     if(parent[0] != '\0') {
         if(!net_view_find_location(parent, parent_id, sizeof(parent_id))) {
@@ -556,13 +618,22 @@ static void location_add_cb(lv_event_t *e)
         }
     }
     if(code[0] == '\0') next_location_code(code, sizeof(code));
-    uint32_t tsel = lv_dropdown_get_selected(cl_type);
-    uint32_t esel = lv_dropdown_get_selected(cl_env);
-    bool inbox = lv_dropdown_get_selected(cl_purpose) == 1u;
+    uint32_t tsel = ui_select_get_selected(cl_type);
+    bool inbox = ui_select_get_selected(cl_purpose) == 1u;
     if(tsel > 6u) tsel = 0;
-    if(esel > 4u) esel = 0;
+    const char *type = loc_type_codes[tsel];
+    const char *env = NULL;
+    if(strcmp(type, "furniture") != 0 && strcmp(type, "equipment") != 0) {
+        uint32_t esel = ui_select_get_selected(cl_env);
+        if(strcmp(type, "container") == 0) {
+            if(esel < 3u) env = loc_env_container_codes[esel];
+        }
+        else if(esel < 6u) {
+            env = loc_env_general_codes[esel];
+        }
+    }
     if(net_record_location_add(parent[0] ? parent_id : NULL, code,
-        types[tsel], envs[esel], inbox, name[0] ? name : NULL, ui_locale, id,
+        type, env, inbox, name[0] ? name : NULL, ui_locale, id,
         sizeof(id), err, sizeof(err))) {
         ui_flash(T("catalog.loc_added_plain"));
         ui_rebuild_page();
@@ -574,11 +645,34 @@ static void location_add_cb(lv_event_t *e)
     }
 }
 
+static void location_move_cb(lv_event_t *e)
+{
+    (void)e;
+    char from[128], to[128], from_id[64], to_id[64], err[256];
+    ui_trim_copy(ui_picker_text(cl_move_place), from, sizeof(from));
+    ui_trim_copy(ui_picker_text(cl_move_to), to, sizeof(to));
+    if(from[0] == '\0' || to[0] == '\0'
+        || !net_view_find_location(from, from_id, sizeof(from_id))
+        || !net_view_find_location(to, to_id, sizeof(to_id))) {
+        ui_status_set(cl_move_status, T("catalog.move_enter"), 2);
+        return;
+    }
+    if(net_record_location_move(from_id, to_id, err, sizeof(err))) {
+        ui_flash(T("catalog.moved"));
+        ui_rebuild_page();
+    }
+    else {
+        char why[UI_STATUS_LEN];
+        ui_err_text(err, why, sizeof(why));
+        ui_status_set(cl_move_status, why, 2);
+    }
+}
+
 static void merge_add_cb(lv_event_t *e)
 {
     (void)e;
     char text[128], id[64];
-    ui_trim_copy(lv_textarea_get_text(cm_picker), text, sizeof(text));
+    ui_trim_copy(ui_picker_text(cm_picker), text, sizeof(text));
     if(text[0] == '\0') return;
     hc_view_query q;
     ui_query_init(&q, 0, 1);
@@ -604,7 +698,7 @@ static void merge_add_cb(lv_event_t *e)
             "%s%s", i > 0 ? ", " : "", cm_names[i]);
     }
     lv_label_set_text(cm_selected_lbl, joined);
-    lv_textarea_set_text(cm_picker, "");
+    ui_picker_set_text(cm_picker, "");
 }
 
 static char cm_survivor_id[64];
@@ -632,7 +726,7 @@ static void merge_go_cb(lv_event_t *e)
 {
     (void)e;
     char surv_text[128], message[400];
-    ui_trim_copy(lv_textarea_get_text(cm_survivor), surv_text,
+    ui_trim_copy(ui_picker_text(cm_survivor), surv_text,
         sizeof(surv_text));
     hc_view_query q;
     ui_query_init(&q, 0, 1);
@@ -664,12 +758,12 @@ static void label_make_cb(lv_event_t *e)
 {
     (void)e;
     char place[128], path[640], err[256], why[UI_STATUS_LEN];
-    ui_trim_copy(lv_textarea_get_text(clabel_place), place, sizeof(place));
+    ui_trim_copy(ui_picker_text(clabel_place), place, sizeof(place));
     if(place[0] == '\0') {
         ui_status_set(clabel_status, T("catalog.label_not_found"), 2);
         return;
     }
-    bool include = lv_dropdown_get_selected(clabel_name) == 1u;
+    bool include = ui_select_get_selected(clabel_name) == 1u;
     if(!net_render_label(place, include, path, sizeof(path), err,
         sizeof(err))) {
         ui_err_text(err, why, sizeof(why));
@@ -688,7 +782,7 @@ static void build_catalog(void)
     cm_ids[0][0] = '\0';
 
     lv_obj_t *dk = ui_disclosure(body, T("catalog.add_kind"), false);
-    ck_name = ui_field(dk, T("kind.new.name"), "", false, 120);
+    ck_name = ui_field(dk, T("kind.new.name"), "", HC_INPUT_TEXT, 120);
     static const char *const units[] = {
         "unit.g", "unit.kg", "unit.ml", "unit.l", "unit.pc"
     };
@@ -701,7 +795,7 @@ static void build_catalog(void)
     ck_status = ui_status_label(dk);
 
     lv_obj_t *dl = ui_disclosure(body, T("catalog.add_location"), false);
-    cl_name = ui_field(dl, T("location.name"), "", false, 120);
+    cl_name = ui_field(dl, T("location.name"), "", HC_INPUT_TEXT, 120);
     cl_parent = ui_picker(dl, T("location.parent"), PICK_LOCATION, "");
     static const char *const ltypes[] = {
         "loc.type.site", "loc.type.building", "loc.type.room",
@@ -709,20 +803,44 @@ static void build_catalog(void)
         "loc.type.equipment"
     };
     static const char *const envs[] = {
-        "loc.env.heated", "loc.env.ambient", "loc.env.cold",
-        "loc.env.freezer", "loc.env.outdoor"
+        "loc.env.inherit", "loc.env.heated", "loc.env.ambient",
+        "loc.env.cold", "loc.env.freezer", "loc.env.outdoor"
     };
     static const char *const purposes[] = {
         "loc.purpose.normal", "loc.purpose.inbox"
     };
     cl_type = ui_dropdown_keys(dl, T("catalog.type"), ltypes, 7, 2);
-    cl_env = ui_dropdown_keys(dl, T("catalog.env"), envs, 5, 1);
+    lv_obj_add_event_cb(cl_type, location_type_cb, LV_EVENT_VALUE_CHANGED,
+        NULL);
+    cl_env_wrap = lv_obj_create(dl);
+    lv_obj_set_width(cl_env_wrap, LV_PCT(100));
+    lv_obj_set_height(cl_env_wrap, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(cl_env_wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(cl_env_wrap, 0, 0);
+    lv_obj_set_style_pad_row(cl_env_wrap, bridge_dp(8), 0);
+    lv_obj_set_style_bg_opa(cl_env_wrap, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(cl_env_wrap, 0, 0);
+    lv_obj_set_style_shadow_width(cl_env_wrap, 0, 0);
+    lv_obj_set_scrollable(cl_env_wrap, false);
+    lv_obj_set_clickable(cl_env_wrap, false);
+    cl_env = ui_dropdown_keys(cl_env_wrap, T("catalog.env"), envs, 6, 2);
+    cl_env_hint = ui_caption(dl, "");
+    lv_obj_set_hidden(cl_env_hint, true);
+    location_env_apply();
     cl_purpose = ui_dropdown_keys(dl, T("catalog.purpose"), purposes, 2, 0);
-    cl_code = ui_field(dl, T("location.code_optional"), "", false, 16);
+    cl_code = ui_field(dl, T("location.code_optional"), "", HC_INPUT_TEXT, 16);
     ui_caption(dl, T("location.auto_code_hint"));
     ui_button(dl, T("catalog.add_location"), location_add_cb, NULL,
         BTN_PRIMARY);
     cl_status = ui_status_label(dl);
+
+    lv_obj_t *dmv = ui_disclosure(body, T("catalog.move_title"), false);
+    ui_caption(dmv, T("catalog.move_hint"));
+    cl_move_place = ui_picker(dmv, T("catalog.move_place"), PICK_LOCATION, "");
+    cl_move_to = ui_picker(dmv, T("catalog.move_to"), PICK_LOCATION, "");
+    ui_button(dmv, T("catalog.move_button"), location_move_cb, NULL,
+        BTN_PRIMARY);
+    cl_move_status = ui_status_label(dmv);
 
     lv_obj_t *dm = ui_disclosure(body, T("catalog.merge"), false);
     ui_caption(dm, T("catalog.merge_hint"));
@@ -1184,12 +1302,12 @@ static void build_pair(void)
     ui_heading(jc, T("pair.join_title"));
     ui_caption(jc, T("pair.join_hint"));
     ui_caption(jc, T("pair.ip_field"));
-    pair_ip_ta = ui_textarea(jc, "", T("pair.ip_placeholder"), false, 15,
+    pair_ip_ta = ui_textarea(jc, "", T("pair.ip_placeholder"), HC_INPUT_TEXT, 15,
         false);
     lv_textarea_set_accepted_chars(pair_ip_ta, "0123456789.");
     ui_caption(jc, T("pair.code_field"));
-    pair_code_ta = ui_textarea(jc, "", T("pair.code_placeholder"), false,
-        HC_PAIR_CODE_DIGITS, false);
+    pair_code_ta = ui_textarea(jc, "", T("pair.code_placeholder"),
+        HC_INPUT_INT, HC_PAIR_CODE_DIGITS, false);
     lv_textarea_set_accepted_chars(pair_code_ta, "0123456789");
     ui_button(jc, T("pair.request_button"), pair_request_cb, NULL,
         BTN_PRIMARY);
@@ -1435,7 +1553,7 @@ static void build_backup(void)
     ui_heading(save, T("backup.save_title"));
     ui_caption(save, T("backup.save_hint"));
     ui_caption(save, T("sync.passphrase"));
-    bp_pass_ta = ui_textarea(save, "", T("backup.pass_placeholder"), false,
+    bp_pass_ta = ui_textarea(save, "", T("backup.pass_placeholder"), HC_INPUT_TEXT,
         63, true);
     ui_button(save, T("backup.save_button"), backup_export_cb, NULL,
         BTN_PRIMARY);
@@ -1457,12 +1575,12 @@ static void build_backup(void)
     bp_restore_status = ui_status_label(restore);
     ui_caption(restore, T("sync.passphrase"));
     bp_restore_pass = ui_textarea(restore, "", T("backup.pass_placeholder"),
-        false, 63, true);
+        HC_INPUT_TEXT, 63, true);
     lv_obj_t *adv = ui_disclosure(restore, T("ui.advanced"), false);
     char today[11], file[64];
     plat_today(today);
     (void)SDL_snprintf(file, sizeof(file), "backup-%s.hcb", today);
-    bp_file_ta = ui_field(adv, T("backup.file"), file, false, 199);
+    bp_file_ta = ui_field(adv, T("backup.file"), file, HC_INPUT_TEXT, 199);
     ui_button(restore, T("backup.restore_button"), backup_restore_cb, NULL,
         BTN_SECONDARY);
     ui_timer(backup_pick_timer_cb, 200, NULL);

@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — Purchase draft: a real basket, review and confirmation (v3, 2026-12-21)
+title Housecraft UI — Purchase draft: a real basket, review and confirmation (v4, 2026-12-21)
 header one-item and multi-line purchases share the cart · expert paste collapsed · review before writing
 {
   {^ "Purchase draft"
@@ -25,7 +25,7 @@ header one-item and multi-line purchases share the cart · expert paste collapse
   } | {^ "Add an item"
     <color:gray>Item
     ^ Flour                                          ^
-    {^ "Suggestions on focus / while typing"
+    {^ "Item picker sheet (search field tapped to filter)"
       [ Flour ]
       [ Add “test” ]  (when nothing matches)
     }

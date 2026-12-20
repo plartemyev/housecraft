@@ -1,8 +1,8 @@
 {
   "model": 1,
   "title": "Interface — wireframe model (PlantUML Salt)",
-  "status": "v3 (2026-12-21)",
-  "version": "v3",
+  "status": "v4 (2026-12-21)",
+  "version": "v4",
   "date": "2026-12-21",
   "intro": [
     "PlantUML Salt model of the native Android client's interface after the household redesign (D67), generated from `client/ui/model.json` by `client/tools/uigen.c`. It models what is built in `client/app/src/` (`screens.c`, `ui_stock.c`, `ui_shop.c`, `ui_money.c`, `ui_more.c`) and the strings of `core/catalogs/`. The v1 baseline of the phase-1 tabs is superseded; its findings are recorded in the decision (D67) and further below.",
@@ -118,7 +118,7 @@
       "source": "ui_stock.c",
       "builder": "build_stock_item",
       "label": "Item page",
-      "summary": "total with unit, place names, grouped identical place rows, lots with batch/expiry, units with serial/status, Show more, Recount as the single primary action, Used or wrote off, Received, Move, Buy more as secondary, collapsed Optional details",
+      "summary": "total with unit, place paths, grouped identical place rows, lots with batch/expiry, units with serial/status, Show more, Recount as the single primary action, Used or wrote off, Received, Move, Buy more as secondary, collapsed Optional details",
       "controls": [
         "stock.adv.hint",
         "stock.buy_more",
@@ -246,7 +246,7 @@
       "source": "ui_shop.c",
       "builder": "build_purchase_add",
       "label": "Add item",
-      "summary": "unit/currency captions, autocomplete + inline new-item modal",
+      "summary": "unit/currency captions, shared picker sheet + inline new-item modal",
       "title_key": "purchase.add_title",
       "controls": [
         "form.label.kind",
@@ -627,7 +627,7 @@
       "source": "ui_more.c",
       "builder": "build_catalog",
       "label": "Items and places",
-      "summary": "add item — piece default, add place — purpose caption, merge danger confirmation, make label — all collapsed by default, plus all-places list with Show more",
+      "summary": "add item — piece default; add place — typed environment rules; move a place with everything inside; merge danger confirmation; make label — all collapsed by default; all places as an indented tree with code and environment",
       "title_key": "catalog.title",
       "controls": [
         "catalog.add_kind",
@@ -644,6 +644,11 @@
         "catalog.merge_hint",
         "catalog.merge_pick",
         "catalog.merge_selected",
+        "catalog.move_button",
+        "catalog.move_hint",
+        "catalog.move_place",
+        "catalog.move_title",
+        "catalog.move_to",
         "catalog.page_hint",
         "catalog.purpose",
         "catalog.survivor",
@@ -662,6 +667,8 @@
         "kind_add_cb",
         "label_make_cb",
         "location_add_cb",
+        "location_move_cb",
+        "location_type_cb",
         "merge_add_cb",
         "merge_go_cb"
       ]
@@ -826,11 +833,15 @@
     },
     {
       "title": "Shared pickers",
-      "text": "Every Item, Place and Account field is the same autocomplete widget over the store's views, with a chevron, 48 dp rows and an inline «Add name» modal (name, base unit, tracking; piece default) when nothing matches. Place/account pickers show all choices on focus (filtered once the user types); an empty item field shows kinds alphabetically and a prefilled item field shows matching suggestions. Places show their human name in the primary flow (codes stay for labels/admin). Paying accounts list asset/liability accounts only; spending categories list expense accounts only; internal in-transit/equity rows are hidden in Money and Accounts."
+      "text": "Every Item, Place, Account and Currency field is the same selector field with a chevron over the store's views. Tapping it opens a titled selection sheet in a card (48 dp scrollable rows); the selected option is marked; a separate search field at the top raises the keyboard only when tapped, so the common case is choosing from the list, not typing. Places are shown as an indented tree with code and effective environment; when filtered by search, matches show their full path. An item picker with no match offers an inline «Add name» modal (name, base unit, tracking; piece default). Ordinary choices, kind dropdowns and date parts use the same sheet instead of native popup dropdowns, so the field caption and current value stay visible and no popup covers another field. Paying accounts list asset/liability accounts only; spending categories list expense accounts only; internal in-transit/equity rows are hidden in Money and Accounts."
+    },
+    {
+      "title": "Places and environment",
+      "text": "Storage places form a tree of up to 12 levels. Every place view — the catalog's All places card, place selectors and the item page's place rows — presents the hierarchy (indented tree, or full path on an item). Moving a place reparents its whole subtree, so everything inside moves with it; moving into itself or its own subtree and exceeding 12 levels are refused. Environment (warm, room temperature, cool/fridge, freezer, outside) is set on enclosing places (site, building, room, vehicle) and inherited by furniture, equipment and ordinary containers; a special container (fridge or freezer) sets cool or freezer explicitly. A place creation form only offers the environment choices its type allows and shows the inherited environment."
     },
     {
       "title": "Units and money",
-      "text": "Quantity captions show the item's unit and price captions show the currency; cart, review, order, wish and deliver lines carry units; cart/review prices use ICU money formatting (same decimal separator as totals); order detail uses a date/status/total hierarchy and Pay shows the order total. Dates are ICU short dates without a time part; optional/needed/expiry dates use a day + localized month + year dropdown picker whose day list follows the chosen month and leap year. No YYYY-MM-DD typing."
+      "text": "Quantity captions show the item's unit and price captions show the currency; cart, review, order, wish and deliver lines carry units; cart/review prices use ICU money formatting (same decimal separator as totals); order detail uses a date/status/total hierarchy and Pay shows the order total. Dates are ICU short dates without a time part; optional/needed/expiry dates use day + localized month + year selectors whose day list follows the chosen month and leap year. No YYYY-MM-DD typing. Whole-number fields (quantities, counts, the pairing code) open the integer numpad; prices, amounts and rates open the decimal numpad."
     },
     {
       "title": "Validation and feedback",
@@ -850,7 +861,7 @@
     },
     {
       "title": "Accessibility",
-      "text": "D36 still rules out a screen reader. The redesign compensates with a larger type scale (23 dp titles, 19 dp headings, 16 dp body, 13 dp captions/tabs), 48 dp touch targets (including picker rows and dropdowns), 16 dp margins, contrast colours, readable placeholders, visible focus borders, plain wording, a ●/○ marker on delivery choices so colour is not the only selection signal, and predictable back/detail structure."
+      "text": "D36 still rules out a screen reader. The redesign compensates with a larger type scale (23 dp titles, 19 dp headings, 16 dp body, 13 dp captions/tabs), 48 dp touch targets (including picker rows and selector fields), 16 dp margins, contrast colours, readable placeholders, visible focus borders, plain wording, a ●/○ marker on delivery choices so colour is not the only selection signal, and predictable back/detail structure."
     },
     {
       "title": "Lab switches",
@@ -861,7 +872,7 @@
     {
       "file": "01-shell",
       "area": "Shell and navigation",
-      "title": "Housecraft UI — shell and navigation (v3, 2026-12-21)",
+      "title": "Housecraft UI — shell and navigation (v4, 2026-12-21)",
       "header": "four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)",
       "footer": "Bottom destinations: Stock · Shop · Money · More",
       "rows": [
@@ -963,7 +974,7 @@
     {
       "file": "02-stock",
       "area": "Stock: search, item page and operations",
-      "title": "Housecraft UI — Stock: search, item page and operations (v3, 2026-12-21)",
+      "title": "Housecraft UI — Stock: search, item page and operations (v4, 2026-12-21)",
       "header": "search-first list · item page with contextual actions · advanced operations collapsed by default",
       "rows": [
         [
@@ -1156,7 +1167,7 @@
               },
               {
                 "t": "prose",
-                "text": "• Item page: total quantity with unit, place names (not codes) and grouped identical place rows; lots with batch/expiry shown separately; units show serial and status; Show more button when more rows exist."
+                "text": "• Item page: total quantity with unit, place paths (not codes) and grouped identical place rows; lots with batch/expiry shown separately; units show serial and status; Show more button when more rows exist."
               },
               {
                 "t": "prose",
@@ -1186,7 +1197,7 @@
     {
       "file": "03-shop",
       "area": "Shopping: list, orders in transit, wishes",
-      "title": "Housecraft UI — Shopping: list, orders in transit, wishes (v3, 2026-12-21)",
+      "title": "Housecraft UI — Shopping: list, orders in transit, wishes (v4, 2026-12-21)",
       "header": "one destination for what to buy and what is on the way · tap an item or order for its page",
       "rows": [
         [
@@ -1331,7 +1342,7 @@
               },
               {
                 "t": "prose",
-                "text": "• Add wish: item picker (all kinds shown on focus, inline add when unknown), numeric quantity with the item's unit in the caption, optional date picker (day list follows month/year); success flashes and returns to Shopping."
+                "text": "• Add wish: item picker sheet (all options listed; search field tapped to filter; inline add when unknown), numeric quantity with the item's unit in the caption, optional date picker (day list follows month/year); success flashes and returns to Shopping."
               },
               {
                 "t": "prose",
@@ -1349,7 +1360,7 @@
     {
       "file": "04-purchase",
       "area": "Purchase draft, basket, review",
-      "title": "Housecraft UI — Purchase draft: a real basket, review and confirmation (v3, 2026-12-21)",
+      "title": "Housecraft UI — Purchase draft: a real basket, review and confirmation (v4, 2026-12-21)",
       "header": "one-item and multi-line purchases share the cart · expert paste collapsed · review before writing",
       "rows": [
         [
@@ -1450,7 +1461,7 @@
               },
               {
                 "t": "card",
-                "title": "Suggestions on focus / while typing",
+                "title": "Item picker sheet (search field tapped to filter)",
                 "lines": [
                   {
                     "t": "text",
@@ -1588,7 +1599,7 @@
     {
       "file": "05-orders",
       "area": "Orders: order page, pay, deliver, cancel",
-      "title": "Housecraft UI — Orders: order page, pay, deliver, cancel (v3, 2026-12-21)",
+      "title": "Housecraft UI — Orders: order page, pay, deliver, cancel (v4, 2026-12-21)",
       "header": "list → order page → one action per page · no internal ids in the primary flow",
       "rows": [
         [
@@ -1768,7 +1779,7 @@
     {
       "file": "06-money",
       "area": "Money: overview and secondary operations",
-      "title": "Housecraft UI — Money: readable overview, secondary operations (v3, 2026-12-21)",
+      "title": "Housecraft UI — Money: readable overview, secondary operations (v4, 2026-12-21)",
       "header": "available and locked money in words · accounts and recent spending · rare forms behind a disclosure",
       "rows": [
         [
@@ -2049,7 +2060,7 @@
     {
       "file": "07-more",
       "area": "More: setup, accounts, catalog",
-      "title": "Housecraft UI — More: settings, setup, accounts, catalog (v3, 2026-12-21)",
+      "title": "Housecraft UI — More: settings, setup, accounts, catalog (v4, 2026-12-21)",
       "header": "rare home setup and catalog maintenance live here · advanced forms collapsed by default",
       "rows": [
         [
@@ -2305,7 +2316,15 @@
               },
               {
                 "t": "muted",
-                "text": "Name; parent picker; localized Type and Environment dropdowns; What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ]."
+                "text": "Name; parent tree picker; localized Type and Environment selector (environment adapts to type: enclosing places choose any environment; containers choose inherit / fridge-cool / freezer; furniture and equipment inherit and hide the selector); What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ]."
+              },
+              {
+                "t": "text",
+                "text": "Move a place  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Which place to move; Move to place tree selector; [ Move place ] reparents the whole subtree with everything inside; refuses cycles and trees deeper than 12 levels; returns with a green flash."
               },
               {
                 "t": "text",
@@ -2325,7 +2344,7 @@
               },
               {
                 "t": "prose",
-                "text": "All places card lists code — name (no extra inbox mark) and a Show more button when needed."
+                "text": "All places card is an indented tree: name, then code · own or inherited environment (no extra inbox mark, no pagination cap in the tree)."
               }
             ]
           }
@@ -2335,7 +2354,7 @@
     {
       "file": "08-sync",
       "area": "Devices, backup, pairing, conflicts, diagnostics",
-      "title": "Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v3, 2026-12-21)",
+      "title": "Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v4, 2026-12-21)",
       "header": "household screens are task cards · technical counters, log and lab tools collapsed under Diagnostics",
       "rows": [
         [
@@ -2696,7 +2715,7 @@
     {
       "file": "09-patterns",
       "area": "Shared patterns and widget vocabulary",
-      "title": "Housecraft UI — shared patterns and widget vocabulary (v3, 2026-12-21)",
+      "title": "Housecraft UI — shared patterns and widget vocabulary (v4, 2026-12-21)",
       "header": "one visual language: warm paper background, white cards, dark teal accent, clear type scale and spacing",
       "rows": [
         [
@@ -2740,12 +2759,12 @@
               },
               {
                 "t": "select",
-                "text": "picker/autocomplete field",
+                "text": "selector field: current value + chevron",
                 "w": 48
               },
               {
                 "t": "field",
-                "text": "digits / price field (accepted chars, 16 max)",
+                "text": "number field: integer or decimal numpad",
                 "w": 48
               },
               {
@@ -2755,20 +2774,44 @@
               },
               {
                 "t": "select",
-                "text": "Closed dropdown / date field",
+                "text": "selector sheet row (selected marked)",
                 "w": 48
               },
               {
                 "t": "card",
-                "title": "Autocomplete suggestions (48 dp rows)",
+                "title": "Selection sheet (titled by the field caption)",
                 "lines": [
                   {
-                    "t": "text",
-                    "text": "[ Batch ]"
+                    "t": "muted",
+                    "text": "Search by name or code (keyboard only when tapped)"
+                  },
+                  {
+                    "t": "field",
+                    "text": "Search",
+                    "w": 48
+                  },
+                  {
+                    "t": "select",
+                    "text": "Kitchen shelf — B-02-1 · Warm",
+                    "w": 48
                   },
                   {
                     "t": "text",
-                    "text": "[ Add «new item» ]  (inline creation)"
+                    "text": "  House / Kitchen / Box M006 — inherited"
+                  },
+                  {
+                    "t": "text",
+                    "text": "  House / Barn / Store R02"
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Add «new item» ]  (item picker, when nothing matches)"
+                  },
+                  {
+                    "t": "buttons",
+                    "items": [
+                      "Cancel"
+                    ]
                   }
                 ]
               },
@@ -2840,7 +2883,7 @@
               },
               {
                 "t": "prose",
-                "text": "• Accent dark teal #0E6256; muted #5D6863; error #9B2525; warning #8A4B05; success #1D6337. The default LVGL theme primary is the same teal, so dropdown popups highlight in teal, not blue."
+                "text": "• Accent dark teal #0E6256; muted #5D6863; error #9B2525; warning #8A4B05; success #1D6337. The default LVGL theme primary is the same teal, selector sheets use the same teal selection and no native popup can cover another field."
               },
               {
                 "t": "prose",
@@ -2860,11 +2903,11 @@
               },
               {
                 "t": "prose",
-                "text": "• Every Kind, Place and Account field uses the same picker: arrow indicator, 48 dp rows, inline creation for unknown items; place/account pickers show all choices on focus (filtered once typing), an empty item field shows kinds alphabetically and a prefilled item field shows matching suggestions; places show human names instead of internal codes in the primary flow."
+                "text": "• Every Kind, Place, Account and Currency field uses the same selector sheet: caption and selected value stay visible, options are listed first (48 dp rows, selected marked), and search runs only after tapping the search field; places are an indented tree with code and inherited/own environment; unknown items are created inline."
               },
               {
                 "t": "prose",
-                "text": "• Dates are chosen with day / localized month / year dropdowns (optional if a date is not required); the day list follows the chosen month and leap year; displayed with ICU short dates; no time part."
+                "text": "• Dates are chosen with day / localized month / year selector sheets (optional if a date is not required); the day list follows the chosen month and leap year; displayed with ICU short dates; no time part."
               },
               {
                 "t": "prose",
@@ -2884,7 +2927,11 @@
               },
               {
                 "t": "prose",
-                "text": "• Placeholder hints use muted text with readable contrast; 48 dp minimum touch target for picker rows and dropdowns."
+                "text": "• Placeholder hints use muted text with readable contrast; 48 dp minimum touch target for picker rows and selector fields; number fields ask for the digital numpad (integer or decimal)."
+              },
+              {
+                "t": "prose",
+                "text": "• Places form a tree (12 levels max): All places, place selectors and item-page paths show hierarchy; moving a place moves its subtree with everything inside; furniture, equipment and ordinary containers inherit the enclosing environment, while a fridge or freezer container sets cool/freezer."
               },
               {
                 "t": "prose",

@@ -68,6 +68,22 @@ typedef enum {
     PICK_CURRENCY
 } ui_pick_kind_t;
 
+#define UI_PLACES_MAX 256U
+
+/* One place in tree order (depth 0 for roots), with its own environment and
+ * the environment inherited from the enclosing places when it has none. */
+typedef struct {
+    char id[64];
+    char code[64];
+    char name[160];
+    char parent[64];
+    char type[24];
+    char env[24];
+    char eff_env[24];
+    char path[400];
+    int depth;
+} ui_place_row_t;
+
 typedef enum {
     STOCK_OP_COUNT = 0,
     STOCK_OP_IN,
@@ -161,22 +177,34 @@ lv_obj_t *ui_button_pct(lv_obj_t *parent, const char *text, lv_event_cb_t cb,
 lv_obj_t *ui_button_row(lv_obj_t *parent);
 
 lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
-    const char *placeholder, bool digits_only, uint32_t max_len, bool password);
+    const char *placeholder, bridge_input_t input, uint32_t max_len,
+    bool password);
 lv_obj_t *ui_field(lv_obj_t *parent, const char *caption, const char *initial,
-    bool digits_only, uint32_t max_len);
+    bridge_input_t input, uint32_t max_len);
 lv_obj_t *ui_field_sync(lv_obj_t *parent, const char *caption,
-    const char *initial, bool digits_only, uint32_t max_len, char *dst,
+    const char *initial, bridge_input_t input, uint32_t max_len, char *dst,
     size_t dst_cap);
 lv_obj_t *ui_dropdown_keys(lv_obj_t *parent, const char *caption,
     const char *const *keys, size_t n, uint32_t selected);
 lv_obj_t *ui_dropdown_options(lv_obj_t *parent, const char *caption,
     const char *options, uint32_t selected);
+uint32_t ui_select_get_selected(lv_obj_t *obj);
+void ui_select_set_selected(lv_obj_t *obj, uint32_t selected);
+void ui_select_set_options(lv_obj_t *obj, const char *options,
+    uint32_t selected);
+void ui_select_set_title(lv_obj_t *obj, const char *title);
 
 lv_obj_t *ui_picker(lv_obj_t *parent, const char *caption,
     ui_pick_kind_t kind, const char *initial);
 lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
     ui_pick_kind_t kind, const char *initial, char *dst, size_t dst_cap);
 void ui_picker_refresh_all(void);
+const char *ui_picker_text(lv_obj_t *obj);
+void ui_picker_set_text(lv_obj_t *obj, const char *text);
+
+size_t ui_places_tree(ui_place_row_t *out, size_t cap);
+const char *ui_env_label(const char *env);
+const char *ui_type_label(const char *type);
 
 ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
     bool optional, const char *initial_iso);

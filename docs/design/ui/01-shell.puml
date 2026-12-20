@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — shell and navigation (v3, 2026-12-21)
+title Housecraft UI — shell and navigation (v4, 2026-12-21)
 header four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)
 {
   {^ "Root page (Stock shown) — 360 dp"

@@ -26,8 +26,9 @@ into the app afterwards.
   (the SDL3 glue LVGL does not ship: window, the software display buffer
   flushed 1:1 at the window's pixel resolution, input, filesystem, fonts),
   `screens.c` (the four-tab shell, router/page stack, shared widgets: cards,
-  buttons, fields, autocomplete pickers, date pickers, disclosures, confirm
-  dialog, banners/status, colours and type scale), `ui_stock.c` (search-first
+  buttons, fields, selection-sheet selectors and pickers, place tree,
+  date pickers, disclosures, confirm dialog, banners/status, colours and type
+  scale), `ui_stock.c` (search-first
   Stock list, item page, contextual stock operations with contextual
   advanced actions), `ui_shop.c` (shopping list, purchase cart/review, orders
   in transit, pay/deliver/cancel), `ui_money.c` (overview, accounts and
@@ -80,7 +81,9 @@ into the app afterwards.
   keeping the saved purchase draft and preferences; a missing preference
   defaults to English (or `HC_LOCALE=ru` on the host). Dates are displayed
   with localized short dates (no time part) and chosen with day / localized
-  month / year dropdowns; money uses ICU currency formatting.
+  month / year selectors; money uses ICU currency formatting. Numeric fields
+  ask SDL for the Android integer or decimal numpad through the text-input
+  properties (`bridge_input_type_set`).
 - Purchase and basket (07 §4): the Shop destination keeps a cart (lines of
   item, quantity and price) with accounts/category/place autocomplete
   prefilled from `ui_prefs` (last used) or the first matching accounts and
@@ -95,14 +98,20 @@ into the app afterwards.
   root lists orders in transit and collapsed history. Both order and basket
   actions pass through `hc_action_order_*`/`hc_action_basket` and the
   in-transit account.
-- Items and places (02 §3.1, 10 §5): item/place/account/currency fields use one
-  autocomplete picker backed by `hc_view_suggest_kinds`,
-  `hc_view_locations`, `hc_view_accounts` and `hc_view_currencies`; an unknown item offers an
-  inline new-item modal (`hc_action_kind_add`); the merge form picks a
-  survivor and other kinds, then asks for confirmation before
-  `hc_action_kind_merge`; location creation uses localized type/environment
-  choices and an auto-generated code when left blank; location labels
-  render through `hc_label_location_svg` and open the share sheet.
+- Items and places (02 §3.1, §5.1, 10 §5, D68): item/place/account/currency
+  fields use one selector field that opens a titled selection sheet backed by
+  `hc_view_suggest_kinds`, `hc_view_locations`, `hc_view_accounts` and
+  `hc_view_currencies`; options are listed first and the sheet's search field
+  raises the keyboard only when tapped. Places form a tree up to 12 levels
+  (`ui_places_tree`), shown in the catalog, selectors and item paths; the
+  catalog can move a place with its subtree (`hc_action_location_move`). An
+  unknown item offers an inline new-item modal (`hc_action_kind_add`); the
+  merge form picks a survivor and other kinds, then asks for confirmation
+  before `hc_action_kind_merge`; location creation uses localized type-aware
+  environment choices (furniture/equipment inherit, ordinary containers
+  inherit, fridge/freezer containers choose cool/freezer) and an
+  auto-generated code when left blank; location labels render through
+  `hc_label_location_svg` and open the share sheet.
 - Money (04, D16, D23): available / paid-waiting-for-delivery cards,
   open-orders summary with localized dates, user accounts (asset/liability
   only) and recent spending; transfer, exchange rate and what-if live on

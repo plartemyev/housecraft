@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — Shopping: list, orders in transit, wishes (v3, 2026-12-21)
+title Housecraft UI — Shopping: list, orders in transit, wishes (v4, 2026-12-21)
 header one destination for what to buy and what is on the way · tap an item or order for its page
 {
   {^ "Shop root"
@@ -41,10 +41,10 @@ header one destination for what to buy and what is on the way · tap an item or 
     • A dated wish keeps its status and shows the date («Wanted · by
     12/25/26»); an undated wish shows the status only; quantities carry
     units.
-    • Add wish: item picker (all kinds shown on focus, inline add when
-    unknown), numeric quantity with the item's unit in the caption,
-    optional date picker (day list follows month/year); success flashes and
-    returns to Shopping.
+    • Add wish: item picker sheet (all options listed; search field
+    tapped to filter; inline add when unknown), numeric quantity with the
+    item's unit in the caption, optional date picker (day list follows
+    month/year); success flashes and returns to Shopping.
     • Wish detail: Buy opens the purchase flow with the item and quantity
     prefilled and marks the wish received on confirmation; other buttons
     set ordered/received/cancelled (cancel asks with a danger button).

@@ -68,6 +68,105 @@ static bool check_location(hc_store *s, const char *loc, char *err,
 	return true;
 }
 
+static bool location_depth(hc_store *s, const char *id, unsigned *depth_out,
+	char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"WITH RECURSIVE up(id, parent_id, depth) AS ("
+		" SELECT id, parent_id, 1 FROM location"
+		"  WHERE id = ?1 AND deleted_at IS NULL"
+		" UNION ALL"
+		" SELECT l.id, l.parent_id, up.depth + 1 FROM location l"
+		"  JOIN up ON l.id = up.parent_id"
+		"  WHERE l.deleted_at IS NULL AND up.depth < 64)"
+		" SELECT COALESCE(MAX(depth), 0) FROM up";
+	const char *args[1] = { id };
+	long long n = 0;
+
+	if(!hc_store_read(s, SQL, args, 1u, count_row, &n)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	if(n <= 0) {
+		set_err(err, errsz, "the location is not in the list");
+		return false;
+	}
+	if(n >= 64) {
+		set_err(err, errsz, "the place tree has a loop or is too deep");
+		return false;
+	}
+	*depth_out = (unsigned)n;
+	return true;
+}
+
+static bool location_subtree_height(hc_store *s, const char *id,
+	unsigned *height_out, char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"WITH RECURSIVE sub(id, depth) AS ("
+		" SELECT id, 1 FROM location"
+		"  WHERE id = ?1 AND deleted_at IS NULL"
+		" UNION ALL"
+		" SELECT l.id, sub.depth + 1 FROM location l"
+		"  JOIN sub ON l.parent_id = sub.id"
+		"  WHERE l.deleted_at IS NULL AND sub.depth < 64)"
+		" SELECT COALESCE(MAX(depth), 0) FROM sub";
+	const char *args[1] = { id };
+	long long n = 0;
+
+	if(!hc_store_read(s, SQL, args, 1u, count_row, &n)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	if(n <= 0) {
+		set_err(err, errsz, "the location is not in the list");
+		return false;
+	}
+	if(n >= 64) {
+		set_err(err, errsz, "the place tree has a loop or is too deep");
+		return false;
+	}
+	*height_out = (unsigned)n;
+	return true;
+}
+
+static bool location_is_inside(hc_store *s, const char *place,
+	const char *ancestor, bool *inside, char *err, size_t errsz)
+{
+	static const char SQL[] =
+		"WITH RECURSIVE up(id, parent_id, depth) AS ("
+		" SELECT id, parent_id, 1 FROM location"
+		"  WHERE id = ?1 AND deleted_at IS NULL"
+		" UNION ALL"
+		" SELECT l.id, l.parent_id, up.depth + 1 FROM location l"
+		"  JOIN up ON l.id = up.parent_id"
+		"  WHERE l.deleted_at IS NULL AND up.depth < 64)"
+		" SELECT count(*) FROM up WHERE id = ?2";
+	const char *args[2] = { place, ancestor };
+	long long n = 0;
+
+	if(!hc_store_read(s, SQL, args, 2u, count_row, &n)) {
+		set_err(err, errsz, "%s", hc_store_error(s));
+		return false;
+	}
+	*inside = (n > 0);
+	return true;
+}
+
+static bool location_env_allowed(const char *type, const char *env)
+{
+	if(env == NULL) {
+		return true;
+	}
+	if(strcmp(type, "furniture") == 0 || strcmp(type, "equipment") == 0) {
+		return false;
+	}
+	if(strcmp(type, "container") == 0) {
+		return strcmp(env, "cold") == 0 || strcmp(env, "freezer") == 0;
+	}
+	return true;
+}
+
 static bool check_lot(hc_store *s, const char *kind, const char *lot,
 	char *err, size_t errsz)
 {
@@ -2889,8 +2988,22 @@ bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
 		set_err(err, errsz, "the environment is not known");
 		return false;
 	}
-	if(par != NULL && !check_location(s, par, err, errsz)) {
+	if(!location_env_allowed(type, env)) {
+		set_err(err, errsz,
+			"furniture, equipment and ordinary containers take the environment of the enclosing place");
 		return false;
+	}
+	if(par != NULL) {
+		unsigned pdepth = 0;
+		if(!check_location(s, par, err, errsz)
+			|| !location_depth(s, par, &pdepth, err, errsz)) {
+			return false;
+		}
+		if(pdepth >= HC_LOCATION_MAX_DEPTH) {
+			set_err(err, errsz,
+				"the place tree is too deep (maximum 12 levels)");
+			return false;
+		}
 	}
 	const char *cargs[1] = { code };
 	if(row_exists(s, CODE_SQL, cargs, 1u)) {
@@ -2931,6 +3044,63 @@ bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
 	}
 	if(ok && id_out != NULL && id_cap > 0u) {
 		(void)snprintf(id_out, id_cap, "%s", id);
+	}
+	return ok;
+}
+
+bool hc_action_location_move(hc_store *s, uint64_t now_ms, const char *location,
+	const char *to, char *err, size_t errsz)
+{
+	char grp[HC_ID_TEXT];
+	hc_ev_location_move_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(location != NULL);
+	assert(to != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(!check_location(s, location, err, errsz)
+		|| !check_location(s, to, err, errsz)) {
+		return false;
+	}
+	if(strcmp(location, to) == 0) {
+		set_err(err, errsz, "the place cannot be moved into itself");
+		return false;
+	}
+	bool inside = false;
+	if(!location_is_inside(s, to, location, &inside, err, errsz)) {
+		return false;
+	}
+	if(inside) {
+		set_err(err, errsz, "the place cannot be moved inside itself");
+		return false;
+	}
+	unsigned dest_depth = 0, height = 0;
+	if(!location_depth(s, to, &dest_depth, err, errsz)
+		|| !location_subtree_height(s, location, &height, err, errsz)) {
+		return false;
+	}
+	if(dest_depth + height > HC_LOCATION_MAX_DEPTH) {
+		set_err(err, errsz,
+			"the place tree is too deep (maximum 12 levels)");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.location = location;
+	ev.to = to;
+	if(!hc_id_uuid7(now_ms, grp)) {
+		set_err(err, errsz, "cannot make a group id");
+		return false;
+	}
+	if(!hc_buf_init(&pay, 128u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_location_move(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "location.move", &pay, err, errsz);
+	hc_buf_free(&pay);
+	if(!ok && err[0] == '\0') {
+		set_err(err, errsz, "the location.move payload did not encode");
 	}
 	return ok;
 }

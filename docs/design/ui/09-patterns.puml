@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — shared patterns and widget vocabulary (v3, 2026-12-21)
+title Housecraft UI — shared patterns and widget vocabulary (v4, 2026-12-21)
 header one visual language: warm paper background, white cards, dark teal accent, clear type scale and spacing
 {
   {^ "Widgets"
@@ -11,13 +11,18 @@ header one visual language: warm paper background, white cards, dark teal accent
     " one-line field, 48 dp tall (120 chars)         "
     " focused field: 2 dp teal border                "
     " error field: 2 dp red border                   "
-    ^ picker/autocomplete field                      ^
-    " digits / price field (accepted chars, 16 max)  "
+    ^ selector field: current value + chevron        ^
+    " number field: integer or decimal numpad        "
     " masked passphrase field                        "
-    ^ Closed dropdown / date field                   ^
-    {^ "Autocomplete suggestions (48 dp rows)"
-      [ Batch ]
-      [ Add «new item» ]  (inline creation)
+    ^ selector sheet row (selected marked)           ^
+    {^ "Selection sheet (titled by the field caption)"
+      <color:gray>Search by name or code (keyboard only when tapped)
+      " Search                                         "
+      ^ Kitchen shelf — B-02-1 · Warm               ^
+        House / Kitchen / Box M006 — inherited
+        House / Barn / Store R02
+      [ Add «new item» ]  (item picker, when nothing matches)
+      [ Cancel ]
     }
     [ Primary button 48+ dp ]
     [ Secondary ] [ Danger ]
@@ -37,7 +42,8 @@ header one visual language: warm paper background, white cards, dark teal accent
     border, 14 dp padding, 8–12 dp vertical gaps; 16 dp page margins.
     • Accent dark teal #0E6256; muted #5D6863; error #9B2525; warning
     #8A4B05; success #1D6337. The default LVGL theme primary is the same
-    teal, so dropdown popups highlight in teal, not blue.
+    teal, selector sheets use the same teal selection and no native popup
+    can cover another field.
     • Four 13 dp bottom destinations, 64 dp bar; active destination in
     soft teal pill; no icon dependency.
     • Detail pages have a 48 dp back arrow. Android Back and Escape first
@@ -49,13 +55,12 @@ header one visual language: warm paper background, white cards, dark teal accent
     by default for optional/advanced functionality: optional fields,
     paste-as-lines, rare stock ops, catalog forms, diagnostics and lab
     tools.
-    • Every Kind, Place and Account field uses the same picker: arrow
-    indicator, 48 dp rows, inline creation for unknown items; place/account
-    pickers show all choices on focus (filtered once typing), an empty item
-    field shows kinds alphabetically and a prefilled item field shows
-    matching suggestions; places show human names instead of internal codes
-    in the primary flow.
-    • Dates are chosen with day / localized month / year dropdowns
+    • Every Kind, Place, Account and Currency field uses the same
+    selector sheet: caption and selected value stay visible, options are
+    listed first (48 dp rows, selected marked), and search runs only after
+    tapping the search field; places are an indented tree with code and
+    inherited/own environment; unknown items are created inline.
+    • Dates are chosen with day / localized month / year selector sheets
     (optional if a date is not required); the day list follows the chosen
     month and leap year; displayed with ICU short dates; no time part.
     • Every input and status does one job in one visual language; focus
@@ -71,7 +76,13 @@ header one visual language: warm paper background, white cards, dark teal accent
     captions show the currency; order choices (deliver) carry a ● / ○
     marker so colour is not the only selection signal.
     • Placeholder hints use muted text with readable contrast; 48 dp
-    minimum touch target for picker rows and dropdowns.
+    minimum touch target for picker rows and selector fields; number fields
+    ask for the digital numpad (integer or decimal).
+    • Places form a tree (12 levels max): All places, place selectors and
+    item-page paths show hierarchy; moving a place moves its subtree with
+    everything inside; furniture, equipment and ordinary containers inherit
+    the enclosing environment, while a fridge or freezer container sets
+    cool/freezer.
     • No in-app modal for ordinary info; no screen reader (D36) so type
     size, contrast and plain language are the accessibility path.
   }

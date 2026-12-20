@@ -308,8 +308,8 @@ static void fx_submit_cb(lv_event_t *e)
     ui_field_error(fx_base_ta, false);
     ui_field_error(fx_quote_ta, false);
     ui_field_error(fx_rate_ta, false);
-    upper_copy(lv_textarea_get_text(fx_base_ta), base, sizeof(base));
-    upper_copy(lv_textarea_get_text(fx_quote_ta), quote, sizeof(quote));
+    upper_copy(ui_picker_text(fx_base_ta), base, sizeof(base));
+    upper_copy(ui_picker_text(fx_quote_ta), quote, sizeof(quote));
     ui_trim_copy(lv_textarea_get_text(fx_rate_ta), rate_text,
         sizeof(rate_text));
     if(base[0] == '\0' || quote[0] == '\0' || rate_text[0] == '\0') {
@@ -343,8 +343,8 @@ static void build_fx(void)
     fx_base_ta = ui_picker(body, T("money.base"), PICK_CURRENCY, "");
     fx_quote_ta = ui_picker(body, T("money.quote"), PICK_CURRENCY, "");
     ui_caption(body, T("money.rate_help"));
-    fx_rate_ta = ui_textarea(body, "", T("money.rate_placeholder"), true,
-        16, false);
+    fx_rate_ta = ui_textarea(body, "", T("money.rate_placeholder"),
+        HC_INPUT_DECIMAL, 16, false);
     ui_button(body, T("money.set_rate"), fx_submit_cb, NULL, BTN_PRIMARY);
     fx_status = ui_status_label(body);
 }
@@ -365,9 +365,9 @@ static void transfer_submit_cb(lv_event_t *e)
     ui_field_error(tr_amt_ta, false);
     ui_field_error(tr_rate_ta, false);
     ui_field_error(tr_note_ta, false);
-    ui_trim_copy(lv_textarea_get_text(tr_from_ta), from_text,
+    ui_trim_copy(ui_picker_text(tr_from_ta), from_text,
         sizeof(from_text));
-    ui_trim_copy(lv_textarea_get_text(tr_to_ta), to_text, sizeof(to_text));
+    ui_trim_copy(ui_picker_text(tr_to_ta), to_text, sizeof(to_text));
     ui_trim_copy(lv_textarea_get_text(tr_amt_ta), amt_text, sizeof(amt_text));
     ui_trim_copy(lv_textarea_get_text(tr_rate_ta), rate_text,
         sizeof(rate_text));
@@ -421,12 +421,12 @@ static void build_transfer(void)
     lv_obj_t *body = ui_page_open(T("money.transfer_title"), true, true);
     tr_from_ta = ui_picker(body, T("money.from"), PICK_ACCOUNT, "");
     tr_to_ta = ui_picker(body, T("money.to"), PICK_ACCOUNT, "");
-    tr_amt_ta = ui_field(body, T("money.amount"), "", true, 16);
+    tr_amt_ta = ui_field(body, T("money.amount"), "", HC_INPUT_DECIMAL, 16);
     lv_obj_t *extra = ui_disclosure(body, T("ui.advanced"), false);
     ui_caption(extra, T("money.rate_optional_help"));
-    tr_rate_ta = ui_textarea(extra, "", T("money.rate_placeholder"), true,
-        16, false);
-    tr_note_ta = ui_field(extra, T("money.note"), "", false, 120);
+    tr_rate_ta = ui_textarea(extra, "", T("money.rate_placeholder"),
+        HC_INPUT_DECIMAL, 16, false);
+    tr_note_ta = ui_field(extra, T("money.note"), "", HC_INPUT_TEXT, 120);
     ui_button(body, T("money.transfer"), transfer_submit_cb, NULL,
         BTN_PRIMARY);
     tr_status = ui_status_label(body);
@@ -472,7 +472,7 @@ static void whatif_submit_cb(lv_event_t *e)
     long long exponent = 0, amount = 0;
     ui_field_error(wf_acct_ta, false);
     ui_field_error(wf_amt_ta, false);
-    ui_trim_copy(lv_textarea_get_text(wf_acct_ta), acct, sizeof(acct));
+    ui_trim_copy(ui_picker_text(wf_acct_ta), acct, sizeof(acct));
     ui_trim_copy(lv_textarea_get_text(wf_amt_ta), amt_text, sizeof(amt_text));
     if(acct[0] == '\0' || amt_text[0] == '\0') {
         if(acct[0] == '\0') ui_field_error(wf_acct_ta, true);
@@ -504,7 +504,7 @@ static void whatif_submit_cb(lv_event_t *e)
         exponent = exp2;
     }
     static const int every_map[] = { 0, 2, 1, 3 };
-    uint32_t sel = lv_dropdown_get_selected(wf_every_dd);
+    uint32_t sel = ui_select_get_selected(wf_every_dd);
     if(sel > 3u) sel = 0;
     plat_today(date);
     hc_whatif_result res;
@@ -621,7 +621,8 @@ static void build_whatif(void)
         (void)SDL_snprintf(acct, sizeof(acct), "%s", wf_account);
     }
     wf_acct_ta = ui_picker(body, T("whatif.account"), PICK_ACCOUNT, acct);
-    wf_amt_ta = ui_field(body, T("whatif.amount"), wf_amount, true, 16);
+    wf_amt_ta = ui_field(body, T("whatif.amount"), wf_amount,
+        HC_INPUT_DECIMAL, 16);
     static const char *const every_keys[] = {
         "whatif.once", "whatif.weekly", "whatif.daily", "whatif.monthly"
     };

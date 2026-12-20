@@ -445,7 +445,7 @@ static void build_stock_root(void)
 {
     lv_obj_t *body = ui_page_open(T("nav.stock"), false, false);
     /* search field at the top */
-    search_ta = ui_textarea(body, "", T("stock.search_placeholder"), false,
+    search_ta = ui_textarea(body, "", T("stock.search_placeholder"), HC_INPUT_TEXT,
         120, false);
     lv_obj_add_event_cb(search_ta, search_changed_cb, LV_EVENT_VALUE_CHANGED,
         NULL);
@@ -593,6 +593,8 @@ static void item_refresh(void)
     long long sum = 0;
     char text[6144], num[64];
     size_t used = 0;
+    static ui_place_row_t tree[UI_PLACES_MAX];
+    const size_t tree_n = ui_places_tree(tree, UI_PLACES_MAX);
 
     ui_query_init(&q, 0, item_limit);
     (void)hc_arena_init(&a, 64u * 1024u, 512u * 1024u);
@@ -637,8 +639,17 @@ static void item_refresh(void)
                     skip[j] = true;
                 }
             }
-            char place[200], detail[260], ex[96];
+            char place[420], detail[260], ex[96];
             (void)row_place_name(r, place, sizeof(place));
+            if(r->location_id[0] != '\0') {
+                for(size_t ti = 0; ti < tree_n; ti++) {
+                    if(strcmp(tree[ti].id, r->location_id) == 0) {
+                        (void)SDL_snprintf(place, sizeof(place), "%s",
+                            tree[ti].path);
+                        break;
+                    }
+                }
+            }
             if(r->unit_id[0] != '\0') {
                 const char *st_key = "unit.status.in_stock";
                 if(strcmp(r->unit_status, "in_use") == 0) {
@@ -942,7 +953,7 @@ static void op_save_cb(lv_event_t *e)
         ui_stock_ctx.kind_id);
 
     if(op_lot_dd != NULL && op_lot_n > 0) {
-        uint32_t sel = lv_dropdown_get_selected(op_lot_dd);
+        uint32_t sel = ui_select_get_selected(op_lot_dd);
         if(sel > 0 && sel <= op_lot_n) {
             (void)SDL_snprintf(op_pending.lot_id,
                 sizeof(op_pending.lot_id), "%s", op_lot_ids[sel - 1u]);
@@ -961,7 +972,7 @@ static void op_save_cb(lv_event_t *e)
             ui_status_set(op_status, T("op.need_unit"), 2);
             return;
         }
-        uint32_t sel = lv_dropdown_get_selected(op_unit_dd);
+        uint32_t sel = ui_select_get_selected(op_unit_dd);
         if(sel < op_unit_n) {
             (void)SDL_snprintf(op_pending.unit_id,
                 sizeof(op_pending.unit_id), "%s", op_unit_ids[sel]);
@@ -973,8 +984,8 @@ static void op_save_cb(lv_event_t *e)
         }
     }
     if(op == STOCK_OP_MOVE) {
-        ui_trim_copy(lv_textarea_get_text(op_from_ta), place, sizeof(place));
-        ui_trim_copy(lv_textarea_get_text(op_to_ta), to, sizeof(to));
+        ui_trim_copy(ui_picker_text(op_from_ta), place, sizeof(place));
+        ui_trim_copy(ui_picker_text(op_to_ta), to, sizeof(to));
         const bool from_ok = place[0] != '\0'
             && net_view_find_location(place, op_pending.loc_id,
                 sizeof(op_pending.loc_id));
@@ -992,14 +1003,14 @@ static void op_save_cb(lv_event_t *e)
         /* no place */
     }
     else if(op == STOCK_OP_TRANSFORM) {
-        ui_trim_copy(lv_textarea_get_text(op_place_ta), place, sizeof(place));
+        ui_trim_copy(ui_picker_text(op_place_ta), place, sizeof(place));
         if(!net_view_find_location(place, op_pending.loc_id,
             sizeof(op_pending.loc_id))) {
             ui_field_error(op_place_ta, true);
             ui_status_set(op_status, T("op.bad_place"), 2);
             return;
         }
-        ui_trim_copy(lv_textarea_get_text(op_out_kind_ta), out_kind_text,
+        ui_trim_copy(ui_picker_text(op_out_kind_ta), out_kind_text,
             sizeof(out_kind_text));
         hc_view_query vq;
         ui_query_init(&vq, 0, 1);
@@ -1009,7 +1020,7 @@ static void op_save_cb(lv_event_t *e)
             ui_status_set(op_status, T("op.bad_kind"), 2);
             return;
         }
-        ui_trim_copy(lv_textarea_get_text(op_out_place_ta), out_place_text,
+        ui_trim_copy(ui_picker_text(op_out_place_ta), out_place_text,
             sizeof(out_place_text));
         if(out_place_text[0] != '\0') {
             if(!net_view_find_location(out_place_text, out_loc_id,
@@ -1039,7 +1050,7 @@ static void op_save_cb(lv_event_t *e)
     }
     else if(op != STOCK_OP_LOT_OPEN) {
         if(op_place_ta != NULL) {
-            ui_trim_copy(lv_textarea_get_text(op_place_ta), place,
+            ui_trim_copy(ui_picker_text(op_place_ta), place,
                 sizeof(place));
             if(!net_view_find_location(place, op_pending.loc_id,
                 sizeof(op_pending.loc_id))) {
@@ -1067,7 +1078,7 @@ static void op_save_cb(lv_event_t *e)
         op_pending.qty = qty;
     }
     if(op == STOCK_OP_IN || op == STOCK_OP_OUT) {
-        uint32_t sel = lv_dropdown_get_selected(op_reason_dd);
+        uint32_t sel = ui_select_get_selected(op_reason_dd);
         const char *const *codes = op == STOCK_OP_IN ? op_in_codes
             : op_out_codes;
         const size_t maxn = op == STOCK_OP_IN ? 4u : 6u;
@@ -1306,7 +1317,7 @@ static void op_out_qty_labels_update(void)
     ui_query_init(&q, 0, 1);
     if(op_out_kind_ta != NULL
         && net_view_find_kind_unit(&q,
-            lv_textarea_get_text(op_out_kind_ta), id, sizeof(id),
+            ui_picker_text(op_out_kind_ta), id, sizeof(id),
             unit, sizeof(unit))) {
         ui_label_suffix(op_out_qty_cap, T("form.label.output_qty"),
             unit_short(unit));
@@ -1369,6 +1380,7 @@ static void build_stock_op(void)
                 op_unit_labels[i]);
         }
         op_unit_dd = ui_dropdown_options(body, NULL, options, 0);
+        ui_select_set_title(op_unit_dd, T("op.unit_choose"));
         op_to_ta = ui_picker(body, T("form.label.to"), PICK_LOCATION, "");
         op_place_ta = op_to_ta;
         op_status = ui_status_label(body);
@@ -1392,7 +1404,7 @@ static void build_stock_op(void)
         lv_obj_t *cap = ui_caption(body, "");
         ui_label_suffix(cap, op == STOCK_OP_COUNT ? T("op.qty_actual")
             : T("op.qty"), unit_short(ui_stock_ctx.kind_unit));
-        op_qty_ta = ui_textarea(body, "", T("op.qty_placeholder"), true, 12,
+        op_qty_ta = ui_textarea(body, "", T("op.qty_placeholder"), HC_INPUT_INT, 12,
             false);
     }
     if(op_lot_n > 0 && op != STOCK_OP_LOT_OPEN) {
@@ -1416,7 +1428,7 @@ static void build_stock_op(void)
             LV_EVENT_VALUE_CHANGED, NULL);
         op_out_qty_cap = ui_caption(body, "");
         op_out_qty_labels_update();
-        op_out_qty_ta = ui_textarea(body, "", T("op.qty_placeholder"), true,
+        op_out_qty_ta = ui_textarea(body, "", T("op.qty_placeholder"), HC_INPUT_INT,
             12, false);
         op_out_place_ta = ui_picker(body, T("form.label.output_place"),
             PICK_LOCATION, place0);

@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — More: settings, setup, accounts, catalog (v3, 2026-12-21)
+title Housecraft UI — More: settings, setup, accounts, catalog (v4, 2026-12-21)
 header rare home setup and catalog maintenance live here · advanced forms collapsed by default
 {
   {^ "More root"
@@ -67,13 +67,16 @@ header rare home setup and catalog maintenance live here · advanced forms colla
     Add a new item  ›
     <color:gray>Name; base unit dropdown (gram, kilogram, millilitre, litre, piece; piece default); tracking dropdown (Just a quantity / Batches with an expiry date / Each item separately / Batches and separate items); [ Add item ].
     Add a place  ›
-    <color:gray>Name; parent picker; localized Type and Environment dropdowns; What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ].
+    <color:gray>Name; parent tree picker; localized Type and Environment selector (environment adapts to type: enclosing places choose any environment; containers choose inherit / fridge-cool / freezer; furniture and equipment inherit and hide the selector); What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ].
+    Move a place  ›
+    <color:gray>Which place to move; Move to place tree selector; [ Move place ] reparents the whole subtree with everything inside; refuses cycles and trees deeper than 12 levels; returns with a green flash.
     Merge  ›
     <color:gray>Survivor picker; picker + Add to merge; selected list label; [ Merge items ] opens a danger confirmation card (names and stock move to survivor).
     Location label  ›
     <color:gray>Place picker; whether to print the name; [ Make label ] shows «Label is ready» and opens the share sheet (no filesystem path in the UI).
-    All places card lists code — name (no extra inbox mark) and a Show
-    more button when needed.
+    All places card is an indented tree: name, then code · own or
+    inherited environment (no extra inbox mark, no pagination cap in the
+    tree).
   }
 }
 @endsalt

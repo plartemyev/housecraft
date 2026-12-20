@@ -144,8 +144,8 @@ it through its kind (3.1) and through `parent_unit_id` on installed parts.
 | `code` | Short human code, unique and permanent, e.g. `WS-A-03-12` |
 | `name` | Translation rows: "Workshop, rack A, shelf 3, box 12" |
 | `type` | `site`, `building`, `room`, `furniture`, `container`, `vehicle`, `equipment` |
-| `parent_id` | Tree structure |
-| `environment` | `heated`, `ambient`, `cold`, `freezer`, `outdoor` |
+| `parent_id` | Tree structure, at most 12 levels deep |
+| `environment` | `heated`, `ambient`, `cold`, `freezer`, `outdoor`, or empty to inherit the enclosing place's environment |
 | `is_inbox` | Marks the building's arrival inbox (§6.3) |
 
 Rules:
@@ -157,7 +157,16 @@ Rules:
   never reused. Digits remove the ambiguity of hand-written and typed codes.
   Example: `W1-A-03-12`, building W1, zone A, shelf 3, box 12.
 - Containers are locations. Moving a container (`location.move`, which re-parents a
-  subtree) moves everything recorded inside it.
+  subtree) moves everything recorded inside it; stock and units stay recorded at
+  the same place ids, and the whole subtree follows. The tree is acyclic and may
+  nest at most 12 levels; a move that would create a cycle or exceed the depth is
+  refused.
+- Environment belongs to the encompassing places: a site, building, room or vehicle
+  may set it (or inherit from its parent). Furniture, equipment and ordinary
+  containers never set it themselves; they inherit the nearest ancestor's
+  environment. A special container — a fridge or freezer — is a `container` that
+  may set `cold` or `freezer` explicitly, so its contents see a different
+  environment from the room holding it.
 - Every building has an **inbox** marked `is_inbox`: the place where newly bought or
   found things land before they are put away.
 

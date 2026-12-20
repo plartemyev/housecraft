@@ -57,6 +57,8 @@ typedef struct {
 	const char *name;
 	const char *name_lang;
 	const char *parent_id; /* empty when root */
+	const char *type;
+	const char *environment; /* own environment, empty when inherited */
 	bool is_inbox;
 } hc_view_location;
 

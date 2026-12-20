@@ -34,6 +34,16 @@ lv_font_t * bridge_font_tab(void);
 void bridge_group_add(lv_obj_t * obj);
 void bridge_group_clear(void);
 
+/* The kind of keyboard a field asks for: plain text, a whole number or a
+ * decimal number (the digital numpad on Android). */
+typedef enum {
+    HC_INPUT_TEXT = 0,
+    HC_INPUT_INT,
+    HC_INPUT_DECIMAL
+} bridge_input_t;
+
+void bridge_input_type_set(lv_obj_t * obj, bridge_input_t type);
+
 /* Register on editable widgets (LV_EVENT_ALL): shows and hides the system
  * keyboard when focus enters and leaves. */
 void bridge_textarea_event_cb(lv_event_t * e);

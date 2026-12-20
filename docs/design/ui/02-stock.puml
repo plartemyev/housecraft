@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — Stock: search, item page and operations (v3, 2026-12-21)
+title Housecraft UI — Stock: search, item page and operations (v4, 2026-12-21)
 header search-first list · item page with contextual actions · advanced operations collapsed by default
 {
   {^ "Stock root"
@@ -50,7 +50,7 @@ header search-first list · item page with contextual actions · advanced operat
     match offers Record a purchase with this item.
     • List rows: name, place name (never the code) + others, quantity;
     virtualized pool of 40 rows over a 64-row window.
-    • Item page: total quantity with unit, place names (not codes) and
+    • Item page: total quantity with unit, place paths (not codes) and
     grouped identical place rows; lots with batch/expiry shown separately;
     units show serial and status; Show more button when more rows exist.
     • Contextual actions: Recount (the single primary action), Used or

@@ -78,7 +78,8 @@ the bundle — and the mock data generator (14).
   the entry checks and payloads of common actions are `hc_action` (a stock
   count, receipt, write-off, move, lot opening, unit move or wish update as
   one signed event, a one-item purchase or stock transform as one group of
-  events, kind merge, kind and location creation).
+  events, kind merge, kind and location creation, and location moves with
+  the tree depth and environment checks).
 - `tests/` — the round-trip test (every codec, byte-identical through
   decode-encode-decode-encode, plus negatives), the schema smoke test
   (executes `schema.sql` on an in-memory database with foreign keys on),
