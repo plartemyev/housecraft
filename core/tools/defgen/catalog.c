@@ -17,7 +17,7 @@
 #include <string.h>
 
 #define CAT_MAX_LANGS 8
-#define CAT_MAX_KEYS 1024
+#define CAT_MAX_KEYS 2048
 #define CAT_KEY_MAX 96
 #define CAT_LANG_MAX 16
 #define CAT_PLURAL_MAX 8

@@ -213,7 +213,7 @@ static void handle_key_down(SDL_KeyboardEvent * e)
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:    key = LV_KEY_ENTER; break;
         case SDL_SCANCODE_TAB:         key = LV_KEY_NEXT;  break;
-        case SDL_SCANCODE_ESCAPE:      key = LV_KEY_PREV;  break;
+        case SDL_SCANCODE_ESCAPE:      if(screens_back()) return; break;
         case SDL_SCANCODE_LEFT:        key = LV_KEY_LEFT;  break;
         case SDL_SCANCODE_RIGHT:       key = LV_KEY_RIGHT; break;
         case SDL_SCANCODE_UP:          key = LV_KEY_UP;    break;
@@ -425,7 +425,7 @@ bool bridge_open(void)
      * to every widget (the tab bar, labels, buttons), which a style on the
      * screen alone does not reach. */
     lv_theme_t * theme = lv_theme_default_init(disp,
-        lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED),
+        lv_color_hex(0x0E6256), lv_color_hex(0x9B2525),
         false, font_body);
     lv_display_set_theme(disp, theme);
 

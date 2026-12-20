@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — Shopping: list, orders in transit, wishes (v2)
+title Housecraft UI — Shopping: list, orders in transit, wishes (v2.1)
 header one destination for what to buy and what is on the way · tap an item or order for its page
 {
   {^ "Shop root"
@@ -13,50 +13,53 @@ header one destination for what to buy and what is on the way · tap an item or 
       }
       {^ "On the way"
         <b>В пути
-        [ Сахар × 30
+        [ Сахар × 30 шт.
           20.12.2026 · Пришло частично · 3,00 EUR ]
         [ New order ]
       }
-      История заказов  [+]
+      История заказов  ›
     }
   } | {^ "Wish detail"
     {
       <b>Что нужно купить
       <b>Мука
-      Quantity: 2 · Нужно купить
-      Needed by 25.12.2026
-      [ I bought it ]
-      [ Mark as ordered ]
-      [ Already have it ]
-      [ Remove from the list ]
+      Количество: 2 г · Нужно купить
+      Нужно к 25.12.2026
+      [ Купить ]
+      [ Отметить «заказано» ]
+      [ Уже есть ]
+      [ Убрать из списка ]
     }
   }
   {^ "Add to the shopping list"
-    <color:gray>Item (autocomplete, add new inline)
+    <color:gray>Товар                                       ⌄
     " Мука                                               "
-    <color:gray>Quantity
+    <color:gray>Количество (г)
     " 1                                                  "
-    <color:gray>Needed by (optional)
-    ^Choose a date^
-    [ 20 ] [ Декабрь ] [ 2026 ]   (hidden until chosen)
-    [ Add to the list ]
+    <color:gray>Нужно к дате (не обязательно)
+    ^Без даты                                         ⌄^
+    [ 20 ] [ Декабрь ] [ 2026 ]   (days clamped to the month)
+    [ Добавить в список ]
   } | {^ "Behaviour"
     • Root lists active wishes (wanted, ordered) and
       orders that are open or partially delivered;
-      orders show what, date, supplier, status, total.
-    • Order history is collapsed by default.
-    • Today's date is localized (no time part);
-      quantities are shown as numbers; the wish page
-      spells it out as "Quantity: N".
-    • Add wish: item autocomplete from the shared
-      picker, numeric quantity, optional date picker
-      (day / localized month / year); success flashes
-      and returns to Shopping.
+      orders show what with unit, date, supplier, status,
+      total. Order history is collapsed (chevron).
+    • A dated wish keeps its status and shows the date
+      ("Нужно купить · к 25.12.2026"); an undated wish
+      shows the status only; quantities carry units.
+    • Add wish: item picker (all kinds shown on focus,
+      inline add when unknown), numeric quantity with
+      the item's unit in the caption, optional date
+      picker (day list follows the month/year); success
+      flashes and returns to Shopping.
     • Wish detail: Buy opens the purchase flow with
       the item and quantity prefilled and marks the
       wish received on confirmation; other buttons set
-      ordered / received / cancelled (cancel asks).
-    • Empty states point to the next action.
+      ordered / received / cancelled (cancel asks with
+      a danger button).
+    • Empty states point to the next action; a fresh
+      store with no accounts shows only the setup card.
   }
 }
 @endsalt

@@ -1243,25 +1243,21 @@ static void status_refresh(void)
     size_t n = 0;
     const hc_peer *peers = peers_all(&n);
     st.peers = n;
-    size_t used = 0;
-    st.peers_text[0] = '\0';
+    st.n_peer_list = n < HC_NET_PEERS_MAX ? n : HC_NET_PEERS_MAX;
     const uint64_t wall = plat_unix_ms();
     bool missing = false;
     for(size_t i = 0; i < n; i++) {
-        char sid[16], line[160];
+        char sid[17];
         short_id(sid, sizeof(sid), peers[i].dev);
-        uint64_t ago = (peers[i].last_ms != 0 && wall > peers[i].last_ms)
-            ? (wall - peers[i].last_ms) / 1000u : 0;
         if(peers[i].last_ms == 0 || (wall > peers[i].last_ms
             && wall - peers[i].last_ms > 24ull * 3600ull * 1000ull)) {
             missing = true;
         }
-        int w = snprintf(line, sizeof(line), "%s  %us ago  %zu addr\n", sid,
-            (unsigned)ago, peers[i].n_addr);
-        if(w < 0 || used + (size_t)w >= sizeof(st.peers_text)) break;
-        memcpy(st.peers_text + used, line, (size_t)w);
-        used += (size_t)w;
-        st.peers_text[used] = '\0';
+        if(i < HC_NET_PEERS_MAX) {
+            (void)snprintf(st.peer_short[i], sizeof(st.peer_short[i]), "%s",
+                sid);
+            st.peer_last_ms[i] = peers[i].last_ms;
+        }
     }
     st.peer_missing = missing;
     pthread_mutex_unlock(&st_mu);
@@ -1652,6 +1648,18 @@ bool net_view_find_kind(const hc_view_query *q, const char *text,
     if(store == NULL) return false;
     session_store_lock();
     ok = hc_view_find_kind(store, q, text, id, cap);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_find_kind_unit(const hc_view_query *q, const char *text,
+    char *id, size_t cap, char *unit, size_t unit_cap)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_find_kind_unit(store, q, text, id, cap, unit, unit_cap);
     session_store_unlock();
     return ok;
 }

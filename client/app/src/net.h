@@ -25,6 +25,7 @@
 #define HC_NET_GROUP "239.192.99.37"
 #define HC_NET_KNOCK_PERIOD_S 900u /* the quarter of an hour (D51) */
 #define HC_NET_MAX_ADDR 8u
+#define HC_NET_PEERS_MAX 8u
 
 /* A snapshot of the net thread's state, for the interface. */
 typedef struct {
@@ -50,7 +51,9 @@ typedef struct {
     bool clock_skew; /* a session was refused for a clock difference */
     int64_t clock_skew_ms; /* peer wall clock minus this device's, when set */
     size_t future_events; /* own events stamped beyond the clock-skew bound */
-    char peers_text[1024];
+    size_t n_peer_list;
+    char peer_short[HC_NET_PEERS_MAX][17];
+    uint64_t peer_last_ms[HC_NET_PEERS_MAX];
 } hc_net_status;
 
 /* Start once: the key and the device id of dir (made when absent; a
@@ -138,6 +141,8 @@ bool net_view_stock(const hc_view_query *q, const char *kind_id, hc_arena *a,
     const hc_view_stock_row **rows, size_t *n, size_t *total);
 bool net_view_find_kind(const hc_view_query *q, const char *text,
     char *id, size_t cap);
+bool net_view_find_kind_unit(const hc_view_query *q, const char *text,
+    char *id, size_t cap, char *unit, size_t unit_cap);
 bool net_view_find_location(const char *text, char *id, size_t cap);
 bool net_view_find_account(const hc_view_query *q, const char *text,
     char *id, size_t cap, long long *exponent);

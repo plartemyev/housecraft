@@ -355,6 +355,7 @@ static void test_partial_and_cancel(hc_store *s)
 			&& lt == 1u && ln == 1u && lr[0].qty == 3
 			&& lr[0].received_qty == 3
 			&& strcmp(lr[0].currency, "EUR") == 0
+			&& lr[0].base_unit != NULL && lr[0].base_unit[0] != '\0'
 			&& lr[0].kind_name != NULL && lr[0].kind_name[0] != '\0',
 			"order lines view", "wrong row");
 		hc_arena_free(&a);

@@ -260,6 +260,8 @@ static void test_kinds(hc_store *s)
 			"not 1250 over two places");
 		expect(strcmp(r->base_unit, "g") == 0 && strcmp(r->tracking, "bulk") == 0,
 			"K0 unit and tracking", "wrong");
+		expect(strcmp(r->place_name, "Входящие") == 0,
+			"K0 place is named in the caller's locale", r->place_name);
 	}
 	r = find_kind_row(rows, n, K1);
 	expect(r != NULL && strcmp(r->name, "Sugar") == 0
@@ -990,7 +992,8 @@ static void test_wishes(hc_store *s)
 			&& strcmp(rows[0].kind_name_lang, "ru") == 0
 			&& rows[0].qty == 5 && strcmp(rows[0].status, "wanted") == 0
 			&& strcmp(rows[0].needed_by, "2026-12-25") == 0
-			&& strcmp(rows[0].source, "manual") == 0,
+			&& strcmp(rows[0].source, "manual") == 0
+			&& strcmp(rows[0].base_unit, "g") == 0,
 			"wish with a date first", "wrong row");
 		expect(strcmp(rows[1].kind_id, K1) == 0
 			&& strcmp(rows[1].kind_name, "Sugar") == 0

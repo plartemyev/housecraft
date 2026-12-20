@@ -128,7 +128,12 @@ setup, accounts and categories, Items and places, Family and devices, backup,
 pairing, conflicts, collapsed diagnostics). Pages are built lazily with a
 back stack, internal ids stay out of the flow, every Item/Place/Account/Currency
 field is autocomplete, dates use pickers and localized ICU short dates, and
-destructive actions confirm. All writes still pass through the core's
+destructive actions confirm. A follow-up UI/UX review on 2026-12-21 fixed the
+defects it found — localized ledger origins, working what-if prefill and
+readable results, unit/currency captions and formatting, styled pickers with
+chevrons and all choices on focus, dialog back handling and danger styling,
+backup file picking and inline statuses, stock context and over-write-off
+warnings, and account/category and device layouts (docs/design/ui/README.md). All writes still pass through the core's
 `hc_view` and `hc_action` (stock counts, receipts, write-offs, moves, unit
 moves, lot openings, purchases/baskets, stock transforms, wishes, merges,
 kind/location/currency/unit/account setup); a fresh store can be set up from

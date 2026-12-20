@@ -40,6 +40,11 @@ static lv_obj_t * page_body;
 static ui_page_t stack[STACK_MAX];
 static size_t depth;
 static bool ui_loaded;
+static lv_obj_t *page_root;
+static lv_obj_t *page_status[16];
+static size_t n_page_status;
+
+static bool modal_is_open(void);
 
 static lv_timer_t * ui_timers[24];
 static size_t ui_n_timers;
@@ -140,6 +145,35 @@ const char *unit_short(const char *base_unit)
     if(strcmp(base_unit, "l") == 0) return T("unit.short.l");
     if(strcmp(base_unit, "pc") == 0) return T("unit.short.pc");
     return base_unit;
+}
+
+void ui_label_suffix(lv_obj_t *label, const char *text, const char *suffix)
+{
+    char buf[240];
+    if(label == NULL) return;
+    if(suffix != NULL && suffix[0] != '\0') {
+        (void)SDL_snprintf(buf, sizeof(buf), "%s (%s)",
+            text != NULL ? text : "", suffix);
+    }
+    else {
+        (void)SDL_snprintf(buf, sizeof(buf), "%s", text != NULL ? text : "");
+    }
+    lv_label_set_text(label, buf);
+}
+
+bool ui_has_accounts(void)
+{
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_account *rows = NULL;
+    size_t n = 0, total = 0;
+    bool any = false;
+    ui_query_init(&q, 0, 1);
+    if(hc_arena_init(&a, 16u * 1024u, 128u * 1024u)) {
+        if(net_view_accounts(&q, &a, &rows, &n, &total) && total > 0) any = true;
+        hc_arena_free(&a);
+    }
+    return any;
 }
 
 void ui_query_init(hc_view_query *q, size_t offset, size_t limit)
@@ -474,6 +508,10 @@ void ui_pop_to(ui_page_t page)
 
 bool screens_back(void)
 {
+    if(modal_is_open()) {
+        ui_modal_close();
+        return true;
+    }
     return ui_back();
 }
 
@@ -546,25 +584,30 @@ lv_obj_t *ui_row(lv_obj_t *parent)
     return r;
 }
 
+static void field_style_apply(lv_obj_t *obj);
+
 lv_obj_t *ui_status_label(lv_obj_t *parent)
 {
     lv_obj_t *l = ui_label(parent, "", bridge_font_caption(), ui_col_muted(),
         true);
+    if(n_page_status < sizeof(page_status) / sizeof(page_status[0])) {
+        page_status[n_page_status++] = l;
+    }
     return l;
 }
 
 void ui_field_error(lv_obj_t *obj, bool bad)
 {
     if(obj == NULL) return;
-    lv_obj_set_style_border_color(obj,
-        bad ? ui_col_err() : ui_col_border(), 0);
-    lv_obj_set_style_border_width(obj, bad ? 2 : 1, 0);
+    lv_obj_set_user_data(obj, bad ? (void *)(uintptr_t)1 : NULL);
+    field_style_apply(obj);
 }
 
 void ui_status_set(lv_obj_t *label, const char *text, int kind)
 {
     if(label == NULL) return;
     lv_label_set_text(label, text != NULL ? text : "");
+    lv_obj_set_user_data(label, (void *)(uintptr_t)(kind + 1));
     const lv_color_t col = kind == 2 ? ui_col_err()
         : (kind == 1 ? ui_col_ok() : (kind == 3 ? ui_col_warn()
             : ui_col_muted()));
@@ -640,6 +683,48 @@ lv_obj_t *ui_button_row(lv_obj_t *parent)
     return ui_row(parent);
 }
 
+static void field_style_apply(lv_obj_t *obj)
+{
+    if(obj == NULL) return;
+    const bool bad = lv_obj_get_user_data(obj) != NULL;
+    const bool focused = lv_obj_has_state(obj, LV_STATE_FOCUSED);
+    if(bad) {
+        lv_obj_set_style_border_color(obj, ui_col_err(), 0);
+        lv_obj_set_style_border_width(obj, 2, 0);
+    }
+    else if(focused) {
+        lv_obj_set_style_border_color(obj, ui_col_accent(), 0);
+        lv_obj_set_style_border_width(obj, 2, 0);
+    }
+    else {
+        lv_obj_set_style_border_color(obj, ui_col_border(), 0);
+        lv_obj_set_style_border_width(obj, 1, 0);
+    }
+}
+
+static void field_edit_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    const lv_event_code_t code = lv_event_get_code(e);
+    if(code == LV_EVENT_VALUE_CHANGED) {
+        if(lv_obj_get_user_data(obj) != NULL) {
+            lv_obj_set_user_data(obj, NULL);
+        }
+        for(size_t i = 0; i < n_page_status; i++) {
+            lv_obj_t *sl = page_status[i];
+            if((uintptr_t)lv_obj_get_user_data(sl)
+                == (uintptr_t)(2 + 1)) {
+                lv_label_set_text(sl, "");
+                lv_obj_set_user_data(sl, NULL);
+            }
+        }
+    }
+    if(code == LV_EVENT_VALUE_CHANGED || code == LV_EVENT_FOCUSED
+        || code == LV_EVENT_DEFOCUSED) {
+        field_style_apply(obj);
+    }
+}
+
 lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
     const char *placeholder, bool digits_only, uint32_t max_len, bool password)
 {
@@ -659,13 +744,18 @@ lv_obj_t *ui_textarea(lv_obj_t *parent, const char *initial,
         lv_obj_set_style_text_font(ta, bridge_font_body(), 0);
     }
     lv_obj_set_style_text_color(ta, ui_col_text(), 0);
+    lv_obj_set_style_text_color(ta, ui_col_muted(),
+        LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_text_opa(ta, LV_OPA_COVER, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_bg_color(ta, ui_col_card(), 0);
     lv_obj_set_style_border_color(ta, ui_col_border(), 0);
     lv_obj_set_style_border_width(ta, 1, 0);
     lv_obj_set_style_radius(ta, bridge_dp(8), 0);
     lv_obj_set_style_pad_hor(ta, bridge_dp(10), 0);
     lv_obj_set_style_pad_ver(ta, bridge_dp(8), 0);
+    lv_obj_set_style_outline_width(ta, 0, 0);
     lv_obj_add_event_cb(ta, bridge_textarea_event_cb, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ta, field_edit_cb, LV_EVENT_ALL, NULL);
     bridge_group_add(ta);
     return ta;
 }
@@ -708,8 +798,10 @@ static void dropdown_common(lv_obj_t *dd)
     lv_obj_set_style_border_width(dd, 1, 0);
     lv_obj_set_style_radius(dd, bridge_dp(8), 0);
     lv_obj_set_style_pad_hor(dd, bridge_dp(10), 0);
-    lv_obj_set_style_pad_ver(dd, bridge_dp(12), 0);
+    lv_obj_set_style_pad_ver(dd, bridge_dp(10), 0);
+    lv_obj_set_style_min_height(dd, bridge_dp(48), 0);
     lv_obj_set_style_text_color(dd, ui_col_text(), 0);
+    lv_obj_set_style_text_color(dd, ui_col_muted(), LV_PART_INDICATOR);
     if(bridge_font_body() != NULL) {
         lv_obj_set_style_text_font(dd, bridge_font_body(), 0);
     }
@@ -733,7 +825,7 @@ lv_obj_t *ui_dropdown_keys(lv_obj_t *parent, const char *caption,
     }
     lv_obj_t *dd = lv_dropdown_create(parent);
     lv_dropdown_set_options(dd, buf);
-    lv_dropdown_set_symbol(dd, NULL);
+    lv_dropdown_set_symbol(dd, LV_SYMBOL_DOWN);
     if(selected < n) lv_dropdown_set_selected(dd, selected);
     dropdown_common(dd);
     bridge_group_add(dd);
@@ -746,7 +838,7 @@ lv_obj_t *ui_dropdown_options(lv_obj_t *parent, const char *caption,
     if(caption != NULL) ui_caption(parent, caption);
     lv_obj_t *dd = lv_dropdown_create(parent);
     lv_dropdown_set_options(dd, options);
-    lv_dropdown_set_symbol(dd, NULL);
+    lv_dropdown_set_symbol(dd, LV_SYMBOL_DOWN);
     lv_dropdown_set_selected(dd, selected);
     dropdown_common(dd);
     bridge_group_add(dd);
@@ -768,6 +860,7 @@ typedef struct {
     char ids[6][64];
     int n;
     bool suppress;
+    bool filter;
     char new_query[128];
     struct {
         int idx;
@@ -813,6 +906,29 @@ static void picker_new_kind_cb(lv_event_t *e)
     }
 }
 
+static void picker_fill_all_kinds(ui_picker_t *p)
+{
+    hc_arena a;
+    hc_view_query q;
+    const hc_view_kind *rows = NULL;
+    size_t n = 0, total = 0;
+    ui_query_init(&q, 0, 6);
+    if(!hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) return;
+    if(net_view_kinds(&q, &a, &rows, &n, &total)) {
+        if(n > 6) n = 6;
+        for(size_t i = 0; i < n; i++) {
+            (void)SDL_snprintf(p->names[i], sizeof(p->names[i]), "%s",
+                rows[i].name != NULL ? rows[i].name : "");
+            (void)SDL_snprintf(p->ids[i], sizeof(p->ids[i]), "%s",
+                rows[i].id != NULL ? rows[i].id : "");
+            lv_label_set_text(p->row_lbl[i], p->names[i]);
+            lv_obj_set_hidden(p->rows[i], false);
+        }
+        p->n = (int)n;
+    }
+    hc_arena_free(&a);
+}
+
 static void picker_refresh(ui_picker_t *p)
 {
     if(p == NULL || p->suppress) return;
@@ -826,12 +942,19 @@ static void picker_refresh(ui_picker_t *p)
     lv_obj_set_hidden(p->hint, true);
     lv_obj_set_hidden(p->new_btn, true);
     p->n = 0;
-    if(!hc_i18n_fold(&ui_i18n, text, qfold, sizeof(qfold))) {
-        (void)SDL_snprintf(qfold, sizeof(qfold), "%s", text);
+    const char *filter_text = p->filter ? text : "";
+    if(!hc_i18n_fold(&ui_i18n, filter_text, qfold, sizeof(qfold))) {
+        (void)SDL_snprintf(qfold, sizeof(qfold), "%s", filter_text);
     }
     if(p->kind == PICK_KIND) {
         if(text[0] == '\0') {
-            lv_obj_set_hidden(p->box, true);
+            if(!p->filter) {
+                picker_fill_all_kinds(p);
+                lv_obj_set_hidden(p->box, p->n == 0);
+            }
+            else {
+                lv_obj_set_hidden(p->box, true);
+            }
             return;
         }
         hc_arena a;
@@ -905,18 +1028,10 @@ static void picker_refresh(ui_picker_t *p)
                 }
                 if(qfold[0] != '\0' && strstr(fold, qfold) == NULL) continue;
                 if(name[0] != '\0') {
-                    (void)SDL_snprintf(label, sizeof(label), "%s — %s",
-                        rows[i].code, name);
+                    (void)SDL_snprintf(label, sizeof(label), "%s", name);
                 }
                 else {
                     (void)SDL_snprintf(label, sizeof(label), "%s", rows[i].code);
-                }
-                if(rows[i].is_inbox) {
-                    const size_t l = strlen(label);
-                    if(l + 32u < sizeof(label)) {
-                        (void)SDL_snprintf(label + l, sizeof(label) - l, " (%s)",
-                            T("pick.inbox_mark"));
-                    }
                 }
                 const int idx = p->n++;
                 lv_label_set_text(p->row_lbl[idx], label);
@@ -972,6 +1087,11 @@ static void picker_refresh(ui_picker_t *p)
 static void picker_event_cb(lv_event_t *e)
 {
     ui_picker_t *p = (ui_picker_t *)lv_event_get_user_data(e);
+    if(p == NULL) return;
+    const lv_event_code_t code = lv_event_get_code(e);
+    if(code == LV_EVENT_VALUE_CHANGED) p->filter = true;
+    else if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED)
+        p->filter = false;
     picker_refresh(p);
 }
 
@@ -993,7 +1113,24 @@ lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
     memset(p, 0, sizeof(*p));
     p->kind = kind;
     if(caption != NULL) ui_caption(parent, caption);
-    p->ta = ui_textarea(parent, initial, NULL, false, 120, false);
+    lv_obj_t *wrap = lv_obj_create(parent);
+    lv_obj_set_width(wrap, LV_PCT(100));
+    lv_obj_set_height(wrap, bridge_dp(48));
+    lv_obj_set_style_pad_all(wrap, 0, 0);
+    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(wrap, 0, 0);
+    lv_obj_set_style_shadow_width(wrap, 0, 0);
+    lv_obj_set_scrollable(wrap, false);
+    lv_obj_set_clickable(wrap, false);
+    p->ta = ui_textarea(wrap, initial, NULL, false, 120, false);
+    lv_obj_set_style_pad_right(p->ta, bridge_dp(30), 0);
+    lv_obj_t *arrow = lv_label_create(wrap);
+    lv_label_set_text(arrow, LV_SYMBOL_DOWN);
+    lv_obj_set_style_text_color(arrow, ui_col_muted(), 0);
+    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -bridge_dp(10), 0);
+    if(bridge_font_body() != NULL)
+        lv_obj_set_style_text_font(arrow, bridge_font_body(), 0);
+    lv_obj_set_clickable(arrow, false);
     if(dst != NULL) {
         lv_obj_add_event_cb(p->ta, sync_text_cb, LV_EVENT_VALUE_CHANGED, dst);
         if(dst != initial) {
@@ -1003,6 +1140,8 @@ lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
     }
     lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_VALUE_CHANGED, p);
     lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_FOCUSED, p);
+    lv_obj_add_event_cb(p->ta, picker_event_cb, LV_EVENT_CLICKED, p);
+    p->filter = false;
     p->box = lv_obj_create(parent);
     lv_obj_set_width(p->box, LV_PCT(100));
     lv_obj_set_height(p->box, LV_SIZE_CONTENT);
@@ -1016,7 +1155,7 @@ lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
     lv_obj_set_hidden(p->box, true);
     for(int i = 0; i < 6; i++) {
         lv_obj_t *row = lv_button_create(p->box);
-        lv_obj_set_size(row, LV_PCT(100), bridge_dp(44));
+        lv_obj_set_size(row, LV_PCT(100), bridge_dp(48));
         lv_obj_set_style_bg_color(row, ui_col_accent_soft(), 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(row, 0, 0);
@@ -1041,7 +1180,7 @@ lv_obj_t *ui_picker_options(lv_obj_t *parent, const char *caption,
     p->hint = ui_caption(p->box, "");
     lv_obj_set_hidden(p->hint, true);
     p->new_btn = lv_button_create(p->box);
-    lv_obj_set_size(p->new_btn, LV_PCT(100), bridge_dp(44));
+    lv_obj_set_size(p->new_btn, LV_PCT(100), bridge_dp(48));
     lv_obj_set_style_bg_color(p->new_btn, ui_col_accent(), 0);
     lv_obj_set_style_bg_opa(p->new_btn, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(p->new_btn, 0, 0);
@@ -1071,6 +1210,11 @@ static lv_obj_t * kind_modal;
 static lv_obj_t * km_name, * km_unit, * km_track, * km_status;
 static ui_picker_t * km_picker;
 
+static bool modal_is_open(void)
+{
+    return modal_overlay != NULL || kind_modal != NULL;
+}
+
 void ui_modal_close(void)
 {
     if(modal_overlay != NULL) {
@@ -1080,6 +1224,15 @@ void ui_modal_close(void)
     if(kind_modal != NULL) {
         lv_obj_delete(kind_modal);
         kind_modal = NULL;
+    }
+    if(km_status != NULL) {
+        for(size_t i = 0; i < n_page_status; i++) {
+            if(page_status[i] == km_status) {
+                page_status[i] = page_status[--n_page_status];
+                break;
+            }
+        }
+        km_status = NULL;
     }
     modal_cb = NULL;
     modal_data = NULL;
@@ -1120,7 +1273,7 @@ static void modal_cancel_cb(lv_event_t *e)
 }
 
 void ui_confirm_open(const char *title, const char *message,
-    const char *confirm_text, void (*cb)(void *data), void *data)
+    const char *confirm_text, bool danger, void (*cb)(void *data), void *data)
 {
     ui_modal_close();
     modal_cb = cb;
@@ -1134,7 +1287,7 @@ void ui_confirm_open(const char *title, const char *message,
         NULL, BTN_SECONDARY, 48);
     lv_obj_set_flex_grow(cancel, 1);
     lv_obj_t *yes = ui_button_pct(row, confirm_text, confirm_yes_cb, NULL,
-        BTN_PRIMARY, 48);
+        danger ? BTN_DANGER : BTN_PRIMARY, 48);
     lv_obj_set_flex_grow(yes, 1);
 }
 
@@ -1187,13 +1340,13 @@ static void open_new_kind_modal(const char *initial, ui_picker_t *p)
     static const char *const tracks[] = {
         "track.bulk", "track.lot", "track.unit", "track.both"
     };
-    km_unit = ui_dropdown_keys(card, T("kind.new.unit"), units, 5, 0);
+    km_unit = ui_dropdown_keys(card, T("kind.new.unit"), units, 5, 4);
     km_track = ui_dropdown_keys(card, T("kind.new.track"), tracks, 4, 0);
     lv_obj_t *row = ui_button_row(card);
     lv_obj_t *cancel = ui_button_pct(row, T("ui.cancel"), modal_cancel_cb,
         NULL, BTN_SECONDARY, 48);
     lv_obj_set_flex_grow(cancel, 1);
-    lv_obj_t *add = ui_button_pct(row, T("kind.new.add"), km_add_cb, NULL,
+    lv_obj_t *add = ui_button_pct(row, T("kind.new.add_short"), km_add_cb, NULL,
         BTN_PRIMARY, 48);
     lv_obj_set_flex_grow(add, 1);
     km_status = ui_status_label(card);
@@ -1211,6 +1364,43 @@ static void date_mode_cb(lv_event_t *e)
     const bool on = lv_dropdown_get_selected(p->mode) == 1u;
     if(on) lv_obj_set_hidden(p->row, false);
     else lv_obj_set_hidden(p->row, true);
+}
+
+static bool date_leap(int y)
+{
+    return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+}
+
+static int date_days_in_month(int y, int mon)
+{
+    static const int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if(mon < 1 || mon > 12) return 31;
+    return (mon == 2 && date_leap(y)) ? 29 : days[mon - 1];
+}
+
+static void date_days_sync(ui_date_picker_t *p)
+{
+    if(p == NULL || p->day == NULL || p->month == NULL || p->year == NULL) return;
+    const int mon = (int)lv_dropdown_get_selected(p->month) + 1;
+    const int year = p->year0 + (int)lv_dropdown_get_selected(p->year);
+    const int days = date_days_in_month(year, mon);
+    char opts[128];
+    size_t used = 0;
+    opts[0] = '\0';
+    for(int i = 1; i <= days; i++) {
+        used += (size_t)SDL_snprintf(opts + used, sizeof(opts) - used, "%s%d",
+            i > 1 ? "\n" : "", i);
+    }
+    uint32_t sel = lv_dropdown_get_selected(p->day);
+    if((int)sel >= days) sel = (uint32_t)(days - 1);
+    lv_dropdown_set_options(p->day, opts);
+    lv_dropdown_set_selected(p->day, sel);
+}
+
+static void date_days_cb(lv_event_t *e)
+{
+    ui_date_picker_t *p = (ui_date_picker_t *)lv_event_get_user_data(e);
+    date_days_sync(p);
 }
 
 ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
@@ -1249,7 +1439,7 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
     p->day = lv_dropdown_create(p->row);
     lv_dropdown_set_options(p->day, days);
     lv_dropdown_set_selected(p->day, (uint32_t)(id - 1));
-    lv_dropdown_set_symbol(p->day, NULL);
+    lv_dropdown_set_symbol(p->day, LV_SYMBOL_DOWN);
     dropdown_common(p->day);
     lv_obj_set_width(p->day, LV_PCT(28));
     bridge_group_add(p->day);
@@ -1269,7 +1459,7 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
     p->month = lv_dropdown_create(p->row);
     lv_dropdown_set_options(p->month, mopts);
     lv_dropdown_set_selected(p->month, (uint32_t)((imo >= 1 && imo <= 12) ? imo - 1 : 0));
-    lv_dropdown_set_symbol(p->month, NULL);
+    lv_dropdown_set_symbol(p->month, LV_SYMBOL_DOWN);
     dropdown_common(p->month);
     lv_obj_set_width(p->month, LV_PCT(40));
     bridge_group_add(p->month);
@@ -1287,10 +1477,15 @@ ui_date_picker_t *ui_date_picker(lv_obj_t *parent, const char *caption,
     p->year = lv_dropdown_create(p->row);
     lv_dropdown_set_options(p->year, years);
     lv_dropdown_set_selected(p->year, (uint32_t)ysel);
-    lv_dropdown_set_symbol(p->year, NULL);
+    lv_dropdown_set_symbol(p->year, LV_SYMBOL_DOWN);
     dropdown_common(p->year);
     lv_obj_set_width(p->year, LV_PCT(28));
     bridge_group_add(p->year);
+    lv_obj_add_event_cb(p->month, date_days_cb, LV_EVENT_VALUE_CHANGED, p);
+    lv_obj_add_event_cb(p->year, date_days_cb, LV_EVENT_VALUE_CHANGED, p);
+    date_days_sync(p);
+    lv_dropdown_set_selected(p->day,
+        (uint32_t)((id >= 1 && id <= date_days_in_month(iy, imo)) ? id - 1 : 0));
     if(optional && lv_dropdown_get_selected(p->mode) == 0u) {
         lv_obj_set_hidden(p->row, true);
     }
@@ -1327,7 +1522,7 @@ static void disclosure_update(ui_disclosure_t *d)
 {
     char text[200];
     (void)SDL_snprintf(text, sizeof(text), "%s   %s", d->title,
-        d->open ? "[-]" : "[+]");
+        d->open ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT);
     lv_label_set_text(d->title_lbl, text);
     if(d->open) lv_obj_set_hidden(d->content, false);
     else lv_obj_set_hidden(d->content, true);
@@ -1426,10 +1621,12 @@ lv_obj_t *ui_page_open(const char *title, bool show_back, bool scrollable)
     n_pickers = 0;
     n_date_pickers = 0;
     n_disclosures = 0;
+    n_page_status = 0;
     lv_obj_clean(page_area);
     bridge_group_clear();
 
     lv_obj_t *root = lv_obj_create(page_area);
+    page_root = root;
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, 0);
@@ -1541,6 +1738,123 @@ void ui_back_button_cb(lv_event_t *e)
 {
     (void)e;
     (void)ui_back();
+}
+
+/* ---------------- page footer and menu cards ---------------- */
+
+void ui_page_footer(const char *text, lv_event_cb_t cb, void *user,
+    ui_btn_style_t style)
+{
+    if(page_root == NULL) return;
+    lv_obj_t *foot = lv_obj_create(page_root);
+    lv_obj_set_width(foot, LV_PCT(100));
+    lv_obj_set_height(foot, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(foot, bridge_dp(16), 0);
+    lv_obj_set_style_pad_top(foot, bridge_dp(8), 0);
+    lv_obj_set_style_pad_bottom(foot, bridge_dp(10), 0);
+    lv_obj_set_style_bg_color(foot, ui_col_bg(), 0);
+    lv_obj_set_style_bg_opa(foot, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(foot, ui_col_border(), 0);
+    lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(foot, 1, 0);
+    lv_obj_set_style_radius(foot, 0, 0);
+    lv_obj_set_style_shadow_width(foot, 0, 0);
+    lv_obj_set_scrollable(foot, false);
+    ui_button(foot, text, cb, user, style);
+}
+
+lv_obj_t *ui_pair_row(lv_obj_t *parent, const char *title,
+    const char *subtitle, const char *value)
+{
+    lv_obj_t *row = ui_row(parent);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *left = lv_obj_create(row);
+    lv_obj_set_width(left, 0);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(left, 0, 0);
+    lv_obj_set_style_pad_row(left, bridge_dp(2), 0);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(left, 0, 0);
+    lv_obj_set_style_shadow_width(left, 0, 0);
+    lv_obj_set_scrollable(left, false);
+    lv_obj_t *tl = lv_label_create(left);
+    lv_label_set_text(tl, title != NULL ? title : "");
+    lv_obj_set_width(tl, LV_PCT(100));
+    lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+    if(bridge_font_body() != NULL)
+        lv_obj_set_style_text_font(tl, bridge_font_body(), 0);
+    lv_obj_set_style_text_color(tl, ui_col_text(), 0);
+    if(subtitle != NULL && subtitle[0] != '\0') {
+        lv_obj_t *sl = lv_label_create(left);
+        lv_label_set_text(sl, subtitle);
+        lv_obj_set_width(sl, LV_PCT(100));
+        lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
+        if(bridge_font_caption() != NULL)
+            lv_obj_set_style_text_font(sl, bridge_font_caption(), 0);
+        lv_obj_set_style_text_color(sl, ui_col_muted(), 0);
+    }
+    lv_obj_t *vl = lv_label_create(row);
+    lv_label_set_text(vl, value != NULL ? value : "");
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
+    if(bridge_font_body() != NULL)
+        lv_obj_set_style_text_font(vl, bridge_font_body(), 0);
+    lv_obj_set_style_text_color(vl, ui_col_text(), 0);
+    return row;
+}
+
+lv_obj_t *ui_menu_card(lv_obj_t *parent, const char *title, const char *summary,
+    lv_event_cb_t cb, void *user, lv_obj_t **summary_out)
+{
+    lv_obj_t *card = ui_card(parent);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(card, bridge_dp(10), 0);
+    lv_obj_set_style_pad_ver(card, bridge_dp(12), 0);
+    lv_obj_set_style_min_height(card, bridge_dp(64), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0xF9F8F4),
+        LV_STATE_PRESSED);
+    lv_obj_t *left = lv_obj_create(card);
+    lv_obj_set_width(left, 0);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(left, 0, 0);
+    lv_obj_set_style_pad_row(left, bridge_dp(2), 0);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(left, 0, 0);
+    lv_obj_set_style_shadow_width(left, 0, 0);
+    lv_obj_set_scrollable(left, false);
+    lv_obj_set_clickable(left, false);
+    lv_obj_t *tl = lv_label_create(left);
+    lv_label_set_text(tl, title != NULL ? title : "");
+    lv_obj_set_width(tl, LV_PCT(100));
+    lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+    if(bridge_font_heading() != NULL)
+        lv_obj_set_style_text_font(tl, bridge_font_heading(), 0);
+    lv_obj_set_style_text_color(tl, ui_col_text(), 0);
+    lv_obj_t *sl = lv_label_create(left);
+    lv_label_set_text(sl, summary != NULL ? summary : "");
+    lv_obj_set_width(sl, LV_PCT(100));
+    lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
+    if(bridge_font_caption() != NULL)
+        lv_obj_set_style_text_font(sl, bridge_font_caption(), 0);
+    lv_obj_set_style_text_color(sl, ui_col_muted(), 0);
+    lv_obj_t *arrow = lv_label_create(card);
+    lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
+    if(bridge_font_body() != NULL)
+        lv_obj_set_style_text_font(arrow, bridge_font_body(), 0);
+    lv_obj_set_style_text_color(arrow, ui_col_accent(), 0);
+    lv_obj_set_clickable(card, true);
+    lv_obj_add_event_cb(card, cb, LV_EVENT_CLICKED, user);
+    bridge_group_add(card);
+    if(summary_out != NULL) *summary_out = sl;
+    return card;
 }
 
 /* ---------------- account defaults ---------------- */

@@ -1,81 +1,101 @@
 @startsalt
-title Housecraft UI — Money: readable overview, secondary operations (v2)
+title Housecraft UI — Money: readable overview, secondary operations (v2.1)
 header available and locked money in words · accounts and recent spending · rare forms behind a disclosure
 {
   {^ "Money root"
     {
       <b>Деньги
       {^ "Summary"
-        <color:gray>Available now
+        <color:gray>Свободно сейчас
         <b>480,80 EUR
-        <color:gray>Paid, waiting for delivery
+        <color:gray>Оплачено, ждём доставку
         <b>2,00 EUR
-        <color:gray>Money paid for orders not arrived yet.
-        Open orders: 1, the oldest from 20.12.2026 (0 d)
-        Rates at 20.12.2026
-        No rate for some currencies
+        <color:gray>Деньги за заказы, которые ещё не пришли.
+        Открытых заказов: 1
+        Самый старый — 20.12.2026 (1 дн.)
+        Курсы на 21.12.2026
+        <color:orange>Не для всех валют есть курс
+        [ Задать курс ]
       }
       {^ "Accounts (asset/liability only)"
-        <b>Accounts
-        Банк
-           0,00 EUR
-        Банк, доллары
-           0,00 USD
-        .
+        <b>Счета
+        Банк                                       0,00 EUR
+        Банк, доллары                              0,00 USD
+        Наличные                                 480,80 EUR
+        [ Показать ещё (N) ]  (only when more exist)
       }
       {^ "Recent spending"
-        <b>Recent spending
-        20.12.2026 — order
-        1,20 EUR
-        .
+        <b>Последние траты
+        Заказ
+        20.12.2026                                 1,20 EUR
+        Доставка
+        20.12.2026                                 1,20 EUR
+        [ Показать ещё (N) ]  (only when more exist)
       }
-      [ Add an account ]
-      Ещё операции  [+]
-        [ Transfer ] [ Exchange rate ]
-        [ Will there be enough money? ]
+      [ Добавить счёт ]
+      Ещё операции  ›
+        [ Перевод ] [ Курс валют ]
+        [ Хватит ли денег? ]
     }
   } | {^ "Rules and feedback"
     • Overview, accounts and spending refresh on event
-      change (1 s); accounts hide internal in-transit,
-      equity and income rows and show user asset/
-      liability accounts only.
+      change (1 s); internal in-transit, equity and
+      income rows are hidden.
     • Dates are localized short dates (ICU) with no time
       part; money uses ICU currency formatting.
     • Locked money is explained as "paid, waiting for
       delivery"; per-currency locked totals appear
       when different from the preferred currency.
-    • Open orders line is plain language with localized
-      oldest date and plural-aware flagged line.
-    • Add an account opens Accounts and categories.
-    • "More operations" is collapsed by default:
+    • Open orders and the oldest date are two lines so
+      a date never splits across lines; the flagged
+      line is plural-aware.
+    • Transaction origins are localized ("Заказ",
+      "Доставка", "Перевод", "Операция") or show the
+      supplier; never raw wire words. Rows are
+      right-aligned amount with a date caption.
+    • "Показать ещё (N)" expands accounts or
+      transactions in place; no dead "… ещё" captions.
+    • The missing-rate warning offers "Задать курс"
+      directly.
+    • "Ещё операции" is collapsed by default:
       Transfer, Exchange rate and What-if are secondary
       pages with the same back arrow and inline status.
+    • Accounts and categories screen splits user
+      accounts and expense categories into two sections
+      with right-aligned balances; add form is titled
+      "Добавить счёт или категорию".
   }
 }
 {
   {^ "What-if page"
-    <b>Will there be enough money?
-    <color:gray>Which account to count from?
-    " Банк                                               "
-    <color:gray>Amount
-    " 5000                                               "
-    <color:gray>Repeat
-    ^Once^
-    [ Preview ]
-    {^ "Result card"
-      <color:gray>What happens if you buy it
-      In the first month: 5 000,00 EUR
-      Over a year: 5 000,00 EUR
-      In 1 months: you will spend … (without it: …)
-      …
-      There is enough money for this.
+    <b>Хватит ли денег?
+    <color:gray>С какого счёта считать?
+    " Банк                                              ⌄ "
+    <color:gray>Сумма
+    " 100,50                                             "
+    <color:gray>Повтор
+    ^Один раз                                         ⌄^
+    [ Предпросмотр ]
+    {^ "Result card (hidden before first preview)"
+      <color:gray>Что будет, если купить
+      <color:green><b>Денег хватит
+      В первый месяц: 100,50 EUR
+      За год: 100,50 EUR
+      <color:gray>1 мес. — потрачено 100,50 EUR
+      <color:gray>остаток 380,30 EUR
+      <color:gray>без покупки: 480,80 EUR
+      …  (one block per horizon, each line short)
     }
   } | {^ "Exchange rate / Transfer"
-    Exchange rate: Base, Quote, Rate (e.g. 92.50);
+    Exchange rate: Base, Quote, Rate (e.g. 92,50);
     [ Set rate ], inline status.
     Transfer: From/To account pickers, Amount;
     optional Rate and Note under Optional details;
     [ Transfer ], inline status.
+    What-if from purchase review opens with amount
+    and account prefilled; verdict is a coloured
+    heading ("Денег хватит" green / "Денег не
+    хватит: через N мес. …" red) above short lines.
   }
 }
 @endsalt

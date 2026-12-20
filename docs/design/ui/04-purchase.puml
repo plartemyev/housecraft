@@ -1,5 +1,5 @@
 @startsalt
-title Housecraft UI — Purchase draft: a real basket, review and confirmation (v2)
+title Housecraft UI — Purchase draft: a real basket, review and confirmation (v2.1)
 header one-item and multi-line purchases share the cart · expert paste collapsed · review before writing
 {
   {^ "Purchase draft"
@@ -7,60 +7,72 @@ header one-item and multi-line purchases share the cart · expert paste collapse
       <b>Покупка
       {^ "From which account and where to?"
         <color:gray>Pay from account
-        " Банк (autocomplete)                               "
+        " Банк                                          ⌄   "
         <color:gray>Spending category
-        " Продукты (autocomplete)                           "
+        " Продукты                                      ⌄   "
         <color:gray>Put in
-        " Входящие (autocomplete)                           "
+        " Входящие                                      ⌄   "
       }
       {^ "Shopping basket"
         <b>Корзина
-        Мука — 1 × 120.50                    [ Remove ]
-        <b>Total: 120,50 EUR
+        Мыло — 1 шт.                         [ Убрать ]
+        100,50 EUR
+        <b>Итого: 100,50 EUR
       }
-      Дополнительно: Paste as lines  [+]
-      [ Add an item ]
-      [ Review the purchase ]
-      [ Clear the basket ]
+      Вставить списком  ›
+      ==
+      [ Проверить покупку ]   (fixed footer)
+      [ Добавить товар ] [ Очистить корзину ]  (in body)
     }
   } | {^ "Add an item"
     <color:gray>Item
-    " Мука                                               "
-    {^ "Suggestions while typing"
+    " Мука                                              ⌄ "
+    {^ "Suggestions on focus / while typing"
       [ Мука ]
       [ Add «тест» ]  (when nothing matches)
     }
-    <color:gray>Quantity
+    <color:gray>Quantity (г)   (unit of the chosen item)
     " 1                                                  "
-    <color:gray>Unit price
+    <color:gray>Unit price (EUR)   (currency of paying account)
     " 120.50                                             "
     [ Add to purchase ]
-    <color:gray>Inline error, red field border
+    <color:gray>Error border clears as soon as the field is edited
   }
   {^ "Review and confirm"
     {
       <b>Проверьте покупку
       <b>Что будет записано
-      Мука — 1 × 120.50
-      <b>Total: 120,50 EUR
+      Мука — 1 г × 120,50 EUR
+      <b>Итого: 120,50 EUR
       <color:gray>Pay from account
       Банк
       <color:gray>Spending category
       Продукты
       <color:gray>Put in
       Входящие
-      [ Will there be enough money? ]
-      [ Confirm purchase ]
+      [ Хватит ли денег? ]
+      [ Подтвердить покупку ]
     }
   } | {^ "Rules"
     • Accounts, category and place default to saved
       preferences (or first matching accounts + inbox);
-      all three use the shared autocomplete picker.
-    • Add line: every validation marks its field;
-      unknown item offers an inline new-item modal
-      (name, base unit, tracking) instead of a dead end.
-    • Remove / clear: remove is immediate on the draft;
-      clear asks for confirmation.
+      all three use the shared autocomplete picker:
+      arrow shown, all choices on focus, 48 dp rows.
+    • Unit price shown with the paying account's
+      currency in its caption; quantity caption shows
+      the chosen item's unit once an item is picked.
+    • Cart and review format prices through ICU money
+      formatting (same decimal separator as the total)
+      and show the item's unit; the cart line puts the
+      price on a second line so an amount never splits.
+    • The primary action is a fixed footer: "Add an
+      item" on an empty cart, "Review the purchase" once
+      lines exist. Add/Clear stay in the scrolling body.
+    • Add line: validation marks fields and clears the
+      error as the user edits; unknown item offers an
+      inline new-item modal (name, base unit — piece
+      default, tracking); new-item modal confirms with
+      a short "Add" label.
     • Paste dialog is collapsed: lines of
       item \| quantity \| price, parsed whole or rejected
       with the line number.
@@ -69,8 +81,9 @@ header one-item and multi-line purchases share the cart · expert paste collapse
       one basket group (order, payment, delivery, stock),
       marks a linked wish received, saves preferences,
       clears the draft and flashes the total.
-    • What-if opens with the basket total and paying
-      account prefilled.
+    • What-if opens with the basket total (shown in the
+      locale's decimal separator) and paying account
+      prefilled.
   }
 }
 @endsalt

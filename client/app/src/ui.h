@@ -124,6 +124,8 @@ const char *unit_short(const char *base_unit);
 void ui_query_init(hc_view_query *q, size_t offset, size_t limit);
 void ui_toggle_locale(void);
 
+void ui_label_suffix(lv_obj_t *label, const char *text, const char *suffix);
+bool ui_has_accounts(void);
 void ui_flash(const char *text);
 void ui_flash_err(const char *text);
 void ui_go(ui_page_t page);
@@ -136,6 +138,12 @@ void ui_pop_to(ui_page_t page);
 /* Shared widget helpers (screens.c). */
 lv_obj_t *ui_page_open(const char *title, bool show_back, bool scrollable);
 lv_obj_t *ui_page_body(void);
+void ui_page_footer(const char *text, lv_event_cb_t cb, void *user,
+    ui_btn_style_t style);
+lv_obj_t *ui_menu_card(lv_obj_t *parent, const char *title, const char *summary,
+    lv_event_cb_t cb, void *user, lv_obj_t **summary_out);
+lv_obj_t *ui_pair_row(lv_obj_t *parent, const char *title,
+    const char *subtitle, const char *value);
 lv_obj_t *ui_card(lv_obj_t *parent);
 lv_obj_t *ui_row(lv_obj_t *parent);
 lv_obj_t *ui_label(lv_obj_t *parent, const char *text, lv_font_t *font,
@@ -178,7 +186,7 @@ lv_obj_t *ui_disclosure(lv_obj_t *parent, const char *title, bool open);
 void ui_disclosure_close_all(void);
 
 void ui_confirm_open(const char *title, const char *message,
-    const char *confirm_text, void (*cb)(void *data), void *data);
+    const char *confirm_text, bool danger, void (*cb)(void *data), void *data);
 void ui_modal_close(void);
 
 lv_timer_t *ui_timer(lv_timer_cb_t cb, uint32_t period, void *user);

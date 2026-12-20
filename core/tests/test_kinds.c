@@ -186,6 +186,12 @@ static void test_merge(hc_store *s)
 		&& strcmp(id, K0) == 0, "old Russian name finds survivor", id);
 	expect(hc_view_find_kind(s, &q, "4600000000001", id, sizeof(id))
 		&& strcmp(id, K0) == 0, "merged alias finds survivor", id);
+	{
+		char unit[16];
+		expect(hc_view_find_kind_unit(s, &q, "flour wheat", id,
+			sizeof(id), unit, sizeof(unit)) && strcmp(id, K0) == 0
+			&& strcmp(unit, "g") == 0, "find kind with base unit", unit);
+	}
 	expect(hc_view_find_lot(s, K0, "B-1", id, sizeof(id))
 		&& strcmp(id, LOT0) == 0, "merged lot found", id);
 	expect(hc_view_find_unit(s, K0, "SN-9", id, sizeof(id))

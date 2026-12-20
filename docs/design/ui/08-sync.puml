@@ -1,36 +1,43 @@
 @startsalt
-title Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v2)
+title Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v2.1)
 header household screens are task cards · technical counters, log and lab tools collapsed under Diagnostics
 {
   {^ "Family and devices"
     {
       <b>Семья и устройства
       {^ "Simple status card"
-        Looking for other phones
+        Ищем другие телефоны
         Open “Connect a phone” on this and the other
         phone to set up sharing once.
+        <color:gray>Подключённые телефоны  (when known)
+        a1b2c3d4 · 5 минут назад
       }
       <color:orange>Clock warning + Time settings / Repair
         (hidden unless needed)
-      [ Connect a phone ]
-      [ Backup ]
-      [ Check for conflicts ]
-      Телефон не находится  [+]
-      Диагностика  [+]
+      [ Подключить телефон ]
+      [ Резервная копия ]
+      [ Проверить конфликты ]
+      Телефон не находится  ›
+      Диагностика  ›
     }
   } | {^ "Connect a phone"
     <b>Подключить телефон
     {^ "Show a code on this phone"
       On the other phone open Connect a phone, type
       this phone's address and the code below.
-      Address of this device: 192.168.1.20
-      <b>Code: 847567
-      [ Show code ] [ Cancel ]
+      Адрес этого устройства:
+      172.29.152.233
+      172.17.0.1
+      <b>Код: 847567
+      [ Показать код ]
+      [ Отменить ]  (only after the code is open)
     }
     {^ "Enter the code from the other phone"
-      Phone address field (e.g. 192.168.1.20)
-      Six-digit code field
-      [ Connect ]
+      Адрес другого телефона
+      " например, 192.168.1.20                            "
+      Шестизначный код с другого телефона
+      " 123456                                             "
+      [ Подключить ]
     }
     {^ "Compare on both screens"
       <b>Safety number: ……
@@ -40,19 +47,27 @@ header household screens are task cards · technical counters, log and lab tools
   {^ "Backup"
     {
       <b>Резервная копия
+      <color:gray>Passphrase is case-sensitive.
       {^ "Save a copy"
         Dated file offered to the share sheet.
         Passphrase (masked)
-        [ Save a copy ]
+        [ Сохранить копию ]
+        <color:gray>Inline status in this card
       }
       {^ "Daily copy"
-        Once a day into the app's folder.
-        [ Daily backup: off ]
+        Once a day into the app's folder; uses the
+        passphrase above (kept after saving a copy).
+        [ Ежедневная копия: выкл ]
+        <color:gray>Inline status in this card
       }
       {^ "Restore from a copy"
-        Passphrase; file name under Optional details
-        (defaults to today's dated file)
-        [ Restore ] → confirmation card
+        [ Выбрать файл ]   (system document picker)
+        <color:gray>Inline status / selected file name
+        Passphrase (masked)
+        [ Восстановить ] → confirmation card
+        Дополнительно  ›
+          Имя файла (fallback when no file was chosen;
+          defaults to today's dated file)
       }
     }
   } | {^ "Conflicts (one at a time)"
@@ -75,25 +90,27 @@ header household screens are task cards · technical counters, log and lab tools
 }
 {
   {^ "Not finding / Diagnostics"
-    {^ "Телефон не находится  [+] (collapsed)"
+    {^ "Телефон не находится  › (collapsed)"
       The phone searches by itself.
       [ Check now ]
       (shown only while a peer is missing)
       Search more persistently
       Warning shown on first tap; second tap confirms.
     }
-    {^ "Диагностика  [+] (collapsed by default)"
+    {^ "Диагностика  › (collapsed by default)"
       Device id, key fingerprint, listener state,
       addresses, event counts, session/search counters.
       Test data (service only): [+10 events] [+500 events]
-      Peers text and log tail.
+      Log tail.
       The status/clock/aggressive timers refresh every 1 s.
     }
     • Pairing refresh 300 ms; safety number shown large;
       match/reject buttons appear only while a pairing
       is in flight.
-    • Backup save requests share sheet; restore asks
-      once; daily backup requires the passphrase field.
+    • Backup status messages live in the card that
+      raised them; choosing a restore file opens the
+      OS document picker and copies the selected file
+      into the app's state folder for import.
   }
 }
 @endsalt

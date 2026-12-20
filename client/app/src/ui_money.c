@@ -14,13 +14,54 @@ static uint64_t money_seen_events;
 
 static char wf_amount[32];
 static char wf_account[UI_TEXT_MAX];
+static size_t money_accounts_limit = 24;
+static size_t money_tx_limit = 10;
+
+static void money_refresh_dyn(void);
+static void money_fx_cb(lv_event_t *e);
 
 void whatif_set_context(const char *amount_text, const char *account_name)
 {
-    (void)SDL_snprintf(wf_amount, sizeof(wf_amount), "%s",
+    char amt[32], acct[UI_TEXT_MAX];
+    (void)SDL_snprintf(amt, sizeof(amt), "%s",
         amount_text != NULL ? amount_text : "");
-    (void)SDL_snprintf(wf_account, sizeof(wf_account), "%s",
+    (void)SDL_snprintf(acct, sizeof(acct), "%s",
         account_name != NULL ? account_name : "");
+    (void)SDL_snprintf(wf_amount, sizeof(wf_amount), "%s", amt);
+    (void)SDL_snprintf(wf_account, sizeof(wf_account), "%s", acct);
+}
+
+static void money_more_accounts_cb(lv_event_t *e)
+{
+    (void)e;
+    money_accounts_limit += 24;
+    if(money_accounts_limit > 256) money_accounts_limit = 256;
+    money_refresh_dyn();
+}
+
+static void money_more_tx_cb(lv_event_t *e)
+{
+    (void)e;
+    money_tx_limit += 10;
+    if(money_tx_limit > 256) money_tx_limit = 256;
+    money_refresh_dyn();
+}
+
+static const char *tx_origin_text(const hc_view_transaction *t, char *buf,
+    size_t cap)
+{
+    if(t->payee_id != NULL && t->payee_id[0] != '\0'
+        && t->payee_name != NULL && t->payee_name[0] != '\0') {
+        return t->payee_name;
+    }
+    const char *key = "tx.origin.other";
+    if(t->origin != NULL) {
+        if(strcmp(t->origin, "order") == 0) key = "tx.origin.order";
+        else if(strcmp(t->origin, "delivery") == 0) key = "tx.origin.delivery";
+        else if(strcmp(t->origin, "transfer") == 0) key = "tx.origin.transfer";
+    }
+    (void)SDL_snprintf(buf, cap, "%s", T(key));
+    return buf;
 }
 
 static void money_refresh_dyn(void)
@@ -75,15 +116,16 @@ static void money_refresh_dyn(void)
             ui_caption(c2, line);
         }
         if(ov.open_orders > 0) {
-            char line[240], dtext[80], days[32], num[32];
+            char line[240], oldest[240], dtext[80], days[32], num[32];
             fmt_date(dtext, sizeof(dtext), ov.oldest_order_on);
             fmt_number(days, sizeof(days), ov.oldest_order_days);
             fmt_number(num, sizeof(num), (long long)ov.open_orders);
-            const hc_i18n_arg oa[] = {
-                { "date", dtext }, { "days", days }, { "n", num }
-            };
-            ui_fmt(line, sizeof(line), "money.open_orders", oa, 3u);
+            const hc_i18n_arg oa[] = { { "n", num } };
+            ui_fmt(line, sizeof(line), "money.open_orders", oa, 1u);
             ui_caption(money_dyn, line);
+            const hc_i18n_arg ob[] = { { "date", dtext }, { "days", days } };
+            ui_fmt(oldest, sizeof(oldest), "money.open_orders_oldest", ob, 2u);
+            ui_caption(money_dyn, oldest);
             if(ov.flagged_orders > 0) {
                 char flag[160], nbuf[40];
                 fmt_number(nbuf, sizeof(nbuf), (long long)ov.flagged_orders);
@@ -108,65 +150,66 @@ static void money_refresh_dyn(void)
         if(!ov.rates_complete) {
             (void)ui_label(money_dyn, T("money.rate_missing"),
                 bridge_font_caption(), ui_col_warn(), true);
+            ui_button(money_dyn, T("money.set_rate"), money_fx_cb, NULL,
+                BTN_SECONDARY);
         }
         hc_arena_free(&ova);
     }
 
-    ui_query_init(&q, 0, 24);
-    if(hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) {
+    ui_query_init(&q, 0, 256);
+    if(hc_arena_init(&a, 64u * 1024u, 512u * 1024u)) {
         if(net_view_accounts(&q, &a, &ar, &an, &at)) {
             lv_obj_t *c = ui_card(money_dyn);
             ui_heading(c, T("money.accounts"));
             if(at == 0) {
                 ui_caption(c, T("money.no_accounts"));
             }
-            size_t shown = 0;
+            size_t shown = 0, asset_total = 0;
             for(size_t i = 0; i < an; i++) {
                 const bool shown_type = strcmp(ar[i].type, "asset") == 0
                     || strcmp(ar[i].type, "liability") == 0;
                 if(!shown_type) continue;
-                char amt[80], line[300];
+                asset_total++;
+                if(shown >= money_accounts_limit) continue;
+                char amt[80];
                 fmt_money(amt, sizeof(amt), ar[i].balance_minor,
                     ar[i].currency, ar[i].exponent);
-                (void)SDL_snprintf(line, sizeof(line), "%s\n   %s",
-                    ar[i].name, amt);
-                ui_text(c, line);
+                (void)ui_pair_row(c, ar[i].name, NULL, amt);
                 shown++;
             }
             if(shown == 0) ui_caption(c, T("money.no_accounts"));
-            if(at > an) {
+            if(asset_total > shown) {
                 char more[96];
                 ui_fmt_n(more, sizeof(more), "money.more_accounts",
-                    (long long)(at - an));
-                ui_caption(c, more);
+                    (long long)(asset_total - shown));
+                ui_button(c, more, money_more_accounts_cb, NULL,
+                    BTN_SECONDARY);
             }
         }
         hc_arena_free(&a);
     }
 
-    ui_query_init(&q, 0, 10);
-    if(hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) {
+    ui_query_init(&q, 0, 256);
+    if(hc_arena_init(&a, 64u * 1024u, 512u * 1024u)) {
         if(net_view_transactions(&q, &a, &tr, &tn, &tt)) {
             lv_obj_t *c = ui_card(money_dyn);
             ui_heading(c, T("money.transactions"));
             if(tt == 0) ui_caption(c, T("money.no_transactions"));
-            for(size_t i = 0; i < tn; i++) {
-                char amt[80], dtext[64], line[260];
+            size_t shown = 0;
+            for(size_t i = 0; i < tn && shown < money_tx_limit; i++) {
+                char amt[80], dtext[64], who[160];
                 fmt_money(amt, sizeof(amt), tr[i].amount_minor,
                     tr[i].currency, tr[i].exponent);
                 fmt_date(dtext, sizeof(dtext), tr[i].on);
-                const char *who = tr[i].payee_id[0] != '\0'
-                    ? tr[i].payee_name
-                    : (tr[i].origin[0] != '\0' ? tr[i].origin : "—");
-                (void)SDL_snprintf(line, sizeof(line), "%s — %s\n%s",
-                    dtext, who, amt);
-                ui_text(c, line);
+                (void)tx_origin_text(&tr[i], who, sizeof(who));
+                (void)ui_pair_row(c, who, dtext, amt);
+                shown++;
             }
-            if(tt > tn) {
+            if(tt > shown) {
                 char more[96];
                 ui_fmt_n(more, sizeof(more), "money.more_transactions",
-                    (long long)(tt - tn));
-                ui_caption(c, more);
+                    (long long)(tt - shown));
+                ui_button(c, more, money_more_tx_cb, NULL, BTN_SECONDARY);
             }
         }
         hc_arena_free(&a);
@@ -399,7 +442,8 @@ static bool account_currency_by_id(const char *account_id, char out[16],
     return found;
 }
 
-static lv_obj_t *wf_acct_ta, *wf_amt_ta, *wf_every_dd, *wf_status, *wf_result;
+static lv_obj_t *wf_acct_ta, *wf_amt_ta, *wf_every_dd, *wf_status;
+static lv_obj_t *wf_result_card, *wf_verdict, *wf_summary, *wf_details;
 
 static void whatif_submit_cb(lv_event_t *e)
 {
@@ -446,17 +490,53 @@ static void whatif_submit_cb(lv_event_t *e)
         ui_status_set(wf_status, line, 2);
         return;
     }
-    char text[2600], m1[80], m2[80], m3[80], m4[80], m5[80];
-    size_t used = 0;
-    text[0] = '\0';
+    char m1[80], m2[80], m3[80], m4[80], m5[80];
+    char verdict[400];
+    bool negative = false, floor_verdict = false;
+    size_t neg_i = 0;
+    for(size_t i = 0; i < res.n_rows; i++) {
+        if(res.rows[i].balance_minor < 0) {
+            negative = true;
+            neg_i = i;
+            break;
+        }
+    }
+    if(negative) {
+        char mb[16];
+        (void)SDL_snprintf(mb, sizeof(mb), "%d", res.rows[neg_i].month);
+        fmt_money(m4, sizeof(m4), res.rows[neg_i].balance_minor,
+            res.preferred_currency, res.preferred_exponent);
+        const hc_i18n_arg av[] = { { "months", mb }, { "balance", m4 } };
+        ui_fmt(verdict, sizeof(verdict), "whatif.verdict_short", av, 2u);
+    }
+    else if(res.floor_month > 0) {
+        char mb[16], mb2[16];
+        (void)SDL_snprintf(mb, sizeof(mb), "%d", res.floor_month);
+        (void)SDL_snprintf(mb2, sizeof(mb2), "%d", res.baseline_floor_month);
+        const hc_i18n_arg af[] = { { "month", mb }, { "base", mb2 } };
+        ui_fmt(verdict, sizeof(verdict),
+            res.baseline_floor_month == 0 ? "whatif.floor_nobase"
+                : "whatif.floor", af, 2u);
+        floor_verdict = true;
+    }
+    else {
+        (void)SDL_snprintf(verdict, sizeof(verdict), "%s",
+            T("whatif.verdict_ok"));
+    }
+    lv_label_set_text(wf_verdict, verdict);
+    lv_obj_set_style_text_color(wf_verdict,
+        (negative || floor_verdict) ? ui_col_err() : ui_col_ok(), 0);
+
+    char summary[800], details[2600];
+    size_t su = 0, du = 0;
     fmt_money(m1, sizeof(m1), res.rows[0].extra_first_month_minor,
         res.preferred_currency, res.preferred_exponent);
     {
         char line[200];
         const hc_i18n_arg a[] = { { "amount", m1 } };
         ui_fmt(line, sizeof(line), "whatif.first_month", a, 1u);
-        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
-            "%s\n", line);
+        su += (size_t)SDL_snprintf(summary + su, sizeof(summary) - su,
+            "%s", line);
     }
     fmt_money(m2, sizeof(m2), res.rows[0].extra_year_minor,
         res.preferred_currency, res.preferred_exponent);
@@ -464,9 +544,12 @@ static void whatif_submit_cb(lv_event_t *e)
         char line[200];
         const hc_i18n_arg a[] = { { "amount", m2 } };
         ui_fmt(line, sizeof(line), "whatif.year", a, 1u);
-        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
-            "%s\n", line);
+        su += (size_t)SDL_snprintf(summary + su, sizeof(summary) - su,
+            "\n%s", line);
     }
+    summary[su] = '\0';
+    lv_label_set_text(wf_summary, summary);
+    details[0] = '\0';
     for(size_t i = 0; i < res.n_rows; i++) {
         char mb[16], line[360];
         (void)SDL_snprintf(mb, sizeof(mb), "%d", res.rows[i].month);
@@ -480,33 +563,28 @@ static void whatif_submit_cb(lv_event_t *e)
             { "months", mb }, { "amount", m3 }, { "balance", m4 },
             { "base", m5 }
         };
-        ui_fmt(line, sizeof(line), "whatif.horizon", ah, 4u);
-        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
-            "%s\n", line);
+        ui_fmt(line, sizeof(line), "whatif.horizon_spent", ah, 4u);
+        if(du + strlen(line) + 2u >= sizeof(details)) break;
+        du += (size_t)SDL_snprintf(details + du, sizeof(details) - du,
+            "%s%s", du > 0 ? "\n" : "", line);
+        ui_fmt(line, sizeof(line), "whatif.horizon_left", ah, 4u);
+        if(du + strlen(line) + 2u >= sizeof(details)) break;
+        du += (size_t)SDL_snprintf(details + du, sizeof(details) - du,
+            "\n%s", line);
+        ui_fmt(line, sizeof(line), "whatif.horizon_nobuy", ah, 4u);
+        if(du + strlen(line) + 2u >= sizeof(details)) break;
+        du += (size_t)SDL_snprintf(details + du, sizeof(details) - du,
+            "\n%s", line);
     }
-    {
-        char fl[360], mb[16], mb2[16];
-        (void)SDL_snprintf(mb, sizeof(mb), "%d", res.floor_month);
-        (void)SDL_snprintf(mb2, sizeof(mb2), "%d", res.baseline_floor_month);
-        if(res.floor_month == 0 && res.baseline_floor_month == 0) {
-            (void)SDL_snprintf(fl, sizeof(fl), "%s", T("whatif.none"));
-        }
-        else {
-            const hc_i18n_arg af[] = { { "month", mb }, { "base", mb2 } };
-            ui_fmt(fl, sizeof(fl),
-                res.baseline_floor_month == 0
-                    ? "whatif.floor_nobase" : "whatif.floor", af, 2u);
-        }
-        (void)SDL_snprintf(text + used, sizeof(text) - used, "%s", fl);
-    }
-    lv_label_set_text(wf_result, text);
+    details[du] = '\0';
+    lv_label_set_text(wf_details, details);
+    lv_obj_set_hidden(wf_result_card, false);
     ui_status_set(wf_status, "", 0);
 }
 
 static void build_whatif(void)
 {
     lv_obj_t *body = ui_page_open(T("whatif.title"), true, true);
-    whatif_set_context(wf_amount, wf_account);
     char acct[UI_TEXT_MAX];
     if(wf_account[0] == '\0') {
         char pay[UI_TEXT_MAX], expn[UI_TEXT_MAX], place[UI_TEXT_MAX];
@@ -524,9 +602,14 @@ static void build_whatif(void)
     wf_every_dd = ui_dropdown_keys(body, T("whatif.every"), every_keys, 4, 0);
     ui_button(body, T("whatif.preview"), whatif_submit_cb, NULL, BTN_PRIMARY);
     wf_status = ui_status_label(body);
-    lv_obj_t *res_card = ui_card(body);
-    ui_caption(res_card, T("whatif.result_label"));
-    wf_result = ui_text(res_card, "");
+    wf_result_card = ui_card(body);
+    lv_obj_set_hidden(wf_result_card, true);
+    ui_caption(wf_result_card, T("whatif.result_label"));
+    wf_verdict = ui_label(wf_result_card, "", bridge_font_heading(),
+        ui_col_text(), true);
+    wf_summary = ui_text(wf_result_card, "");
+    wf_details = ui_label(wf_result_card, "", bridge_font_caption(),
+        ui_col_text(), true);
 }
 
 void money_show(ui_page_t page)

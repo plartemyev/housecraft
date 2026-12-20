@@ -48,7 +48,7 @@ typedef struct {
 	const char *tracking;
 	long long on_hand;     /* stock levels summed; units for a unit-tracked kind */
 	size_t places;         /* distinct locations holding some of it */
-	const char *place_code; /* code of one place holding it, empty when none */
+	const char *place_name; /* localized name of one place holding it, or its code */
 } hc_view_kind;
 
 typedef struct {
@@ -98,6 +98,7 @@ typedef struct {
 	const char *kind_name_lang;
 	const char *currency;
 	long long exponent;
+	const char *base_unit;
 	long long qty;
 	long long received_qty;
 	long long unit_price_minor;
@@ -111,6 +112,7 @@ typedef struct {
 	const char *kind_name;
 	const char *kind_name_lang;
 	long long qty;
+	const char *base_unit;
 	const char *status;
 	const char *needed_by; /* empty when none */
 	const char *source;    /* empty when none */
@@ -263,6 +265,11 @@ bool hc_view_suggest_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
  * between equal names. Ids end up NUL-terminated in id. */
 bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
 	char *id, size_t cap);
+/* The same lookup, also returning the kind's base unit (a buffer of
+ * unit_cap bytes, empty when lookup failed). */
+bool hc_view_find_kind_unit(hc_store *s, const hc_view_query *q,
+	const char *text, char *id, size_t cap,
+	char *unit, size_t unit_cap);
 
 /* Find a live location by its code (preferred) or its name in any language,
  * ignoring case alike. */

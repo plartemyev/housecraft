@@ -273,6 +273,17 @@ static void build_setup(void)
 
 static lv_obj_t * acct_list;
 static lv_obj_t * an_name_ta, * an_type_dd, * an_cur_ta, * an_status;
+static size_t acct_limit = 48;
+
+static void accounts_refresh(void);
+
+static void accounts_more_cb(lv_event_t *e)
+{
+    (void)e;
+    acct_limit += 48;
+    if(acct_limit > 256) acct_limit = 256;
+    accounts_refresh();
+}
 
 static void accounts_refresh(void)
 {
@@ -282,26 +293,42 @@ static void accounts_refresh(void)
     hc_view_query q;
     const hc_view_account *rows = NULL;
     size_t n = 0, total = 0;
-    ui_query_init(&q, 0, 32);
-    if(!hc_arena_init(&a, 16u * 1024u, 128u * 1024u)) return;
+    ui_query_init(&q, 0, 256);
+    if(!hc_arena_init(&a, 64u * 1024u, 512u * 1024u)) return;
     if(net_view_accounts(&q, &a, &rows, &n, &total)) {
-        size_t shown = 0;
+        size_t shown = 0, others = 0;
+        bool heading_assets = false, heading_exp = false;
         for(size_t i = 0; i < n; i++) {
             const bool is_expense = strcmp(rows[i].type, "expense") == 0;
             const bool is_asset = strcmp(rows[i].type, "asset") == 0
                 || strcmp(rows[i].type, "liability") == 0;
             if(!is_expense && !is_asset) continue;
-            char amt[80], line[300];
+            if(shown >= acct_limit) {
+                others++;
+                continue;
+            }
+            if(is_expense && !heading_exp) {
+                if(shown > 0) ui_caption(acct_list, " ");
+                ui_heading(acct_list, T("accounts.expenses"));
+                heading_exp = true;
+            }
+            if(is_asset && !heading_assets) {
+                ui_heading(acct_list, T("money.accounts"));
+                heading_assets = true;
+            }
+            char amt[80];
             fmt_money(amt, sizeof(amt), rows[i].balance_minor,
                 rows[i].currency, rows[i].exponent);
-            const char *type_key = is_expense
-                ? "account.type.expense" : "account.type.asset";
-            (void)SDL_snprintf(line, sizeof(line), "%s · %s\n%s",
-                rows[i].name, T(type_key), amt);
-            ui_text(acct_list, line);
+            (void)ui_pair_row(acct_list, rows[i].name, NULL, amt);
             shown++;
         }
         if(shown == 0) ui_caption(acct_list, T("money.no_accounts"));
+        if(others > 0) {
+            char more[96];
+            ui_fmt_n(more, sizeof(more), "stock.show_more",
+                (long long)others);
+            ui_button(acct_list, more, accounts_more_cb, NULL, BTN_SECONDARY);
+        }
     }
     hc_arena_free(&a);
 }
@@ -362,7 +389,6 @@ static void build_accounts(void)
 {
     lv_obj_t *body = ui_page_open(T("accounts.title"), true, true);
     lv_obj_t *card = ui_card(body);
-    ui_heading(card, T("accounts.existing"));
     acct_list = lv_obj_create(card);
     lv_obj_set_width(acct_list, LV_PCT(100));
     lv_obj_set_height(acct_list, LV_SIZE_CONTENT);
@@ -405,6 +431,17 @@ static char cm_names[64][160];
 static size_t cm_n;
 static lv_obj_t * clabel_place, * clabel_name, * clabel_status;
 
+static size_t cat_loc_limit = 24;
+static void catalog_locations_refresh(void);
+
+static void cat_loc_more_cb(lv_event_t *e)
+{
+    (void)e;
+    cat_loc_limit += 24;
+    if(cat_loc_limit > 256) cat_loc_limit = 256;
+    catalog_locations_refresh();
+}
+
 static void catalog_locations_refresh(void)
 {
     if(cat_loc_list == NULL) return;
@@ -413,30 +450,32 @@ static void catalog_locations_refresh(void)
     hc_view_query q;
     const hc_view_location *rows = NULL;
     size_t n = 0, total = 0;
-    ui_query_init(&q, 0, 24);
-    if(!hc_arena_init(&a, 16u * 1024u, 256u * 1024u)) return;
+    ui_query_init(&q, 0, 256);
+    if(!hc_arena_init(&a, 64u * 1024u, 512u * 1024u)) return;
     if(net_view_locations(&q, &a, &rows, &n, &total)) {
         if(total == 0) ui_caption(cat_loc_list, T("catalog.no_locations"));
-        for(size_t i = 0; i < n; i++) {
+        size_t shown = 0;
+        for(size_t i = 0; i < n && shown < cat_loc_limit; i++) {
             char line[280];
             const char *nm = (rows[i].name != NULL && rows[i].name[0] != '\0'
                 && rows[i].name_lang != NULL && rows[i].name_lang[0] != '\0')
                 ? rows[i].name : "";
             if(nm[0] != '\0') {
-                (void)SDL_snprintf(line, sizeof(line), "%s — %s%s",
-                    rows[i].code, nm,
-                    rows[i].is_inbox ? T("pick.inbox_suffix") : "");
+                (void)SDL_snprintf(line, sizeof(line), "%s — %s",
+                    rows[i].code, nm);
             }
             else {
-                (void)SDL_snprintf(line, sizeof(line), "%s%s", rows[i].code,
-                    rows[i].is_inbox ? T("pick.inbox_suffix") : "");
+                (void)SDL_snprintf(line, sizeof(line), "%s", rows[i].code);
             }
             ui_text(cat_loc_list, line);
+            shown++;
         }
-        if(total > n) {
+        if(total > shown) {
             char more[96];
-            ui_fmt_n(more, sizeof(more), "stock.more", (long long)(total - n));
-            ui_caption(cat_loc_list, more);
+            ui_fmt_n(more, sizeof(more), "stock.show_more",
+                (long long)(total - shown));
+            ui_button(cat_loc_list, more, cat_loc_more_cb, NULL,
+                BTN_SECONDARY);
         }
     }
     hc_arena_free(&a);
@@ -617,7 +656,7 @@ static void merge_go_cb(lv_event_t *e)
     const hc_i18n_arg a2[] = { { "survivor", surv_text }, { "n", count } };
     (void)a;
     ui_fmt(message, sizeof(message), "catalog.merge_confirm", a2, 2u);
-    ui_confirm_open(T("catalog.merge"), message, T("catalog.merge"),
+    ui_confirm_open(T("catalog.merge"), message, T("catalog.merge"), true,
         merge_confirm_cb, NULL);
 }
 
@@ -656,7 +695,7 @@ static void build_catalog(void)
     static const char *const tracks[] = {
         "track.bulk", "track.lot", "track.unit", "track.both"
     };
-    ck_unit = ui_dropdown_keys(dk, T("kind.new.unit"), units, 5, 0);
+    ck_unit = ui_dropdown_keys(dk, T("kind.new.unit"), units, 5, 4);
     ck_track = ui_dropdown_keys(dk, T("kind.new.track"), tracks, 4, 0);
     ui_button(dk, T("kind.new.add"), kind_add_cb, NULL, BTN_PRIMARY);
     ck_status = ui_status_label(dk);
@@ -678,7 +717,7 @@ static void build_catalog(void)
     };
     cl_type = ui_dropdown_keys(dl, T("catalog.type"), ltypes, 7, 2);
     cl_env = ui_dropdown_keys(dl, T("catalog.env"), envs, 5, 1);
-    cl_purpose = ui_dropdown_keys(dl, T("catalog.inbox"), purposes, 2, 0);
+    cl_purpose = ui_dropdown_keys(dl, T("catalog.purpose"), purposes, 2, 0);
     cl_code = ui_field(dl, T("location.code_optional"), "", false, 16);
     ui_caption(dl, T("location.auto_code_hint"));
     ui_button(dl, T("catalog.add_location"), location_add_cb, NULL,
@@ -723,7 +762,7 @@ static void build_catalog(void)
 
 static lv_obj_t *dev_status_lbl, * dev_clock_lbl, * dev_diag_lbl;
 static lv_obj_t *dev_clock_row, * dev_clock_hint, * dev_repair_btn;
-static lv_obj_t *dev_peers_lbl, * dev_log_lbl, * dev_aggr_btn, * dev_aggr_lbl;
+static lv_obj_t *dev_peers_main, * dev_log_lbl, * dev_aggr_btn, * dev_aggr_lbl;
 static lv_obj_t *dev_aggr_warn, * dev_aggr_help;
 static bool dev_aggr_armed;
 
@@ -786,6 +825,59 @@ static void dev_lab_cb(lv_event_t *e)
 {
     const uintptr_t n = (uintptr_t)(void *)lv_event_get_user_data(e);
     net_add_events((uint32_t)n);
+}
+
+static void peer_when_text(uint64_t last_ms, char *out, size_t cap)
+{
+    if(last_ms == 0) {
+        (void)SDL_snprintf(out, cap, "%s", T("device.peer_never"));
+        return;
+    }
+    uint64_t now = plat_unix_ms();
+    uint64_t secs = now > last_ms ? (now - last_ms) / 1000u : 0;
+    if(secs < 5u) {
+        (void)SDL_snprintf(out, cap, "%s", T("device.peer_just_now"));
+        return;
+    }
+    if(secs < 120u) {
+        ui_fmt_plural(out, cap, "device.peer_secs", (long long)secs);
+        return;
+    }
+    if(secs < 7200u) {
+        ui_fmt_plural(out, cap, "device.peer_mins", (long long)(secs / 60u));
+        return;
+    }
+    if(secs < 172800u) {
+        ui_fmt_plural(out, cap, "device.peer_hours",
+            (long long)(secs / 3600u));
+        return;
+    }
+    ui_fmt_plural(out, cap, "device.peer_days", (long long)(secs / 86400u));
+}
+
+static void devices_peers_refresh(const hc_net_status *st)
+{
+    if(dev_peers_main == NULL) return;
+    if(st->n_peer_list == 0) {
+        lv_obj_set_hidden(dev_peers_main, true);
+        return;
+    }
+    char text[1200];
+    size_t used = (size_t)SDL_snprintf(text, sizeof(text), "%s",
+        T("device.peers_title"));
+    for(size_t i = 0; i < st->n_peer_list; i++) {
+        char when[120], line[240];
+        peer_when_text(st->peer_last_ms[i], when, sizeof(when));
+        const hc_i18n_arg a[] = {
+            { "id", st->peer_short[i] }, { "when", when }
+        };
+        ui_fmt(line, sizeof(line), "device.peer_line", a, 2u);
+        if(used + strlen(line) + 2u >= sizeof(text)) break;
+        used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
+            "\n%s", line);
+    }
+    lv_label_set_text(dev_peers_main, text);
+    lv_obj_set_hidden(dev_peers_main, false);
 }
 
 static void devices_timer_cb(lv_timer_t *t)
@@ -865,7 +957,7 @@ static void devices_timer_cb(lv_timer_t *t)
         }
         lv_label_set_text(dev_diag_lbl, text);
     }
-    if(dev_peers_lbl != NULL) lv_label_set_text(dev_peers_lbl, st.peers_text);
+    devices_peers_refresh(&st);
     if(dev_log_lbl != NULL) {
         char log[3072];
         (void)plat_log_text(log, sizeof(log));
@@ -876,7 +968,10 @@ static void devices_timer_cb(lv_timer_t *t)
 static void build_devices(void)
 {
     lv_obj_t *body = ui_page_open(T("device.title"), true, true);
-    dev_status_lbl = ui_text(ui_card(body), "");
+    lv_obj_t *dcard = ui_card(body);
+    dev_status_lbl = ui_text(dcard, "");
+    dev_peers_main = ui_caption(dcard, "");
+    lv_obj_set_hidden(dev_peers_main, true);
     dev_clock_lbl = ui_label(body, "", bridge_font_body(), ui_col_warn(), true);
     lv_obj_set_style_bg_color(dev_clock_lbl, ui_col_warn_bg(), 0);
     lv_obj_set_style_bg_opa(dev_clock_lbl, LV_OPA_COVER, 0);
@@ -914,8 +1009,6 @@ static void build_devices(void)
     lv_obj_t *dg = ui_disclosure(body, T("diag.title"), false);
     ui_caption(dg, T("diag.hint"));
     dev_diag_lbl = ui_caption(dg, "");
-    ui_caption(dg, T("sync.peers"));
-    dev_peers_lbl = ui_caption(dg, "");
     ui_caption(dg, T("diag.lab_hint"));
     lv_obj_t *lrow = ui_button_row(dg);
     b = ui_button_pct(lrow, T("sync.more_events"), dev_lab_cb,
@@ -937,6 +1030,7 @@ static void build_devices(void)
 static lv_obj_t *pair_status_lbl, * pair_offer_lbl, * pair_addr_lbl;
 static lv_obj_t *pair_safety_lbl, * pair_clock_lbl;
 static lv_obj_t *pair_ip_ta, * pair_code_ta, * pair_match_btn, * pair_reject_btn;
+static lv_obj_t *pair_cancel_btn;
 static bool pair_answered;
 
 static void pair_set_status(const char *text)
@@ -952,6 +1046,7 @@ static void pair_offer_cb(lv_event_t *e)
         const hc_i18n_arg ca[] = { { "code", code } };
         ui_fmt(text, sizeof(text), "pair.code_big", ca, 1u);
         lv_label_set_text(pair_offer_lbl, text);
+        if(pair_cancel_btn != NULL) lv_obj_set_hidden(pair_cancel_btn, false);
         pair_answered = false;
         pair_set_status(T("pair.offer_open"));
     }
@@ -971,6 +1066,7 @@ static void pair_cancel_cb(lv_event_t *e)
         T("pair.safety_none"));
     if(pair_match_btn != NULL) lv_obj_set_hidden(pair_match_btn, true);
     if(pair_reject_btn != NULL) lv_obj_set_hidden(pair_reject_btn, true);
+    if(pair_cancel_btn != NULL) lv_obj_set_hidden(pair_cancel_btn, true);
     pair_set_status(T("pair.cancelled"));
 }
 
@@ -1023,7 +1119,7 @@ static void pair_timer_cb(lv_timer_t *t)
         for(size_t i = 0; i < st.n_addr && i < HC_NET_MAX_ADDR
             && used + 42u < sizeof(text); i++) {
             used += (size_t)SDL_snprintf(text + used, sizeof(text) - used,
-                " %s", st.addr[i]);
+                "\n%s", st.addr[i]);
         }
         lv_label_set_text(pair_addr_lbl, text);
     }
@@ -1079,13 +1175,15 @@ static void build_pair(void)
     lv_obj_t *b = ui_button_pct(orow, T("pair.offer_button"), pair_offer_cb,
         NULL, BTN_PRIMARY, 48);
     lv_obj_set_flex_grow(b, 1);
-    b = ui_button_pct(orow, T("pair.cancel"), pair_cancel_cb, NULL,
-        BTN_SECONDARY, 48);
-    lv_obj_set_flex_grow(b, 1);
+    pair_cancel_btn = ui_button_pct(orow, T("pair.cancel"), pair_cancel_cb,
+        NULL, BTN_SECONDARY, 48);
+    lv_obj_set_flex_grow(pair_cancel_btn, 1);
+    lv_obj_set_hidden(pair_cancel_btn, true);
 
     lv_obj_t *jc = ui_card(body);
     ui_heading(jc, T("pair.join_title"));
     ui_caption(jc, T("pair.join_hint"));
+    ui_caption(jc, T("pair.ip_field"));
     pair_ip_ta = ui_textarea(jc, "", T("pair.ip_placeholder"), false, 15,
         false);
     lv_textarea_set_accepted_chars(pair_ip_ta, "0123456789.");
@@ -1118,13 +1216,18 @@ static void build_pair(void)
 
 /* ---------------- backup ---------------- */
 
-static lv_obj_t *bp_pass_ta, * bp_restore_pass, * bp_file_ta, * bp_status_lbl;
+static lv_obj_t *bp_pass_ta, * bp_restore_pass, * bp_file_ta;
+static lv_obj_t *bp_save_status, * bp_daily_status, * bp_restore_status;
 static lv_obj_t *bp_sched_btn, * bp_sched_lbl;
-static char bp_confirm_file[200], bp_confirm_pass[64];
+static char bp_confirm_file[1100], bp_confirm_pass[64];
+static char bp_picked_file[1100];
+static char bp_picked_name[200];
+static char bp_pick_raw[1024];
+static SDL_AtomicInt bp_pick_state; /* 0 idle, 1 waiting, 2 chosen, 3 cancelled, 4 failed */
 
-static void backup_status_set(const char *text, int kind)
+static void backup_status_set(lv_obj_t *label, const char *text, int kind)
 {
-    if(bp_status_lbl != NULL) ui_status_set(bp_status_lbl, text, kind);
+    if(label != NULL) ui_status_set(label, text, kind);
 }
 
 static void backup_export_cb(lv_event_t *e)
@@ -1135,20 +1238,19 @@ static void backup_export_cb(lv_event_t *e)
     (void)SDL_snprintf(file, sizeof(file), "backup-%s.hcb", today);
     ui_trim_copy(lv_textarea_get_text(bp_pass_ta), pass, sizeof(pass));
     if(pass[0] == '\0') {
-        backup_status_set(T("sync.enter_pass"), 2);
+        backup_status_set(bp_save_status, T("sync.enter_pass"), 2);
         return;
     }
     net_bundle_export_share(file, pass);
-    lv_textarea_set_text(bp_pass_ta, "");
     (void)SDL_snprintf(msg, sizeof(msg), "%s", T("backup.save_started"));
-    backup_status_set(msg, 1);
+    backup_status_set(bp_save_status, msg, 1);
 }
 
 static void backup_restore_confirm_cb(void *data)
 {
     (void)data;
     net_bundle_import(bp_confirm_file, bp_confirm_pass);
-    backup_status_set(T("backup.restore_started"), 1);
+    backup_status_set(bp_restore_status, T("backup.restore_started"), 1);
 }
 
 static void backup_restore_cb(lv_event_t *e)
@@ -1157,20 +1259,32 @@ static void backup_restore_cb(lv_event_t *e)
     char pass[64], file[200], today[11];
     ui_trim_copy(lv_textarea_get_text(bp_restore_pass), pass, sizeof(pass));
     if(pass[0] == '\0') {
-        backup_status_set(T("sync.enter_pass"), 2);
+        backup_status_set(bp_restore_status, T("sync.enter_pass"), 2);
         return;
     }
-    plat_today(today);
-    (void)SDL_snprintf(file, sizeof(file), "backup-%s.hcb", today);
-    if(bp_file_ta != NULL) {
-        char typed[200];
-        ui_trim_copy(lv_textarea_get_text(bp_file_ta), typed, sizeof(typed));
-        if(typed[0] != '\0') (void)SDL_snprintf(file, sizeof(file), "%s", typed);
+    if(bp_picked_file[0] != '\0') {
+        (void)SDL_snprintf(file, sizeof(file), "%s", bp_picked_file);
+    }
+    else {
+        plat_today(today);
+        (void)SDL_snprintf(file, sizeof(file), "backup-%s.hcb", today);
+        if(bp_file_ta != NULL) {
+            char typed[200];
+            ui_trim_copy(lv_textarea_get_text(bp_file_ta), typed,
+                sizeof(typed));
+            if(typed[0] != '\0') {
+                (void)SDL_snprintf(file, sizeof(file), "%s", typed);
+            }
+        }
+    }
+    if(strlen(file) >= 1024u) {
+        backup_status_set(bp_restore_status, T("backup.pick_failed"), 2);
+        return;
     }
     (void)SDL_snprintf(bp_confirm_file, sizeof(bp_confirm_file), "%s", file);
     (void)SDL_snprintf(bp_confirm_pass, sizeof(bp_confirm_pass), "%s", pass);
     ui_confirm_open(T("backup.restore_title"), T("backup.restore_confirm"),
-        T("backup.restore_button"), backup_restore_confirm_cb, NULL);
+        T("backup.restore_button"), false, backup_restore_confirm_cb, NULL);
 }
 
 static void backup_sched_refresh(void)
@@ -1187,29 +1301,136 @@ static void backup_sched_cb(lv_event_t *e)
     if(net_backup_schedule_enabled()) {
         if(net_backup_schedule_set(false, NULL)) {
             backup_sched_refresh();
-            backup_status_set(T("sync.schedule_stopped"), 0);
+            backup_status_set(bp_daily_status, T("sync.schedule_stopped"), 0);
         }
-        else backup_status_set(T("sync.schedule_unavailable"), 2);
+        else backup_status_set(bp_daily_status,
+            T("sync.schedule_unavailable"), 2);
         return;
     }
     char pass[64];
     ui_trim_copy(lv_textarea_get_text(bp_pass_ta), pass, sizeof(pass));
     if(pass[0] == '\0') {
-        backup_status_set(T("sync.enter_pass"), 2);
+        backup_status_set(bp_daily_status, T("sync.enter_pass"), 2);
         return;
     }
     if(net_backup_schedule_set(true, pass)) {
-        lv_textarea_set_text(bp_pass_ta, "");
         backup_sched_refresh();
-        backup_status_set(T("sync.schedule_started"), 1);
+        backup_status_set(bp_daily_status, T("sync.schedule_started"), 1);
     }
-    else backup_status_set(T("sync.schedule_unavailable"), 2);
+    else backup_status_set(bp_daily_status,
+        T("sync.schedule_unavailable"), 2);
+}
+
+static void SDLCALL backup_pick_cb(void *userdata, const char *const *filelist,
+    int filter)
+{
+    (void)userdata;
+    (void)filter;
+    if(filelist == NULL) {
+        SDL_SetAtomicInt(&bp_pick_state, 4);
+    }
+    else if(filelist[0] == NULL) {
+        SDL_SetAtomicInt(&bp_pick_state, 3);
+    }
+    else {
+        (void)SDL_snprintf(bp_pick_raw, sizeof(bp_pick_raw), "%s",
+            filelist[0]);
+        SDL_SetAtomicInt(&bp_pick_state, 2);
+    }
+}
+
+static bool backup_copy_picked(const char *src, char *dst, size_t cap)
+{
+    SDL_IOStream *in = SDL_IOFromFile(src, "rb");
+    if(in == NULL) return false;
+    const char *dir = plat_state_dir();
+    if(dir == NULL || dir[0] == '\0') {
+        (void)SDL_CloseIO(in);
+        return false;
+    }
+    char path[1100];
+    (void)SDL_snprintf(path, sizeof(path), "%s/restore-selected.hcb", dir);
+    FILE *out = fopen(path, "wb");
+    if(out == NULL) {
+        (void)SDL_CloseIO(in);
+        return false;
+    }
+    unsigned char buf[16384];
+    bool ok = true;
+    for(;;) {
+        size_t got = SDL_ReadIO(in, buf, sizeof(buf));
+        if(got == 0) break;
+        if(fwrite(buf, 1, got, out) != got) {
+            ok = false;
+            break;
+        }
+    }
+    (void)SDL_CloseIO(in);
+    if(fclose(out) != 0) ok = false;
+    if(!ok) {
+        (void)remove(path);
+        return false;
+    }
+    (void)SDL_snprintf(dst, cap, "%s", path);
+    return true;
+}
+
+static void backup_pick_name_from_raw(const char *raw, char *out, size_t cap)
+{
+    const char *name = raw;
+    for(const char *p = raw; *p != '\0'; p++) {
+        if(*p == '/' || *p == ':') name = p + 1;
+    }
+    if(name[0] == '\0') name = "backup.hcb";
+    (void)SDL_snprintf(out, cap, "%s", name);
+}
+
+static void backup_pick_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    int state = SDL_GetAtomicInt(&bp_pick_state);
+    if(state == 0 || state == 1) return;
+    SDL_SetAtomicInt(&bp_pick_state, 0);
+    if(state == 3) {
+        backup_status_set(bp_restore_status, T("backup.pick_cancelled"), 0);
+        return;
+    }
+    if(state != 2) {
+        backup_status_set(bp_restore_status, T("backup.pick_failed"), 2);
+        return;
+    }
+    char local[1100];
+    if(!backup_copy_picked(bp_pick_raw, local, sizeof(local))) {
+        backup_status_set(bp_restore_status, T("backup.pick_failed"), 2);
+        return;
+    }
+    (void)SDL_snprintf(bp_picked_file, sizeof(bp_picked_file), "%s", local);
+    backup_pick_name_from_raw(bp_pick_raw, bp_picked_name,
+        sizeof(bp_picked_name));
+    char msg[300];
+    const hc_i18n_arg a[] = { { "name", bp_picked_name } };
+    ui_fmt(msg, sizeof(msg), "backup.file_selected", a, 1u);
+    backup_status_set(bp_restore_status, msg, 1);
+}
+
+static void backup_choose_cb(lv_event_t *e)
+{
+    (void)e;
+    if(SDL_GetAtomicInt(&bp_pick_state) == 1) return;
+    bp_pick_raw[0] = '\0';
+    SDL_SetAtomicInt(&bp_pick_state, 1);
+    SDL_ShowOpenFileDialog(backup_pick_cb, NULL, NULL, NULL, 0, NULL, false);
+    backup_status_set(bp_restore_status, T("backup.pick_pending"), 0);
 }
 
 static void build_backup(void)
 {
     lv_obj_t *body = ui_page_open(T("backup.title"), true, true);
+    bp_picked_file[0] = '\0';
+    bp_picked_name[0] = '\0';
+    SDL_SetAtomicInt(&bp_pick_state, 0);
     ui_caption(body, T("backup.hint"));
+    ui_caption(body, T("backup.note"));
     lv_obj_t *save = ui_card(body);
     ui_heading(save, T("backup.save_title"));
     ui_caption(save, T("backup.save_hint"));
@@ -1218,6 +1439,7 @@ static void build_backup(void)
         63, true);
     ui_button(save, T("backup.save_button"), backup_export_cb, NULL,
         BTN_PRIMARY);
+    bp_save_status = ui_status_label(save);
 
     lv_obj_t *daily = ui_card(body);
     ui_heading(daily, T("backup.daily_title"));
@@ -1225,10 +1447,14 @@ static void build_backup(void)
     bp_sched_btn = ui_button(daily, "", backup_sched_cb, NULL, BTN_SECONDARY);
     bp_sched_lbl = lv_obj_get_child(bp_sched_btn, 0);
     backup_sched_refresh();
+    bp_daily_status = ui_status_label(daily);
 
     lv_obj_t *restore = ui_card(body);
     ui_heading(restore, T("backup.restore_title"));
     ui_caption(restore, T("backup.restore_hint"));
+    ui_button(restore, T("backup.choose_file"), backup_choose_cb, NULL,
+        BTN_SECONDARY);
+    bp_restore_status = ui_status_label(restore);
     ui_caption(restore, T("sync.passphrase"));
     bp_restore_pass = ui_textarea(restore, "", T("backup.pass_placeholder"),
         false, 63, true);
@@ -1239,8 +1465,7 @@ static void build_backup(void)
     bp_file_ta = ui_field(adv, T("backup.file"), file, false, 199);
     ui_button(restore, T("backup.restore_button"), backup_restore_cb, NULL,
         BTN_SECONDARY);
-    bp_status_lbl = ui_status_label(body);
-    backup_status_set(T("backup.note"), 0);
+    ui_timer(backup_pick_timer_cb, 200, NULL);
 }
 
 /* ---------------- conflicts ---------------- */
@@ -1402,29 +1627,19 @@ static void build_more_root(void)
         more_conflicts_cb, NULL, BTN_PRIMARY);
     lv_obj_set_hidden(more_conflict_btn, true);
 
-    lv_obj_t *dc = ui_card(body);
-    ui_heading(dc, T("device.title"));
-    more_dev_lbl = ui_caption(dc, T("device.status.alone"));
-    ui_button(dc, T("device.open"), more_devices_cb, NULL, BTN_PRIMARY);
-
-    lv_obj_t *cc = ui_card(body);
-    ui_heading(cc, T("catalog.title"));
-    ui_caption(cc, T("catalog.summary"));
-    ui_button(cc, T("catalog.open"), more_catalog_cb, NULL, BTN_SECONDARY);
-
-    lv_obj_t *ac = ui_card(body);
-    ui_heading(ac, T("accounts.title"));
-    ui_caption(ac, T("accounts.summary"));
-    ui_button(ac, T("accounts.open"), more_accounts_cb, NULL, BTN_SECONDARY);
-
-    lv_obj_t *lc = ui_card(body);
-    ui_heading(lc, T("lang.setting_title"));
-    char lang_btn[128], lang_name[64];
+    (void)ui_menu_card(body, T("device.title"), T("device.status.alone"),
+        more_devices_cb, NULL, &more_dev_lbl);
+    (void)ui_menu_card(body, T("catalog.title"), T("catalog.summary"),
+        more_catalog_cb, NULL, NULL);
+    (void)ui_menu_card(body, T("accounts.title"), T("accounts.summary"),
+        more_accounts_cb, NULL, NULL);
+    char lang_line[160], lang_name[64];
     (void)SDL_snprintf(lang_name, sizeof(lang_name), "%s",
         T(strcmp(ui_locale, "ru") == 0 ? "lang.ru" : "lang.en"));
     const hc_i18n_arg la[] = { { "lang", lang_name } };
-    ui_fmt(lang_btn, sizeof(lang_btn), "lang.switch", la, 1u);
-    ui_button(lc, lang_btn, more_lang_cb, NULL, BTN_SECONDARY);
+    ui_fmt(lang_line, sizeof(lang_line), "lang.current", la, 1u);
+    (void)ui_menu_card(body, T("lang.setting_title"), lang_line,
+        more_lang_cb, NULL, NULL);
 
     ui_timer(more_timer_cb, 1000, NULL);
     more_timer_cb(NULL);

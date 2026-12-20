@@ -196,10 +196,22 @@ static bool kind_row(void *v, hc_stmt *st)
 	r->on_hand = hc_stmt_int(st, 3);
 	r->places = (size_t)hc_stmt_int(st, 4);
 	const char *pc = hc_stmt_text(st, 5);
-	r->place_code = hc_arena_strdup(c->a, pc != NULL ? pc : "",
-		pc != NULL ? strlen(pc) : 0u);
+	const char *pid = hc_stmt_text(st, 6);
+	const char *place = pc != NULL ? pc : "";
+	if(pid != NULL && pid[0] != '\0') {
+		char pid_buf[HC_ID_TEXT];
+		const char *nm = NULL, *nlang = NULL;
+		if(!copy_str(pid_buf, sizeof(pid_buf), pid)
+			|| !lookup_name(c->s, c->q, c->a, "location", pid_buf,
+				&nm, &nlang)) {
+			c->failed = true;
+			return false;
+		}
+		if(nm != NULL && nlang != NULL && nlang[0] != '\0') place = nm;
+	}
+	r->place_name = hc_arena_strdup(c->a, place, strlen(place));
 	if(r->id == NULL || r->base_unit == NULL || r->tracking == NULL
-		|| r->place_code == NULL
+		|| r->place_name == NULL
 		|| !lookup_kind_name(c->s, c->q, c->a, id_buf, &r->name, &r->name_lang)) {
 		c->failed = true;
 		return false;
@@ -256,6 +268,11 @@ static bool kind_page_sql(char *sql, size_t cap, const hc_view_query *q,
 		"   JOIN location l ON l.id = sl.location_id"
 		"   WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
 		"                 sl.kind_id) = k.id AND sl.qty <> 0"
+		"     AND l.deleted_at IS NULL ORDER BY l.code LIMIT 1),"
+		" (SELECT l.id FROM stock_level sl"
+		"   JOIN location l ON l.id = sl.location_id"
+		"   WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
+		"                 sl.kind_id) = k.id AND sl.qty <> 0"
 		"     AND l.deleted_at IS NULL ORDER BY l.code LIMIT 1)"
 		" FROM kind k WHERE k.deleted_at IS NULL"
 		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)"
@@ -293,7 +310,7 @@ bool hc_view_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
 		"SELECT count(*) FROM kind k WHERE k.deleted_at IS NULL"
 		" AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)";
 	long long total_ll = 0;
-	char sql[4096];
+	char sql[8192];
 	const char *args[HC_VIEW_LANGS_MAX + 1u];
 	size_t n_args = 0;
 
@@ -1030,6 +1047,55 @@ bool hc_view_find_kind(hc_store *s, const hc_view_query *q, const char *text,
 	return copy_str(id, cap, c.best_id);
 }
 
+typedef struct {
+	char unit[16];
+	bool found;
+} kind_unit_ctx;
+
+static bool kind_unit_row(void *v, hc_stmt *st)
+{
+	kind_unit_ctx *c = v;
+	const char *unit = hc_stmt_text(st, 0);
+
+	if(unit != NULL && copy_str(c->unit, sizeof(c->unit), unit)) {
+		c->found = true;
+	}
+	return true;
+}
+
+bool hc_view_find_kind_unit(hc_store *s, const hc_view_query *q,
+	const char *text, char *id, size_t cap,
+	char *unit, size_t unit_cap)
+{
+	static const char SQL[] =
+		"SELECT base_unit FROM kind WHERE id = ?1 AND deleted_at IS NULL";
+	char id_buf[HC_ID_TEXT];
+	const char *args[1];
+	kind_unit_ctx c;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(text != NULL);
+	assert(unit != NULL);
+	if(unit_cap == 0) {
+		return false;
+	}
+	unit[0] = '\0';
+	if(!hc_view_find_kind(s, q, text, id_buf, sizeof(id_buf))) {
+		return false;
+	}
+	memset(&c, 0, sizeof(c));
+	args[0] = id_buf;
+	if(!hc_store_read(s, SQL, args, 1u, kind_unit_row, &c) || !c.found) {
+		return false;
+	}
+	if(id != NULL && !copy_str(id, cap, id_buf)) {
+		return false;
+	}
+	(void)copy_str(unit, unit_cap, c.unit);
+	return true;
+}
+
 static bool find_loc_code_row(void *v, hc_stmt *st)
 {
 	find_ctx *c = v;
@@ -1750,13 +1816,15 @@ static bool wish_row(void *v, hc_stmt *st)
 	const char *status = hc_stmt_text(st, 3);
 	const char *needed = hc_stmt_text(st, 4);
 	const char *source = hc_stmt_text(st, 5);
+	const char *unit = hc_stmt_text(st, 6);
 	char kind_buf[HC_ID_TEXT];
 
 	if(c->n >= c->limit) {
 		return true;
 	}
 	if(id == NULL || kind_id == NULL || status == NULL || needed == NULL
-		|| source == NULL || !copy_str(kind_buf, sizeof(kind_buf), kind_id)) {
+		|| source == NULL || unit == NULL
+		|| !copy_str(kind_buf, sizeof(kind_buf), kind_id)) {
 		c->failed = true;
 		return false;
 	}
@@ -1765,11 +1833,12 @@ static bool wish_row(void *v, hc_stmt *st)
 	r->id = dup_text(c->a, id);
 	r->kind_id = dup_text(c->a, kind_id);
 	r->qty = hc_stmt_int(st, 2);
+	r->base_unit = dup_text(c->a, unit);
 	r->status = dup_text(c->a, status);
 	r->needed_by = dup_text(c->a, needed);
 	r->source = dup_text(c->a, source);
 	if(r->id == NULL || r->kind_id == NULL || r->status == NULL
-		|| r->needed_by == NULL || r->source == NULL
+		|| r->needed_by == NULL || r->source == NULL || r->base_unit == NULL
 		|| !lookup_name(c->s, c->q, c->a, "kind", kind_buf,
 			&r->kind_name, &r->kind_name_lang)) {
 		c->failed = true;
@@ -1785,7 +1854,10 @@ bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 	static const char COUNT_SQL[] = "SELECT count(*) FROM wish_item";
 	static const char PAGE_SQL[] =
 		"SELECT id, kind_id, qty, status, COALESCE(needed_by, ''),"
-		" COALESCE(source, '') FROM wish_item"
+		" COALESCE(source, ''), COALESCE((SELECT k.base_unit FROM kind k"
+		"   WHERE k.id = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"     WHERE r.old_id = wish_item.kind_id), wish_item.kind_id)), '')"
+		" FROM wish_item"
 		" ORDER BY CASE status WHEN 'wanted' THEN 0 WHEN 'ordered' THEN 1"
 		" WHEN 'received' THEN 2 ELSE 3 END,"
 		" CASE WHEN needed_by IS NULL THEN 1 ELSE 0 END, needed_by, id"
@@ -1973,12 +2045,13 @@ static bool order_line_row(void *v, hc_stmt *st)
 	const char *id = hc_stmt_text(st, 0);
 	const char *kind = hc_stmt_text(st, 1);
 	const char *currency = hc_stmt_text(st, 5);
+	const char *unit = hc_stmt_text(st, 7);
 	char kind_buf[HC_ID_TEXT];
 
 	if(c->n >= c->limit) {
 		return true;
 	}
-	if(id == NULL || kind == NULL || currency == NULL
+	if(id == NULL || kind == NULL || currency == NULL || unit == NULL
 		|| !copy_str(kind_buf, sizeof(kind_buf), kind)) {
 		c->failed = true;
 		return false;
@@ -1992,7 +2065,9 @@ static bool order_line_row(void *v, hc_stmt *st)
 	r->unit_price_minor = hc_stmt_int(st, 3);
 	r->received_qty = hc_stmt_int(st, 4);
 	r->exponent = hc_stmt_int(st, 6);
+	r->base_unit = dup_text(c->a, unit);
 	if(r->id == NULL || r->kind_id == NULL || r->currency == NULL
+		|| r->base_unit == NULL
 		|| !lookup_kind_name(c->s, c->q, c->a, kind_buf, &r->kind_name,
 			&r->kind_name_lang)) {
 		c->failed = true;
@@ -2011,7 +2086,9 @@ bool hc_view_order_lines(hc_store *s, const hc_view_query *q,
 	static const char PAGE_SQL[] =
 		"SELECT ol.id, ol.kind_id, ol.qty, ol.unit_price_minor,"
 		" COALESCE(ol.received_qty, 0), ol.currency,"
-		" COALESCE(c.exponent, 0)"
+		" COALESCE(c.exponent, 0), COALESCE((SELECT k.base_unit FROM kind k"
+		"   WHERE k.id = COALESCE((SELECT r.kind_id FROM kind_redirect r"
+		"     WHERE r.old_id = ol.kind_id), ol.kind_id)), '')"
 		" FROM order_line ol LEFT JOIN currency c ON c.code = ol.currency"
 		" WHERE ol.order_id = ?1 AND ol.deleted_at IS NULL"
 		" ORDER BY ol.id LIMIT %zu OFFSET %zu";
