@@ -145,6 +145,7 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | [12 Native client](12-native-client.md) | The native Android client in C23: what stays, what changes, LVGL on SDL3, finding devices, the job that synchronises, the licence, decisions, open questions, spikes |
 | [13 One core, an optional hub](13-shared-core-and-hub.md) | The core in C23 shared by the app and the hub; the hub's roles, each optional; what phones do alone; the phases without a hub |
 | [db/ Relational model](db/README.md) | Entity-relationship diagrams (PlantUML) and what is generated |
+| [ui/ Interface model](ui/README.md) | PlantUML Salt wireframes of the native client's tabs as built (baseline for redesign) |
 
 ## 7. Decision log
 

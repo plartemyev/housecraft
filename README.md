@@ -149,6 +149,7 @@ show — are fixed.
 - [One core, an optional hub: the core shared by the app and the hub, the hub's roles, phones alone](docs/design/13-shared-core-and-hub.md)
 - [Mock data: the generator and its scenarios — events, not rows, at every scale](docs/design/14-mock-data.md)
 - [Relational model: entity-relationship diagrams](docs/design/db/README.md)
+- [Interface: PlantUML Salt wireframes of the tabs as built](docs/design/ui/README.md)
 - [Core: the single definitions and the D49 generator](core/README.md)
 
 ## Standing constraints

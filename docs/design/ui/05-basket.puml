@@ -1,0 +1,65 @@
+@startsalt
+title Housecraft UI — Basket tab and what-if preview (as built, 2026-12-20)
+header one-off basket purchase and a what-if preview of the same paying account and lines
+{
+  {/ Stock | Entry | <b>Basket | Money | Orders | Wishes | Catalog | Sync | Pairing }
+  {^ "Basket tab — vertical scroll"
+    Paying account
+    "                                    "
+    Expense account
+    "                                    "
+    Place or inbox
+    "                                    "
+    Lines: kind \| qty \| price, one per line
+    {+
+      Flour \| 2 \| 120.00
+      Rice  \| 1 \|  90.00
+      .
+    }
+    <color:teal>What-if preview
+    Amount (blank = basket total)
+    "                                    "
+    Recurrence
+    ^Once^
+    [ Preview ]
+    <color:gray>What-if preview
+    [ Confirm basket ]
+    <color:gray>Enter a paying account, an expense account and lines
+  } | {^ "States and outputs"
+    {^ "What-if result (after Preview)"
+      First month: 1,200.00 RUB
+      Over a year: 14,400.00 RUB
+      1 mo: 1,200.00 RUB — balance … (without: …)
+      3 mo: … / 6 mo: … / 12 mo: … / 24 mo: …
+      Reserve floor crossed in month 7 (before: 9)
+    }
+    {^ "Recurrence options"
+      Once
+      Every week
+      Every day
+      Every month
+    }
+    • Preview requires the paying account; Amount is
+      optional when basket lines are present.
+    • Lines accept kind \| qty \| price or semicolons;
+      up to 64 lines.
+    • Preview errors: Enter an amount or basket lines;
+      Paying account not found; Enter a price like
+      12.50 or 12,50; Line N: use kind \| qty \| price;
+      Line N: enter a positive quantity; Line N: enter
+      a price like 12.50; Preview failed: (why).
+    • Confirm basket resolves paying and expense
+      accounts, place or inbox, and every line, then
+      records order, payment, delivery and stock in one
+      group.
+    • Confirm errors: account not found, inbox/place
+      not found, Line N: kind not found, Line N: bad
+      qty or price, At most 64 lines, Not recorded: (why).
+    • Success: Basket recorded: (total); the lines area
+      clears, the other fields stay.
+    • Result ends with Reserve floor is not crossed
+      when no floor is crossed.
+    • Status label: grey, wrapped, below Confirm.
+  }
+}
+@endsalt

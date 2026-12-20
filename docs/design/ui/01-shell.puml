@@ -1,0 +1,37 @@
+@startsalt
+title Housecraft UI — shell and navigation (as built, 2026-12-20)
+header native Android client · LVGL on SDL3 · 360 dp design width · rendered at native pixels, dp scaled by density
+{
+  {^ "Phone screen — one tab active"
+    {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync | Pairing }
+    {SI
+      <color:teal>Section heading or tab content header (teal)
+      Field caption
+      " one-line field, up to 120 chars                            "
+      Field caption
+      ^Dropdown: current value; tap opens the list (no arrow glyph)^
+      [ Full-width action button, 44–52 dp tall ]
+      <color:gray>Status or output label (grey, wrapped plain text)
+      .
+      .
+      .
+    }
+  } | {^ "Shell facts"
+    • No app title bar; row 1 is the 9-tab bar.
+    • 9 tabs in 360 dp: 10 dp tab font, labels clip.
+    • Tab order is fixed; no back stack or drawer.
+    • Tabs stay built; switching keeps field text.
+    • The language button on Stock rebuilds every tab
+      and clears what was typed.
+    • Every tab is one vertical scroll column.
+    • Stock has a fixed language button and detail
+      label above its own scrolling list.
+    • Timers refresh data every 0.5–1 s when the store
+      event count or net status moves; no pull-to-refresh.
+    • No in-app modal dialogs: the Android IME, the
+      share sheet and system time settings are external.
+    • Screen reader is unavailable (D36).
+  }
+}
+footer Tab order: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync, Pairing
+@endsalt

@@ -1,0 +1,88 @@
+@startsalt
+title Housecraft UI — Sync tab (as built, 2026-12-20)
+header device status, conflicts, sync controls, lab controls, backup, peers and log in one vertical scroll
+{
+  {/ Stock | Entry | Basket | Money | Orders | Wishes | Catalog | <b>Sync | Pairing }
+  {^ "Sync tab — vertical scroll"
+    <color:gray>Device  a1b2c3d4e5f6…
+    <color:gray>Key  A1B2:C3D4:E5F6:0718
+    <color:gray>Listener  up, in front
+    <color:gray>Battery  exempt from optimisation
+    <color:gray>Addresses (2)
+    192.168.1.20
+    10.8.0.2
+    <color:gray>Events  3,800 total, 1,200 own
+    <color:gray>Sessions  53 ok, 0 failed
+    <color:gray>Last  192.168.1.21, in 12 out 0, 34 ms
+    <color:gray>Knocks 40 sent, 38 received; announces 120; answers 38; bad 0
+    <color:gray>Received by group 120, broadcast 0, unicast 38
+    <color:gray>Search off, 0 asked
+    <color:gray>Conflicts
+    Open conflicts: 1
+    stock_level: 019b… (diverged) — detail line
+    [ Recount ] [ Keep ] [ Wait ]
+    <color:gray>(decision status: empty, Decision recorded, Not recorded: why)
+    <color:orange>This device's clock is ahead by about 5 min.
+    <color:orange>Future-stamped events: 2; fix the clock, then press Repair.
+    [ Time settings ] [ Repair ]
+    [ Announce ] [ Knock ] [ Search ]
+    [ +10 events ] [ +500 events ] [ Aggressive ]
+    <color:orange>Asks every address of your own network; press again to confirm.
+    <color:gray>Backup
+    File
+    " backup-2026-12-20.hcb               "
+    Passphrase
+    " ***************                     "
+    [ Export ] [ Import ]
+    [ Daily backup: off ]
+    <color:gray>Export opens the share sheet; the daily copy goes to the app's folder
+    <color:gray>Peers
+    <peers text label>
+    <color:gray>Log
+    <log tail label>
+  } | {^ "States, controls and feedback"
+    • Status label is grey, wrapped, refreshed every
+      1 s from the net snapshot: listener up/DOWN and
+      in front when foreground; Battery exempt or NOT
+      exempt; addresses list; events total and own;
+      sessions ok/failed; last session; knocks sent and
+      received; announces sent, answers received, bad
+      datagrams; received by group/broadcast/unicast;
+      search on/off and asked count.
+    • Conflicts: grey label + wrapped list; no conflicts
+      shows No conflicts need a decision; otherwise
+      Open conflicts: N and each line kind: id (state)
+      — detail. Recount/Keep/Wait act on the first listed
+      conflict. Status: Decision recorded or Not recorded:
+      (why). Refreshed every 700 ms while event count moves.
+    • Clock warning is orange and hidden unless clock
+      skew or future events exist. Messages: This
+      device's or Another device's clock is ahead by
+      about N min; Future-stamped events: N; fix the
+      clock, then press Repair. Time settings opens the
+      Android system screen; Repair is shown only when
+      future events exist. Row is hidden with no warning.
+    • Three 31%-wide, 52 dp buttons: Announce, Knock,
+      Search (slow search of D53).
+    • Lab row: +10 events and +500 events inject notes;
+      Aggressive is hidden unless a peer is missing.
+      First tap changes it to Confirm? and reveals the
+      orange warning; second tap runs and resets.
+      It is the only two-step confirmation in the app.
+    • Backup: File defaults to backup-YYYY-MM-DD.hcb;
+      Passphrase is masked and clears after export,
+      import or enabling the schedule. Export/Import
+      are 48% wide, 48 dp. Messages: Enter a file name;
+      Enter a passphrase; Export requested; see the log;
+      Import requested; see the log; Daily backup: on/off;
+      Daily backup enabled; it writes into the app's
+      folder; Daily backup disabled; Scheduled backup is
+      available on the phone only.
+      Manual export on Android opens the share sheet.
+    • Daily backup button is full width, 48 dp.
+    • Peers and Log are plain wrapped grey/black text
+      labels; Log is the tail of the in-memory ring.
+    • Refresh: 1 s timer; conflicts 700 ms.
+  }
+}
+@endsalt

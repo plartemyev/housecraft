@@ -1,0 +1,79 @@
+@startsalt
+title Housecraft UI — Orders tab (as built, 2026-12-20)
+header create, pay, deliver and cancel in one vertical scroll behind one shared status label
+{
+  {/ Stock | Entry | Basket | Money | <b>Orders | Wishes | Catalog | Sync | Pairing }
+  {^ "Orders tab — vertical scroll"
+    <color:teal>Create order
+    Kind
+    "                                    "
+    Quantity
+    "        digits        "
+    Unit price
+    "                                    "
+    Expense account
+    "                                    "
+    Currency
+    "                                    "
+    [ Create order ]
+    <color:teal>Orders
+    Order (blank = newest open)
+    "                                    "
+    Paying account
+    "                                    "
+    Amount (blank = remaining)
+    "                                    "
+    [ Pay ]
+    Place (blank = inbox)
+    "                                    "
+    Quantity (blank = all)
+    "        digits        "
+    Order line id (optional)
+    "                                    "
+    Batch (optional)
+    "                                    "
+    Expires (YYYY-MM-DD)
+    "                                    "
+    Serial (optional)
+    "                                    "
+    [ Deliver ]
+    [ Cancel order ]
+    <color:gray>Orders
+    <b>Orders list label (up to 24, newest first)</b>
+    019b2c4d…
+      2026-12-18  Supplier  Ordered  2,500.00 RUB
+    019b2c4e…
+      2026-12-19  Supplier  Partially delivered  1,000.00 RUB  (got 400.00 RUB)
+    … 1 more
+  } | {^ "Actions, states and feedback"
+    • Create order: Kind, Quantity, Unit price,
+      Expense account, Currency are all required
+      (Fill in all fields). Success: Order created: (id).
+      Errors: Kind not found; Expense account not found;
+      Enter a positive quantity; Enter a price like
+      12.50 or 12,50; Not recorded: (why).
+    • Pay: Order (blank = newest open), Paying account,
+      Amount (blank = remaining). Success: Payment
+      recorded. Errors: Order not found; Paying account
+      not found; bad price; Not recorded: (why).
+    • Deliver: Order (blank = newest open), Place
+      (blank = inbox), Quantity (blank = all), Order
+      line id (optional), Batch (optional), Expires
+      (YYYY-MM-DD), Serial (optional). Success:
+      Delivery recorded. Errors: Order not found;
+      Inbox/Place not found; Enter a positive quantity;
+      Not recorded: (why).
+      A sole outstanding line can be delivered in part
+      without a line id; multiple lines need the line id.
+    • Cancel order: uses the Order field above; Success:
+      Order cancelled. Errors: Order not found;
+      Not recorded: (why). No confirmation.
+    • One shared status label sits below Cancel; its
+      initial text is Orders (the section title key).
+    • Orders list: id line then date, supplier, status,
+      total, and (got amount) when partially received;
+      No orders; No data; … N more; 500 ms refresh on
+      event-count change.
+  }
+}
+@endsalt
