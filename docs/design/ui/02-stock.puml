@@ -3,48 +3,47 @@ title Housecraft UI — Stock: search, item page and operations (v3, 2026-12-21)
 header search-first list · item page with contextual actions · advanced operations collapsed by default
 {
   {^ "Stock root"
-    <b>Запасы
-    " Найти товар                        "
-    {^ "Список товаров"
-      Дрель — 0 шт. · Нет в наличии
-      Мука — 500 г · Входящие
-      Мыло — 5 шт. · Входящие и ещё 1
+    <b>Stock
+    " Search an item                               "
+    {^ "Stock list"
+      Cordless drill — 0 pcs · Not in stock
+      Flour — 500 g · Inbox
+      Soap — 5 pcs · Inbox and 1 more
     }
     <color:gray>No match: Record a purchase with this item
-  } | {^ "Item page (Мыло)"
-    <color:gray>←  Мыло
-    <color:gray>Сколько есть дома
-    <b>5 шт.
-    Входящие — 2 шт.
-    Кладовая — 3 шт.
+  } | {^ "Item page (Soap)"
+    <color:gray>←  Soap
+    <color:gray>How much is at home
+    <b>5 pcs
+    Inbox — 2 pcs
+    Pantry — 3 pcs
     ==
-    [ Пересчитать ] [ Списать ]
-    [ Добавить ] [ Переложить ]
-    [ Купить ещё ]   (secondary)
-    Дополнительно  ›
+    [ Recount ] [ Used / wrote off ]
+    [ Received ] [ Move ]
+    [ Buy more ]   (secondary)
+    Optional details  ›
   }
-  {^ "Operation page (Списать shown)"
-    <color:gray>Товар
-    <b>Мыло
-    <color:gray>Есть дома: 5 шт. — Входящие: 2 шт. · Кладовая: 3 шт.
-    <color:gray>Где?
-    ^ Входящие                               ^
-    <color:gray>Сколько? (шт.)
-    " например, 2                            "
-    <color:gray>Партия (не обязательно)
-    ^ Без партии                            ^
-    <color:gray>Причина
-    ^ Израсходовано                     ^
+  {^ "Operation page (Used / wrote off shown)"
+    <color:gray>Item
+    <b>Soap
+    <color:gray>At home: 5 pcs — Inbox: 2 pcs · Pantry: 3 pcs
+    <color:gray>Where?
+    ^ Inbox                                          ^
+    <color:gray>How much? (pcs)
+    " e.g. 2                                         "
+    <color:gray>Batch (optional)
+    ^ No batch                                       ^
+    <color:gray>Reason
+    ^ Used up                                        ^
     ==
-    [ Сохранить ]   (fixed footer)
+    [ Save ]   (fixed footer)
     <color:gray>Inline status (empty or error)
   } | {^ "Confirmation and states"
     {^ "Write-off confirmation (modal, danger button)"
-      <b>Списать со склада?
-      Списать 3 шт. товара «Мыло»? Сейчас
-      здесь 2 шт.; остаток станет
-      отрицательным (-1 шт.).
-      [ Отмена ] [ Да, списать ]   (red danger)
+      <b>Write off stock?
+      Write off 3 pcs of Soap? There 2 pcs here now; the balance will become
+      negative (-1 pcs).
+      [ Cancel ] [ Yes, write off ]   (red danger)
     }
     • Search filters live from the store (up to 12 suggestions); a row
     shows name, quantity with localized unit and the human place name; no
@@ -59,8 +58,8 @@ header search-first list · item page with contextual actions · advanced operat
     disclosure holds Open a batch, Move one item, Make something.
     • Operation forms show an At home stock summary, prefill the first
     place, put the item unit in the quantity caption, and label lots/units
-    by batch, expiry, serial, status and place (never Партия 1 /
-    Вещь 1). No lots/units hides Save.
+    by batch, expiry, serial, status and place (never Batch 1 / Item 1). No
+    lots/units hides Save.
     • Write-off warns when the quantity exceeds the stock at the chosen
     place and shows the resulting negative balance in the confirmation.
     • Validations mark the failing field red and show a short status

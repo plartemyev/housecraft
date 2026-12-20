@@ -22,7 +22,7 @@ header one visual language: warm paper background, white cards, dark teal accent
     [ Primary button 48+ dp ]
     [ Secondary ] [ Danger ]
     [ Sticky page footer button ]
-    Дополнительно  ›
+    Optional details  ›
     <color:gray>collapsible body card (chevron rotates when open)
     <color:gray>Status label (muted / green / red / orange)
     <color:orange>Warning banner

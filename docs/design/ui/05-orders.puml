@@ -3,52 +3,51 @@ title Housecraft UI — Orders: order page, pay, deliver, cancel (v3, 2026-12-21
 header list → order page → one action per page · no internal ids in the primary flow
 {
   {^ "Order page"
-    <color:gray>←  Заказ
-    <color:gray>О заказе
-    20.12.2026
-    <b>Пришло частично
-    <b>3,00 EUR
-    Сахар — 30 шт. (пришло: 10 шт.) · 3,00 EUR
-    [ Оплатить ] [ Поступление ]
-    [ Отменить заказ ]   (danger)
+    <color:gray>←  Order
+    <color:gray>Order details
+    12/20/26
+    <b>Part of it has arrived
+    <b>EUR 3.00
+    Sugar — 30 pcs (arrived: 10 pcs) · EUR 3.00
+    [ Pay ] [ Receive ]
+    [ Cancel order ]   (danger)
   } | {^ "Create order"
     <color:gray>Item
-    ^ Мука                                       ^
-    <color:gray>Quantity (г)
+    ^ Flour                                          ^
+    <color:gray>Quantity (g)
     " 1                                              "
     <color:gray>Unit price (EUR)
     "                                                "
     <color:gray>Spending category
-    ^ Продукты                               ^
+    ^ Groceries                                      ^
     <color:gray>Currency
     ^ EUR                                            ^
-    [ Создать заказ ]
+    [ Create order ]
   }
   {^ "Record delivery"
-    <b>Выберите, что пришло
-    [ ● Всё сразу ]   (selected marker)
-    [ ○ Сахар — осталось 20 шт. (заказано: 30 шт.) ]
-    <color:gray>Куда положить?
-    ^ Входящие                               ^
-    <color:gray>Сколько пришло? (шт.)  (when a line is selected)
-    " Пусто — всё количество по строке  "
-    Дополнительно  ›
-    <color:gray>Партия; Срок годности (date picker); Серийный №
-    [ Записать поступление ]
+    <b>Choose what arrived
+    [ ● Everything at once ]   (selected marker)
+    [ ○ Sugar — left 20 pcs (ordered: 30 pcs) ]
+    <color:gray>Where to put it?
+    ^ Inbox                                          ^
+    <color:gray>How much arrived? (pcs)  (when a line is selected)
+    " Leave blank for all of this line               "
+    Optional details  ›
+    <color:gray>Batch (optional); Expiry date (date picker); Serial (optional)
+    [ Record delivery ]
   } | {^ "Rules"
     • Order page shows date caption, status heading, total in title
     style, supplier and lines with item units; refreshes on event change;
     closed orders hide the action block.
     • Pay: paying-account picker (asset/liability only), order total
-    shown («Сумма заказа: …»), blank pays all remaining,
-    Другая сумма is collapsed and its amount caption shows the
-    currency; validates amount and marks fields.
+    shown («Order total: …»), blank pays all remaining, Another amount
+    is collapsed and its amount caption shows the currency; validates
+    amount and marks fields.
     • Deliver: radio-style markers ● / ○ make the selected choice
-    clear without relying on colour; Всё сразу is default; choosing
-    a line reveals quantity with the line's unit (blank = all of that
-    line); batch, expiry date picker and serial are collapsed under
-    Дополнительно; place defaults to inbox; works for one or
-    many lines.
+    clear without relying on colour; Everything at once is default;
+    choosing a line reveals quantity with the line's unit (blank = all of
+    that line); batch, expiry date picker and serial are collapsed under
+    Optional details; place defaults to inbox; works for one or many lines.
     • Cancel asks with a danger confirm card and a plain explanation,
     records the cancel and returns to Shopping.
     • Every success flashes at the top of the next page; failures show

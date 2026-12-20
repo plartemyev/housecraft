@@ -18,7 +18,7 @@
     "The SVG files are committed because GitHub does not render PlantUML itself. The diagrams are single-page files under the 4096 px PlantUML limit; keep them so when extending the model."
   ],
   "snapshot_intro": [
-    "**Four bottom destinations**, not eight equal tabs: **Запасы** (Stock), **Купить** (Shop), **Деньги** (Money), **Ещё** (More). The bar is 64 dp high with 13 dp labels, active destination highlighted, and 48+ dp touch targets. Each page has a 23 dp title in a fixed header; detail pages add a 48 dp back arrow and Android Back or Escape closes an open dialog first, then pops a small page stack over the current tab root. Switching a destination resets the stack to its root.",
+    "**Four bottom destinations**, not eight equal tabs: **Stock**, **Shop**, **Money**, **More**. The bar is 64 dp high with 13 dp labels, active destination highlighted, and 48+ dp touch targets. Each page has a 23 dp title in a fixed header; detail pages add a 48 dp back arrow and Android Back or Escape closes an open dialog first, then pops a small page stack over the current tab root. Switching a destination resets the stack to its root.",
     "The interface is task-based and speaks household language (Russian and English catalogs; dates and money through ICU4C). Internal names — kinds, lots, order ids, line ids, device ids, state paths — are not shown in the primary flow."
   ],
   "destinations": [
@@ -26,7 +26,6 @@
       "id": "stock",
       "enum": "TAB_STOCK",
       "label_key": "nav.stock",
-      "name": "Stock",
       "root": "stock.root",
       "pages": [
         "stock.root",
@@ -38,7 +37,6 @@
       "id": "shop",
       "enum": "TAB_SHOP",
       "label_key": "nav.shop",
-      "name": "Shop",
       "root": "shop.root",
       "pages": [
         "shop.root",
@@ -57,7 +55,6 @@
       "id": "money",
       "enum": "TAB_MONEY",
       "label_key": "nav.money",
-      "name": "Money",
       "root": "money.root",
       "pages": [
         "money.root",
@@ -70,7 +67,6 @@
       "id": "more",
       "enum": "TAB_MORE",
       "label_key": "nav.more",
-      "name": "More",
       "root": "more.root",
       "pages": [
         "more.root",
@@ -846,7 +842,7 @@
     },
     {
       "title": "Language",
-      "text": "Language is the More menu card showing the current language («Сейчас: Русский»); tapping it toggles Russian/English immediately and rebuilds the current page in place. Saved purchase draft/preferences survive. No form text is kept hidden across tabs: pages are built lazily when shown."
+      "text": "Language is the More menu card showing the current language («Now: English»); tapping it toggles English/Russian immediately and rebuilds the current page in place. Saved purchase draft/preferences survive. No form text is kept hidden across tabs: pages are built lazily when shown."
     },
     {
       "title": "Refresh",
@@ -867,7 +863,7 @@
       "area": "Shell and navigation",
       "title": "Housecraft UI — shell and navigation (v3, 2026-12-21)",
       "header": "four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)",
-      "footer": "Bottom destinations: Запасы · Купить · Деньги · Ещё (Stock · Shop · Money · More)",
+      "footer": "Bottom destinations: Stock · Shop · Money · More",
       "rows": [
         [
           {
@@ -875,28 +871,28 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Запасы"
+                "text": "Stock"
               },
               {
                 "t": "field",
-                "text": "Найти товар",
+                "text": "Search an item",
                 "w": 46
               },
               {
                 "t": "card",
-                "title": "Список товаров",
+                "title": "Stock list",
                 "lines": [
                   {
                     "t": "text",
-                    "text": "Дрель — 0 шт. · Нет в наличии"
+                    "text": "Cordless drill — 0 pcs · Not in stock"
                   },
                   {
                     "t": "text",
-                    "text": "Мука — 500 г · Входящие"
+                    "text": "Flour — 500 g · Inbox"
                   },
                   {
                     "t": "text",
-                    "text": "Мыло — 5 шт. · Входящие и ещё 1"
+                    "text": "Soap — 5 pcs · Inbox and 1 more"
                   }
                 ]
               },
@@ -907,10 +903,10 @@
               {
                 "t": "tabs",
                 "items": [
-                  "Запасы",
-                  "Купить",
-                  "Деньги",
-                  "Ещё"
+                  "Stock",
+                  "Shop",
+                  "Money",
+                  "More"
                 ],
                 "active": 0
               }
@@ -945,7 +941,7 @@
               },
               {
                 "t": "prose",
-                "text": "• Language is toggled by the More menu card that shows the current language («Сейчас: Русский»); tapping it switches immediately and rebuilds the current page in place, keeping the purchase draft and preferences."
+                "text": "• Language is toggled by the More menu card that shows the current language («Now: English»); tapping it switches immediately and rebuilds the current page in place, keeping the purchase draft and preferences."
               },
               {
                 "t": "prose",
@@ -976,28 +972,28 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Запасы"
+                "text": "Stock"
               },
               {
                 "t": "field",
-                "text": "Найти товар",
+                "text": "Search an item",
                 "w": 46
               },
               {
                 "t": "card",
-                "title": "Список товаров",
+                "title": "Stock list",
                 "lines": [
                   {
                     "t": "text",
-                    "text": "Дрель — 0 шт. · Нет в наличии"
+                    "text": "Cordless drill — 0 pcs · Not in stock"
                   },
                   {
                     "t": "text",
-                    "text": "Мука — 500 г · Входящие"
+                    "text": "Flour — 500 g · Inbox"
                   },
                   {
                     "t": "text",
-                    "text": "Мыло — 5 шт. · Входящие и ещё 1"
+                    "text": "Soap — 5 pcs · Inbox and 1 more"
                   }
                 ]
               },
@@ -1008,27 +1004,27 @@
             ]
           },
           {
-            "title": "Item page (Мыло)",
+            "title": "Item page (Soap)",
             "lines": [
               {
                 "t": "muted",
-                "text": "←  Мыло"
+                "text": "←  Soap"
               },
               {
                 "t": "muted",
-                "text": "Сколько есть дома"
+                "text": "How much is at home"
               },
               {
                 "t": "heading",
-                "text": "5 шт."
+                "text": "5 pcs"
               },
               {
                 "t": "text",
-                "text": "Входящие — 2 шт."
+                "text": "Inbox — 2 pcs"
               },
               {
                 "t": "text",
-                "text": "Кладовая — 3 шт."
+                "text": "Pantry — 3 pcs"
               },
               {
                 "t": "divider"
@@ -1036,79 +1032,79 @@
               {
                 "t": "buttons",
                 "items": [
-                  "Пересчитать",
-                  "Списать"
+                  "Recount",
+                  "Used / wrote off"
                 ]
               },
               {
                 "t": "buttons",
                 "items": [
-                  "Добавить",
-                  "Переложить"
+                  "Received",
+                  "Move"
                 ]
               },
               {
                 "t": "button",
-                "text": "Купить ещё",
+                "text": "Buy more",
                 "after": "(secondary)"
               },
               {
                 "t": "text",
-                "text": "Дополнительно  ›"
+                "text": "Optional details  ›"
               }
             ]
           }
         ],
         [
           {
-            "title": "Operation page (Списать shown)",
+            "title": "Operation page (Used / wrote off shown)",
             "lines": [
               {
                 "t": "muted",
-                "text": "Товар"
+                "text": "Item"
               },
               {
                 "t": "heading",
-                "text": "Мыло"
+                "text": "Soap"
               },
               {
                 "t": "muted",
-                "text": "Есть дома: 5 шт. — Входящие: 2 шт. · Кладовая: 3 шт."
+                "text": "At home: 5 pcs — Inbox: 2 pcs · Pantry: 3 pcs"
               },
               {
                 "t": "muted",
-                "text": "Где?"
+                "text": "Where?"
               },
               {
                 "t": "select",
-                "text": "Входящие",
+                "text": "Inbox",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Сколько? (шт.)"
+                "text": "How much? (pcs)"
               },
               {
                 "t": "field",
-                "text": "например, 2",
+                "text": "e.g. 2",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Партия (не обязательно)"
+                "text": "Batch (optional)"
               },
               {
                 "t": "select",
-                "text": "Без партии",
+                "text": "No batch",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Причина"
+                "text": "Reason"
               },
               {
                 "t": "select",
-                "text": "Израсходовано",
+                "text": "Used up",
                 "w": 48
               },
               {
@@ -1116,7 +1112,7 @@
               },
               {
                 "t": "button",
-                "text": "Сохранить",
+                "text": "Save",
                 "after": "(fixed footer)"
               },
               {
@@ -1134,17 +1130,17 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Списать со склада?"
+                    "text": "Write off stock?"
                   },
                   {
                     "t": "prose",
-                    "text": "Списать 3 шт. товара «Мыло»? Сейчас здесь 2 шт.; остаток станет отрицательным (-1 шт.)."
+                    "text": "Write off 3 pcs of Soap? There 2 pcs here now; the balance will become negative (-1 pcs)."
                   },
                   {
                     "t": "buttons",
                     "items": [
-                      "Отмена",
-                      "Да, списать"
+                      "Cancel",
+                      "Yes, write off"
                     ],
                     "after": "(red danger)"
                   }
@@ -1168,7 +1164,7 @@
               },
               {
                 "t": "prose",
-                "text": "• Operation forms show an At home stock summary, prefill the first place, put the item unit in the quantity caption, and label lots/units by batch, expiry, serial, status and place (never Партия 1 / Вещь 1). No lots/units hides Save."
+                "text": "• Operation forms show an At home stock summary, prefill the first place, put the item unit in the quantity caption, and label lots/units by batch, expiry, serial, status and place (never Batch 1 / Item 1). No lots/units hides Save."
               },
               {
                 "t": "prose",
@@ -1199,47 +1195,47 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Купить"
+                "text": "Shop"
               },
               {
                 "t": "button",
-                "text": "Записать покупку"
+                "text": "Record a purchase"
               },
               {
                 "t": "card",
-                "title": "Что купить",
+                "title": "Shopping list",
                 "lines": [
                   {
                     "t": "muted",
-                    "text": "Список покупок пуст."
+                    "text": "The shopping list is empty."
                   },
                   {
                     "t": "button",
-                    "text": "Добавить в список"
+                    "text": "Add to the list"
                   }
                 ]
               },
               {
                 "t": "card",
-                "title": "В пути",
+                "title": "On the way",
                 "lines": [
                   {
                     "t": "text",
-                    "text": "Сахар × 30 шт."
+                    "text": "Sugar × 30 pcs"
                   },
                   {
                     "t": "text",
-                    "text": "20.12.2026 · Пришло частично · 3,00 EUR"
+                    "text": "12/20/26 · Part of it has arrived · EUR 3.00"
                   },
                   {
                     "t": "button",
-                    "text": "Новый заказ"
+                    "text": "New order"
                   }
                 ]
               },
               {
                 "t": "text",
-                "text": "История заказов  ›"
+                "text": "Order history  ›"
               }
             ]
           },
@@ -1248,35 +1244,35 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Что нужно купить"
+                "text": "Wanted item"
               },
               {
                 "t": "heading",
-                "text": "Мука"
+                "text": "Flour"
               },
               {
                 "t": "text",
-                "text": "Количество: 2 г · Нужно купить"
+                "text": "Quantity: 2 g · Wanted"
               },
               {
                 "t": "text",
-                "text": "Нужно к 25.12.2026"
+                "text": "Needed by 12/25/26"
               },
               {
                 "t": "button",
-                "text": "Купить"
+                "text": "I bought it"
               },
               {
                 "t": "button",
-                "text": "Отметить «заказано»"
+                "text": "Mark as ordered"
               },
               {
                 "t": "button",
-                "text": "Уже есть"
+                "text": "Already have it"
               },
               {
                 "t": "button",
-                "text": "Убрать из списка"
+                "text": "Remove from the list"
               }
             ]
           }
@@ -1287,16 +1283,16 @@
             "lines": [
               {
                 "t": "muted",
-                "text": "Товар"
+                "text": "Item"
               },
               {
                 "t": "select",
-                "text": "Мука",
+                "text": "Flour",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Количество (г)"
+                "text": "Quantity (g)"
               },
               {
                 "t": "field",
@@ -1305,20 +1301,20 @@
               },
               {
                 "t": "muted",
-                "text": "Нужно к дате (не обязательно)"
+                "text": "Needed by (optional)"
               },
               {
                 "t": "select",
-                "text": "Без даты",
+                "text": "No date",
                 "w": 48
               },
               {
                 "t": "text",
-                "text": "[ 20 ] [ Декабрь ] [ 2026 ]   (days clamped to the month)"
+                "text": "[ 20 ] [ December ] [ 2026 ]   (days clamped to the month)"
               },
               {
                 "t": "button",
-                "text": "Добавить в список"
+                "text": "Add to the list"
               }
             ]
           },
@@ -1331,7 +1327,7 @@
               },
               {
                 "t": "prose",
-                "text": "• A dated wish keeps its status and shows the date («Нужно купить · к 25.12.2026»); an undated wish shows the status only; quantities carry units."
+                "text": "• A dated wish keeps its status and shows the date («Wanted · by 12/25/26»); an undated wish shows the status only; quantities carry units."
               },
               {
                 "t": "prose",
@@ -1362,7 +1358,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Покупка"
+                "text": "Purchase"
               },
               {
                 "t": "card",
@@ -1374,7 +1370,7 @@
                   },
                   {
                     "t": "select",
-                    "text": "Банк",
+                    "text": "Bank",
                     "w": 48
                   },
                   {
@@ -1383,7 +1379,7 @@
                   },
                   {
                     "t": "select",
-                    "text": "Продукты",
+                    "text": "Groceries",
                     "w": 48
                   },
                   {
@@ -1392,7 +1388,7 @@
                   },
                   {
                     "t": "select",
-                    "text": "Входящие",
+                    "text": "Inbox",
                     "w": 48
                   }
                 ]
@@ -1403,39 +1399,39 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Корзина"
+                    "text": "Shopping basket"
                   },
                   {
                     "t": "text",
-                    "text": "Мыло — 1 шт.                         [ Убрать ]"
+                    "text": "Soap — 1 pcs                         [ Remove ]"
                   },
                   {
                     "t": "text",
-                    "text": "100,50 EUR"
+                    "text": "EUR 100.50"
                   },
                   {
                     "t": "heading",
-                    "text": "Итого: 100,50 EUR"
+                    "text": "Total: EUR 100.50"
                   }
                 ]
               },
               {
                 "t": "text",
-                "text": "Вставить списком  ›"
+                "text": "Paste as lines  ›"
               },
               {
                 "t": "divider"
               },
               {
                 "t": "button",
-                "text": "Проверить покупку",
+                "text": "Review the purchase",
                 "after": "(fixed footer)"
               },
               {
                 "t": "buttons",
                 "items": [
-                  "Добавить товар",
-                  "Очистить корзину"
+                  "Add an item",
+                  "Clear the basket"
                 ]
               }
             ]
@@ -1449,7 +1445,7 @@
               },
               {
                 "t": "select",
-                "text": "Мука",
+                "text": "Flour",
                 "w": 48
               },
               {
@@ -1458,17 +1454,17 @@
                 "lines": [
                   {
                     "t": "text",
-                    "text": "[ Мука ]"
+                    "text": "[ Flour ]"
                   },
                   {
                     "t": "text",
-                    "text": "[ Add «тест» ]  (when nothing matches)"
+                    "text": "[ Add “test” ]  (when nothing matches)"
                   }
                 ]
               },
               {
                 "t": "muted",
-                "text": "Quantity (г)   (unit of the chosen item)"
+                "text": "Quantity (g)   (unit of the chosen item)"
               },
               {
                 "t": "field",
@@ -1501,19 +1497,19 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Проверьте покупку"
+                "text": "Check the purchase"
               },
               {
                 "t": "heading",
-                "text": "Что будет записано"
+                "text": "What will be recorded"
               },
               {
                 "t": "text",
-                "text": "Мука — 1 г × 120,50 EUR"
+                "text": "Flour — 1 g × EUR 120.50"
               },
               {
                 "t": "heading",
-                "text": "Итого: 120,50 EUR"
+                "text": "Total: EUR 120.50"
               },
               {
                 "t": "muted",
@@ -1521,7 +1517,7 @@
               },
               {
                 "t": "text",
-                "text": "Банк"
+                "text": "Bank"
               },
               {
                 "t": "muted",
@@ -1529,7 +1525,7 @@
               },
               {
                 "t": "text",
-                "text": "Продукты"
+                "text": "Groceries"
               },
               {
                 "t": "muted",
@@ -1537,15 +1533,15 @@
               },
               {
                 "t": "text",
-                "text": "Входящие"
+                "text": "Inbox"
               },
               {
                 "t": "button",
-                "text": "Хватит ли денег?"
+                "text": "Will there be enough money?"
               },
               {
                 "t": "button",
-                "text": "Подтвердить покупку"
+                "text": "Confirm purchase"
               }
             ]
           },
@@ -1601,38 +1597,38 @@
             "lines": [
               {
                 "t": "muted",
-                "text": "←  Заказ"
+                "text": "←  Order"
               },
               {
                 "t": "muted",
-                "text": "О заказе"
+                "text": "Order details"
               },
               {
                 "t": "text",
-                "text": "20.12.2026"
+                "text": "12/20/26"
               },
               {
                 "t": "heading",
-                "text": "Пришло частично"
+                "text": "Part of it has arrived"
               },
               {
                 "t": "heading",
-                "text": "3,00 EUR"
+                "text": "EUR 3.00"
               },
               {
                 "t": "text",
-                "text": "Сахар — 30 шт. (пришло: 10 шт.) · 3,00 EUR"
+                "text": "Sugar — 30 pcs (arrived: 10 pcs) · EUR 3.00"
               },
               {
                 "t": "buttons",
                 "items": [
-                  "Оплатить",
-                  "Поступление"
+                  "Pay",
+                  "Receive"
                 ]
               },
               {
                 "t": "button",
-                "text": "Отменить заказ",
+                "text": "Cancel order",
                 "after": "(danger)"
               }
             ]
@@ -1646,12 +1642,12 @@
               },
               {
                 "t": "select",
-                "text": "Мука",
+                "text": "Flour",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Quantity (г)"
+                "text": "Quantity (g)"
               },
               {
                 "t": "field",
@@ -1673,7 +1669,7 @@
               },
               {
                 "t": "select",
-                "text": "Продукты",
+                "text": "Groceries",
                 "w": 48
               },
               {
@@ -1687,7 +1683,7 @@
               },
               {
                 "t": "button",
-                "text": "Создать заказ"
+                "text": "Create order"
               }
             ]
           }
@@ -1698,46 +1694,46 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Выберите, что пришло"
+                "text": "Choose what arrived"
               },
               {
                 "t": "button",
-                "text": "● Всё сразу",
+                "text": "● Everything at once",
                 "after": "(selected marker)"
               },
               {
                 "t": "button",
-                "text": "○ Сахар — осталось 20 шт. (заказано: 30 шт.)"
+                "text": "○ Sugar — left 20 pcs (ordered: 30 pcs)"
               },
               {
                 "t": "muted",
-                "text": "Куда положить?"
+                "text": "Where to put it?"
               },
               {
                 "t": "select",
-                "text": "Входящие",
+                "text": "Inbox",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Сколько пришло? (шт.)  (when a line is selected)"
+                "text": "How much arrived? (pcs)  (when a line is selected)"
               },
               {
                 "t": "field",
-                "text": "Пусто — всё количество по строке",
+                "text": "Leave blank for all of this line",
                 "w": 48
               },
               {
                 "t": "text",
-                "text": "Дополнительно  ›"
+                "text": "Optional details  ›"
               },
               {
                 "t": "muted",
-                "text": "Партия; Срок годности (date picker); Серийный №"
+                "text": "Batch (optional); Expiry date (date picker); Serial (optional)"
               },
               {
                 "t": "button",
-                "text": "Записать поступление"
+                "text": "Record delivery"
               }
             ]
           },
@@ -1750,11 +1746,11 @@
               },
               {
                 "t": "prose",
-                "text": "• Pay: paying-account picker (asset/liability only), order total shown («Сумма заказа: …»), blank pays all remaining, Другая сумма is collapsed and its amount caption shows the currency; validates amount and marks fields."
+                "text": "• Pay: paying-account picker (asset/liability only), order total shown («Order total: …»), blank pays all remaining, Another amount is collapsed and its amount caption shows the currency; validates amount and marks fields."
               },
               {
                 "t": "prose",
-                "text": "• Deliver: radio-style markers ● / ○ make the selected choice clear without relying on colour; Всё сразу is default; choosing a line reveals quantity with the line's unit (blank = all of that line); batch, expiry date picker and serial are collapsed under Дополнительно; place defaults to inbox; works for one or many lines."
+                "text": "• Deliver: radio-style markers ● / ○ make the selected choice clear without relying on colour; Everything at once is default; choosing a line reveals quantity with the line's unit (blank = all of that line); batch, expiry date picker and serial are collapsed under Optional details; place defaults to inbox; works for one or many lines."
               },
               {
                 "t": "prose",
@@ -1781,7 +1777,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Деньги"
+                "text": "Money"
               },
               {
                 "t": "card",
@@ -1789,43 +1785,43 @@
                 "lines": [
                   {
                     "t": "muted",
-                    "text": "Свободно сейчас"
+                    "text": "Available now"
                   },
                   {
                     "t": "heading",
-                    "text": "480,80 EUR"
+                    "text": "EUR 480.80"
                   },
                   {
                     "t": "muted",
-                    "text": "Оплачено, ждём доставку"
+                    "text": "Paid, waiting for delivery"
                   },
                   {
                     "t": "heading",
-                    "text": "2,00 EUR"
+                    "text": "EUR 2.00"
                   },
                   {
                     "t": "muted",
-                    "text": "Деньги за заказы, которые ещё не пришли."
+                    "text": "Money already paid for orders that have not arrived yet."
                   },
                   {
                     "t": "text",
-                    "text": "Открытых заказов: 1"
+                    "text": "Open orders: 1"
                   },
                   {
                     "t": "text",
-                    "text": "Самый старый — 20.12.2026 (1 дн.)"
+                    "text": "Oldest — 12/20/26 (1 d)"
                   },
                   {
                     "t": "text",
-                    "text": "Курсы на 21.12.2026"
+                    "text": "Rates at 12/21/26"
                   },
                   {
                     "t": "orange",
-                    "text": "Не для всех валют есть курс"
+                    "text": "No rate for some currencies"
                   },
                   {
                     "t": "button",
-                    "text": "Задать курс"
+                    "text": "Set rate"
                   }
                 ]
               },
@@ -1835,23 +1831,23 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Счета"
+                    "text": "Accounts"
                   },
                   {
                     "t": "text",
-                    "text": "Банк                                       0,00 EUR"
+                    "text": "Bank                                       EUR 0.00"
                   },
                   {
                     "t": "text",
-                    "text": "Банк, доллары                              0,00 USD"
+                    "text": "Bank, dollars                              USD 0.00"
                   },
                   {
                     "t": "text",
-                    "text": "Наличные                                 480,80 EUR"
+                    "text": "Cash                                       EUR 480.80"
                   },
                   {
                     "t": "button",
-                    "text": "Показать ещё (N)",
+                    "text": "Show more (N)",
                     "after": "(only when more exist)"
                   }
                 ]
@@ -1862,49 +1858,49 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Последние траты"
+                    "text": "Recent spending"
                   },
                   {
                     "t": "text",
-                    "text": "Заказ"
+                    "text": "Order"
                   },
                   {
                     "t": "text",
-                    "text": "20.12.2026                                 1,20 EUR"
+                    "text": "12/20/26                                  EUR 1.20"
                   },
                   {
                     "t": "text",
-                    "text": "Доставка"
+                    "text": "Delivery"
                   },
                   {
                     "t": "text",
-                    "text": "20.12.2026                                 1,20 EUR"
+                    "text": "12/20/26                                  EUR 1.20"
                   },
                   {
                     "t": "button",
-                    "text": "Показать ещё (N)",
+                    "text": "Show more (N)",
                     "after": "(only when more exist)"
                   }
                 ]
               },
               {
                 "t": "button",
-                "text": "Добавить счёт"
+                "text": "Add an account"
               },
               {
                 "t": "text",
-                "text": "Ещё операции  ›"
+                "text": "More operations  ›"
               },
               {
                 "t": "buttons",
                 "items": [
-                  "Перевод",
-                  "Курс валют"
+                  "Transfer",
+                  "Exchange rate"
                 ]
               },
               {
                 "t": "button",
-                "text": "Хватит ли денег?"
+                "text": "Will there be enough money?"
               }
             ]
           },
@@ -1929,23 +1925,23 @@
               },
               {
                 "t": "prose",
-                "text": "• Transaction origins are localized (Заказ, Доставка, Перевод, Операция) or show the supplier; never raw wire words. Rows are right-aligned amount with a date caption."
+                "text": "• Transaction origins are localized (Order, Delivery, Transfer, Transaction) or show the supplier; never raw wire words. Rows are right-aligned amount with a date caption."
               },
               {
                 "t": "prose",
-                "text": "• Показать ещё (N) expands accounts or transactions in place; no dead «… ещё» captions."
+                "text": "• Show more (N) expands accounts or transactions in place; no dead «… more» captions."
               },
               {
                 "t": "prose",
-                "text": "• The missing-rate warning offers Задать курс directly."
+                "text": "• The missing-rate warning offers Set rate directly."
               },
               {
                 "t": "prose",
-                "text": "• Ещё операции is collapsed by default: Transfer, Exchange rate and What-if are secondary pages with the same back arrow and inline status."
+                "text": "• More operations is collapsed by default: Transfer, Exchange rate and What-if are secondary pages with the same back arrow and inline status."
               },
               {
                 "t": "prose",
-                "text": "• Accounts and categories screen splits user accounts and expense categories into two sections with right-aligned balances; add form is titled Добавить счёт или категорию."
+                "text": "• Accounts and categories screen splits user accounts and expense categories into two sections with right-aligned balances; add form is titled Add an account or category."
               }
             ]
           }
@@ -1956,38 +1952,38 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Хватит ли денег?"
+                "text": "Will there be enough money?"
               },
               {
                 "t": "muted",
-                "text": "С какого счёта считать?"
+                "text": "Which account to count from?"
               },
               {
                 "t": "select",
-                "text": "Банк",
+                "text": "Bank",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Сумма"
+                "text": "Amount"
               },
               {
                 "t": "field",
-                "text": "100,50",
+                "text": "100.50",
                 "w": 48
               },
               {
                 "t": "muted",
-                "text": "Повтор"
+                "text": "Recurrence"
               },
               {
                 "t": "select",
-                "text": "Один раз",
+                "text": "Once",
                 "w": 48
               },
               {
                 "t": "button",
-                "text": "Предпросмотр"
+                "text": "Preview"
               },
               {
                 "t": "card",
@@ -1995,32 +1991,32 @@
                 "lines": [
                   {
                     "t": "muted",
-                    "text": "Что будет, если купить"
+                    "text": "What happens if you buy it"
                   },
                   {
                     "t": "heading",
-                    "text": "Денег хватит",
+                    "text": "There is enough money",
                     "color": "green"
                   },
                   {
                     "t": "text",
-                    "text": "В первый месяц: 100,50 EUR"
+                    "text": "In the first month: EUR 100.50"
                   },
                   {
                     "t": "text",
-                    "text": "За год: 100,50 EUR"
+                    "text": "Over a year: EUR 100.50"
                   },
                   {
                     "t": "muted",
-                    "text": "1 мес. — потрачено 100,50 EUR"
+                    "text": "1 mo — spent EUR 100.50"
                   },
                   {
                     "t": "muted",
-                    "text": "остаток 380,30 EUR"
+                    "text": "balance EUR 380.30"
                   },
                   {
                     "t": "muted",
-                    "text": "без покупки: 480,80 EUR"
+                    "text": "without it: EUR 480.80"
                   },
                   {
                     "t": "muted",
@@ -2035,7 +2031,7 @@
             "lines": [
               {
                 "t": "prose",
-                "text": "Exchange rate: Base, Quote, Rate (e.g. 92,50); [ Set rate ], inline status."
+                "text": "Exchange rate: Base, Quote, Rate (e.g. 92.50); [ Set rate ], inline status."
               },
               {
                 "t": "prose",
@@ -2043,7 +2039,7 @@
               },
               {
                 "t": "prose",
-                "text": "What-if from purchase review opens with amount and account prefilled; verdict is a coloured heading (Денег хватит green / Денег не хватит: через N мес. … red) above short lines."
+                "text": "What-if from purchase review opens with amount and account prefilled; verdict is a coloured heading (There is enough money green / Not enough money: in N months … red) above short lines."
               }
             ]
           }
@@ -2062,7 +2058,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Ещё"
+                "text": "More"
               },
               {
                 "t": "orange",
@@ -2089,35 +2085,35 @@
                 "lines": [
                   {
                     "t": "text",
-                    "text": "[ Семья и устройства              › ]"
+                    "text": "[ Family and devices              › ]"
                   },
                   {
                     "t": "muted",
-                    "text": "Ищем другие телефоны"
+                    "text": "Looking for other phones"
                   },
                   {
                     "t": "text",
-                    "text": "[ Товары и места                  › ]"
+                    "text": "[ Items and places                  › ]"
                   },
                   {
                     "t": "muted",
-                    "text": "Названия товаров, места хранения и этикетки."
+                    "text": "Names, storage places and labels."
                   },
                   {
                     "t": "text",
-                    "text": "[ Счета и категории               › ]"
+                    "text": "[ Accounts and categories           › ]"
                   },
                   {
                     "t": "muted",
-                    "text": "Где лежат деньги и на что они тратятся."
+                    "text": "Where money is kept and what it is spent on."
                   },
                   {
                     "t": "text",
-                    "text": "[ Язык                            › ]"
+                    "text": "[ Language                          › ]"
                   },
                   {
                     "t": "muted",
-                    "text": "Сейчас: Русский"
+                    "text": "Now: English"
                   }
                 ]
               }
@@ -2132,7 +2128,7 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Начните с настройки дома"
+                    "text": "Start with your home"
                   },
                   {
                     "t": "prose",
@@ -2140,7 +2136,7 @@
                   },
                   {
                     "t": "button",
-                    "text": "Настроить"
+                    "text": "Set up"
                   },
                   {
                     "t": "muted",
@@ -2154,7 +2150,7 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Настройка дома"
+                    "text": "Setting up the home"
                   },
                   {
                     "t": "muted",
@@ -2162,7 +2158,7 @@
                   },
                   {
                     "t": "field",
-                    "text": "RUB",
+                    "text": "USD",
                     "w": 48
                   },
                   {
@@ -2171,7 +2167,7 @@
                   },
                   {
                     "t": "field",
-                    "text": "Наличные",
+                    "text": "Cash",
                     "w": 48
                   },
                   {
@@ -2180,12 +2176,12 @@
                   },
                   {
                     "t": "field",
-                    "text": "Продукты",
+                    "text": "Groceries",
                     "w": 48
                   },
                   {
                     "t": "button",
-                    "text": "Начать"
+                    "text": "Start"
                   }
                 ]
               },
@@ -2202,43 +2198,43 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Счета и категории"
+                "text": "Accounts and categories"
               },
               {
                 "t": "heading",
-                "text": "Счета"
+                "text": "Accounts"
               },
               {
                 "t": "text",
-                "text": "Банк                                         0,00 EUR"
+                "text": "Bank                                         EUR 0.00"
               },
               {
                 "t": "text",
-                "text": "Банк, доллары                                0,00 USD"
+                "text": "Bank, dollars                                USD 0.00"
               },
               {
                 "t": "text",
-                "text": "Наличные                                   480,80 EUR"
+                "text": "Cash                                         EUR 480.80"
               },
               {
                 "t": "heading",
-                "text": "Категории расходов"
+                "text": "Spending categories"
               },
               {
                 "t": "text",
-                "text": "Продукты                                    12,70 EUR"
+                "text": "Groceries                                    EUR 12.70"
               },
               {
                 "t": "text",
-                "text": "Продукты, доллары                            0,00 USD"
+                "text": "Groceries, dollars                           USD 0.00"
               },
               {
                 "t": "text",
-                "text": "Хозяйство                                    4,50 EUR"
+                "text": "Household                                    EUR 4.50"
               },
               {
                 "t": "button",
-                "text": "Показать ещё (N)",
+                "text": "Show more (N)",
                 "after": "(only when more exist)"
               },
               {
@@ -2247,11 +2243,11 @@
                 "lines": [
                   {
                     "t": "heading",
-                    "text": "Добавить счёт или категорию"
+                    "text": "Add an account or category"
                   },
                   {
                     "t": "muted",
-                    "text": "Название"
+                    "text": "Name"
                   },
                   {
                     "t": "field",
@@ -2260,25 +2256,25 @@
                   },
                   {
                     "t": "muted",
-                    "text": "Что это?"
+                    "text": "What is it for?"
                   },
                   {
                     "t": "select",
-                    "text": "Кошелёк или счёт",
+                    "text": "Wallet or bank account",
                     "w": 48
                   },
                   {
                     "t": "muted",
-                    "text": "Валюта"
+                    "text": "Currency (e.g. RUB)"
                   },
                   {
                     "t": "select",
-                    "text": "RUB",
+                    "text": "EUR",
                     "w": 48
                   },
                   {
                     "t": "button",
-                    "text": "Добавить"
+                    "text": "Add"
                   }
                 ]
               }
@@ -2289,39 +2285,39 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Товары и места"
+                "text": "Items and places"
               },
               {
                 "t": "prose",
-                "text": "Редкие изменения: новые товары, места, объединение одинаковых названий и этикетки."
+                "text": "Rare changes: new items, places, merging duplicates and labels. Everything here is optional details."
               },
               {
                 "t": "text",
-                "text": "Добавить товар  ›"
+                "text": "Add a new item  ›"
               },
               {
                 "t": "muted",
-                "text": "Name; base unit dropdown (грамм, килограмм, миллилитр, литр, штука; piece default); tracking dropdown (Просто количество / Партиями (со сроком) / Поштучно / Партиями и поштучно); [ Добавить товар ]."
+                "text": "Name; base unit dropdown (gram, kilogram, millilitre, litre, piece; piece default); tracking dropdown (Just a quantity / Batches with an expiry date / Each item separately / Batches and separate items); [ Add item ]."
               },
               {
                 "t": "text",
-                "text": "Добавить место  ›"
+                "text": "Add a place  ›"
               },
               {
                 "t": "muted",
-                "text": "Name; parent picker; localized Type and Environment dropdowns; Для чего место? (Обычное место / Сюда класть новые покупки); optional short code (auto generated when blank); [ Добавить место ]."
+                "text": "Name; parent picker; localized Type and Environment dropdowns; What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ]."
               },
               {
                 "t": "text",
-                "text": "Объединить  ›"
+                "text": "Merge  ›"
               },
               {
                 "t": "muted",
-                "text": "Survivor picker; picker + Add to merge; selected list label; [ Объединить товары ] opens a danger confirmation card (names and stock move to survivor)."
+                "text": "Survivor picker; picker + Add to merge; selected list label; [ Merge items ] opens a danger confirmation card (names and stock move to survivor)."
               },
               {
                 "t": "text",
-                "text": "Метка места  ›"
+                "text": "Location label  ›"
               },
               {
                 "t": "muted",
@@ -2348,7 +2344,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Семья и устройства"
+                "text": "Family and devices"
               },
               {
                 "t": "card",
@@ -2356,7 +2352,7 @@
                 "lines": [
                   {
                     "t": "text",
-                    "text": "Ищем другие телефоны"
+                    "text": "Looking for other phones"
                   },
                   {
                     "t": "prose",
@@ -2364,11 +2360,11 @@
                   },
                   {
                     "t": "muted",
-                    "text": "Подключённые телефоны  (when known)"
+                    "text": "Connected phones  (when known)"
                   },
                   {
                     "t": "text",
-                    "text": "a1b2c3d4 · 5 минут назад"
+                    "text": "a1b2c3d4 · 5 minutes ago"
                   }
                 ]
               },
@@ -2378,23 +2374,23 @@
               },
               {
                 "t": "button",
-                "text": "Подключить телефон"
+                "text": "Connect a phone"
               },
               {
                 "t": "button",
-                "text": "Резервная копия"
+                "text": "Backup"
               },
               {
                 "t": "button",
-                "text": "Проверить конфликты"
+                "text": "Check for conflicts"
               },
               {
                 "t": "text",
-                "text": "Телефон не находится  ›"
+                "text": "The phone cannot be found  ›"
               },
               {
                 "t": "text",
-                "text": "Диагностика  ›"
+                "text": "Diagnostics  ›"
               }
             ]
           },
@@ -2403,7 +2399,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Подключить телефон"
+                "text": "Connect a phone"
               },
               {
                 "t": "card",
@@ -2415,7 +2411,7 @@
                   },
                   {
                     "t": "text",
-                    "text": "Адрес этого устройства:"
+                    "text": "This device's address:"
                   },
                   {
                     "t": "text",
@@ -2427,15 +2423,15 @@
                   },
                   {
                     "t": "heading",
-                    "text": "Код: 847567"
+                    "text": "Code: 847567"
                   },
                   {
                     "t": "button",
-                    "text": "Показать код"
+                    "text": "Show code"
                   },
                   {
                     "t": "button",
-                    "text": "Отменить",
+                    "text": "Cancel",
                     "after": "(only after the code is open)"
                   }
                 ]
@@ -2446,16 +2442,16 @@
                 "lines": [
                   {
                     "t": "muted",
-                    "text": "Адрес другого телефона"
+                    "text": "Other phone's address"
                   },
                   {
                     "t": "field",
-                    "text": "например, 192.168.1.20",
+                    "text": "e.g. 192.168.1.20",
                     "w": 48
                   },
                   {
                     "t": "muted",
-                    "text": "Шестизначный код с другого телефона"
+                    "text": "Six-digit code from the other phone"
                   },
                   {
                     "t": "field",
@@ -2464,7 +2460,7 @@
                   },
                   {
                     "t": "button",
-                    "text": "Подключить"
+                    "text": "Connect"
                   }
                 ]
               },
@@ -2491,7 +2487,7 @@
             "lines": [
               {
                 "t": "heading",
-                "text": "Резервная копия"
+                "text": "Backup"
               },
               {
                 "t": "muted",
@@ -2511,7 +2507,7 @@
                   },
                   {
                     "t": "button",
-                    "text": "Сохранить копию"
+                    "text": "Save a copy"
                   },
                   {
                     "t": "muted",
@@ -2529,7 +2525,7 @@
                   },
                   {
                     "t": "button",
-                    "text": "Ежедневная копия: выкл"
+                    "text": "Daily backup: off"
                   },
                   {
                     "t": "muted",
@@ -2543,7 +2539,7 @@
                 "lines": [
                   {
                     "t": "button",
-                    "text": "Выбрать файл",
+                    "text": "Choose file",
                     "after": "(system document picker)"
                   },
                   {
@@ -2556,15 +2552,15 @@
                   },
                   {
                     "t": "text",
-                    "text": "Дополнительно  ›"
+                    "text": "Optional details  ›"
                   },
                   {
                     "t": "muted",
-                    "text": "Имя файла (fallback when no file was chosen; defaults to today's dated file)"
+                    "text": "File name (fallback when no file was chosen; defaults to today's dated file)"
                   },
                   {
                     "t": "button",
-                    "text": "Восстановить",
+                    "text": "Restore",
                     "after": "→ confirmation card"
                   }
                 ]
@@ -2629,7 +2625,7 @@
             "lines": [
               {
                 "t": "card",
-                "title": "Телефон не находится  › (collapsed)",
+                "title": "The phone cannot be found  › (collapsed)",
                 "lines": [
                   {
                     "t": "text",
@@ -2651,7 +2647,7 @@
               },
               {
                 "t": "card",
-                "title": "Диагностика  › (collapsed by default)",
+                "title": "Diagnostics  › (collapsed by default)",
                 "lines": [
                   {
                     "t": "prose",
@@ -2682,7 +2678,7 @@
             "lines": [
               {
                 "t": "prose",
-                "text": "• A paired device appears under Подключённые телефоны with a localized last-seen time; the raw peer list is no longer shown as English diagnostic text."
+                "text": "• A paired device appears under Connected phones with a localized last-seen time; the raw peer list is no longer shown as English diagnostic text."
               },
               {
                 "t": "prose",
@@ -2793,7 +2789,7 @@
               },
               {
                 "t": "text",
-                "text": "Дополнительно  ›"
+                "text": "Optional details  ›"
               },
               {
                 "t": "muted",

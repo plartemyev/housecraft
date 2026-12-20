@@ -3,15 +3,15 @@ title Housecraft UI — shell and navigation (v3, 2026-12-21)
 header four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)
 {
   {^ "Root page (Stock shown) — 360 dp"
-    <b>Запасы
-    " Найти товар                        "
-    {^ "Список товаров"
-      Дрель — 0 шт. · Нет в наличии
-      Мука — 500 г · Входящие
-      Мыло — 5 шт. · Входящие и ещё 1
+    <b>Stock
+    " Search an item                               "
+    {^ "Stock list"
+      Cordless drill — 0 pcs · Not in stock
+      Flour — 500 g · Inbox
+      Soap — 5 pcs · Inbox and 1 more
     }
     .
-    {/ [ Запасы ] | Купить | Деньги | Ещё }
+    {/ [ Stock ] | Shop | Money | More }
   } | {^ "Shell facts"
     • Four equal bottom destinations, 13 dp labels, active destination
     highlighted; 48+ dp touch targets.
@@ -27,9 +27,9 @@ header four bottom destinations · header with back arrow · detail stack · 360
     accounts/place and the new kind picker survive navigation and a
     language switch. A page rebuild clears transient fields.
     • Language is toggled by the More menu card that shows the current
-    language («Сейчас: Русский»); tapping it switches
-    immediately and rebuilds the current page in place, keeping the
-    purchase draft and preferences.
+    language («Now: English»); tapping it switches immediately and
+    rebuilds the current page in place, keeping the purchase draft and
+    preferences.
     • Feedback is a banner at the top of the next page (green success,
     red error) or an inline status line inside the card that raised it.
     • Destructive confirmations use the red danger button; ordinary
@@ -38,5 +38,5 @@ header four bottom destinations · header with back arrow · detail stack · 360
     instead of rebuilding the page.
   }
 }
-footer Bottom destinations: Запасы · Купить · Деньги · Ещё (Stock · Shop · Money · More)
+footer Bottom destinations: Stock · Shop · Money · More
 @endsalt

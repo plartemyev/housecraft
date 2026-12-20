@@ -3,33 +3,33 @@ title Housecraft UI — Purchase draft: a real basket, review and confirmation (
 header one-item and multi-line purchases share the cart · expert paste collapsed · review before writing
 {
   {^ "Purchase draft"
-    <b>Покупка
+    <b>Purchase
     {^ "From which account and where to?"
       <color:gray>Pay from account
-      ^ Банк                                       ^
+      ^ Bank                                           ^
       <color:gray>Spending category
-      ^ Продукты                               ^
+      ^ Groceries                                      ^
       <color:gray>Put in
-      ^ Входящие                               ^
+      ^ Inbox                                          ^
     }
     {^ "Shopping basket"
-      <b>Корзина
-      Мыло — 1 шт.                         [ Убрать ]
-      100,50 EUR
-      <b>Итого: 100,50 EUR
+      <b>Shopping basket
+      Soap — 1 pcs                         [ Remove ]
+      EUR 100.50
+      <b>Total: EUR 100.50
     }
-    Вставить списком  ›
+    Paste as lines  ›
     ==
-    [ Проверить покупку ]   (fixed footer)
-    [ Добавить товар ] [ Очистить корзину ]
+    [ Review the purchase ]   (fixed footer)
+    [ Add an item ] [ Clear the basket ]
   } | {^ "Add an item"
     <color:gray>Item
-    ^ Мука                                       ^
+    ^ Flour                                          ^
     {^ "Suggestions on focus / while typing"
-      [ Мука ]
-      [ Add «тест» ]  (when nothing matches)
+      [ Flour ]
+      [ Add “test” ]  (when nothing matches)
     }
-    <color:gray>Quantity (г)   (unit of the chosen item)
+    <color:gray>Quantity (g)   (unit of the chosen item)
     " 1                                              "
     <color:gray>Unit price (EUR)   (currency of paying account)
     " 120.50                                         "
@@ -37,18 +37,18 @@ header one-item and multi-line purchases share the cart · expert paste collapse
     <color:gray>Error border clears as soon as the field is edited
   }
   {^ "Review and confirm"
-    <b>Проверьте покупку
-    <b>Что будет записано
-    Мука — 1 г × 120,50 EUR
-    <b>Итого: 120,50 EUR
+    <b>Check the purchase
+    <b>What will be recorded
+    Flour — 1 g × EUR 120.50
+    <b>Total: EUR 120.50
     <color:gray>Pay from account
-    Банк
+    Bank
     <color:gray>Spending category
-    Продукты
+    Groceries
     <color:gray>Put in
-    Входящие
-    [ Хватит ли денег? ]
-    [ Подтвердить покупку ]
+    Inbox
+    [ Will there be enough money? ]
+    [ Confirm purchase ]
   } | {^ "Rules"
     • Accounts, category and place default to saved preferences (or first
     matching accounts + inbox); all three use the shared autocomplete

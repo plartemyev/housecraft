@@ -3,44 +3,44 @@ title Housecraft UI — Shopping: list, orders in transit, wishes (v3, 2026-12-2
 header one destination for what to buy and what is on the way · tap an item or order for its page
 {
   {^ "Shop root"
-    <b>Купить
-    [ Записать покупку ]
-    {^ "Что купить"
-      <color:gray>Список покупок пуст.
-      [ Добавить в список ]
+    <b>Shop
+    [ Record a purchase ]
+    {^ "Shopping list"
+      <color:gray>The shopping list is empty.
+      [ Add to the list ]
     }
-    {^ "В пути"
-      Сахар × 30 шт.
-      20.12.2026 · Пришло частично · 3,00 EUR
-      [ Новый заказ ]
+    {^ "On the way"
+      Sugar × 30 pcs
+      12/20/26 · Part of it has arrived · EUR 3.00
+      [ New order ]
     }
-    История заказов  ›
+    Order history  ›
   } | {^ "Wish detail"
-    <b>Что нужно купить
-    <b>Мука
-    Количество: 2 г · Нужно купить
-    Нужно к 25.12.2026
-    [ Купить ]
-    [ Отметить «заказано» ]
-    [ Уже есть ]
-    [ Убрать из списка ]
+    <b>Wanted item
+    <b>Flour
+    Quantity: 2 g · Wanted
+    Needed by 12/25/26
+    [ I bought it ]
+    [ Mark as ordered ]
+    [ Already have it ]
+    [ Remove from the list ]
   }
   {^ "Add to the shopping list"
-    <color:gray>Товар
-    ^ Мука                                       ^
-    <color:gray>Количество (г)
+    <color:gray>Item
+    ^ Flour                                          ^
+    <color:gray>Quantity (g)
     " 1                                              "
-    <color:gray>Нужно к дате (не обязательно)
-    ^ Без даты                                ^
-    [ 20 ] [ Декабрь ] [ 2026 ]   (days clamped to the month)
-    [ Добавить в список ]
+    <color:gray>Needed by (optional)
+    ^ No date                                        ^
+    [ 20 ] [ December ] [ 2026 ]   (days clamped to the month)
+    [ Add to the list ]
   } | {^ "Behaviour"
     • Root lists active wishes (wanted, ordered) and orders that are open
     or partially delivered; orders show what with unit, date, supplier,
     status, total. Order history is collapsed (chevron).
-    • A dated wish keeps its status and shows the date («Нужно
-    купить · к 25.12.2026»); an undated wish shows the status
-    only; quantities carry units.
+    • A dated wish keeps its status and shows the date («Wanted · by
+    12/25/26»); an undated wish shows the status only; quantities carry
+    units.
     • Add wish: item picker (all kinds shown on focus, inline add when
     unknown), numeric quantity with the item's unit in the caption,
     optional date picker (day list follows month/year); success flashes and

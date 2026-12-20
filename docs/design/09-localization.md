@@ -7,7 +7,9 @@ browser's `Intl`, which the native client replaces with ICU4C (D55, 12 §8).
 
 ## 1. Goals
 
-- Russian and English ship from the first line; other languages are added as data.
+- English is the development language and the reference catalog; Russian is the
+  first proper localization. Both ship from the first line; other languages are
+  added as data.
 - Locale per user. A family may be multilingual: one member works in Russian, another
   in English, on the same data.
 - Installation-wide defaults (time zone, default currency, enabled languages) with

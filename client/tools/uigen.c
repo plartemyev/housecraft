@@ -1111,7 +1111,7 @@ static bool emit_view_block(const hc_jnode *model, hc_buf *out,
     return true;
 }
 
-static bool emit_snapshot_block(const hc_jnode *model, const hc_jnode *ru,
+static bool emit_snapshot_block(const hc_jnode *model, const hc_jnode *en,
     hc_buf *out, char *err, size_t errsz)
 {
     const hc_jnode *pages = jget(model, "pages");
@@ -1139,11 +1139,10 @@ static bool emit_snapshot_block(const hc_jnode *model, const hc_jnode *ru,
         "| --- | --- | --- |\n")) return false;
     for(const hc_jnode *d = dests->child; d != NULL; d = d->next) {
         const char *lkey = jstr(d, "label_key");
-        const char *en_name = jstr(d, "name");
         const char *root = jstr(d, "root");
         const hc_jnode *plist = jget(d, "pages");
-        const char *label = lkey != NULL ? catalog_text(ru, lkey) : NULL;
-        if(label == NULL || en_name == NULL || root == NULL || plist == NULL) {
+        const char *label = lkey != NULL ? catalog_text(en, lkey) : NULL;
+        if(label == NULL || root == NULL || plist == NULL) {
             return fail(err, errsz, "destination metadata incomplete");
         }
         const hc_jnode *rp = find_page_node(pages, root);
@@ -1151,8 +1150,7 @@ static bool emit_snapshot_block(const hc_jnode *model, const hc_jnode *ru,
         const char *rsum = jstr(rp, "summary");
         if(rsum == NULL) return fail(err, errsz, "page %s has no summary", root);
         if(!hc_buf_puts(out, "| ") || !hc_buf_puts(out, label)
-            || !hc_buf_puts(out, " (") || !hc_buf_puts(out, en_name)
-            || !hc_buf_puts(out, ") | ") || !hc_buf_puts(out, rsum)
+            || !hc_buf_puts(out, " | ") || !hc_buf_puts(out, rsum)
             || !hc_buf_puts(out, " | ")) return false;
         bool pfirst = true;
         for(const hc_jnode *it = plist->child; it != NULL; it = it->next) {
@@ -1188,17 +1186,17 @@ static bool emit_snapshot_block(const hc_jnode *model, const hc_jnode *ru,
 }
 
 static bool make_block(const char *name, const hc_jnode *model,
-    const hc_jnode *ru, hc_buf *out, char *err, size_t errsz)
+    const hc_jnode *en, hc_buf *out, char *err, size_t errsz)
 {
     if(strcmp(name, "status") == 0) return emit_status_block(model, out, err, errsz);
     if(strcmp(name, "view") == 0) return emit_view_block(model, out, err, errsz);
     if(strcmp(name, "snapshot") == 0)
-        return emit_snapshot_block(model, ru, out, err, errsz);
+        return emit_snapshot_block(model, en, out, err, errsz);
     return fail(err, errsz, "unknown README block '%s'", name);
 }
 
 static bool update_readme(const char *readme_path, const hc_jnode *model,
-    const hc_jnode *ru, char *err, size_t errsz)
+    const hc_jnode *en, char *err, size_t errsz)
 {
     size_t len = 0;
     char *src = read_file(readme_path, &len, err, errsz);
@@ -1264,7 +1262,7 @@ static bool update_readme(const char *readme_path, const hc_jnode *model,
         block.len = 0;
         block.cap = 0;
         if(ok && !hc_buf_init(&block, 2048u)) ok = false;
-        if(ok) ok = make_block(name, model, ru, &block, err, errsz);
+        if(ok) ok = make_block(name, model, en, &block, err, errsz);
         if(ok) ok = hc_buf_putb(&out, block.data, block.len);
         if(ok) ok = hc_buf_puts(&out, end_marker);
         if(block.data != NULL) hc_buf_free(&block);
@@ -1357,7 +1355,7 @@ int main(int argc, char **argv)
             ok = emit_diagram(d, out_dir, err, sizeof(err));
         }
     }
-    if(ok) ok = update_readme(readme, model, cats[1], err, sizeof(err));
+    if(ok) ok = update_readme(readme, model, cats[0], err, sizeof(err));
     if(!ok) {
         (void)fprintf(stderr, "uigen: %s\n", err);
         hc_arena_free(&arena);

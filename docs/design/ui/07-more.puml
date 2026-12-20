@@ -3,75 +3,74 @@ title Housecraft UI — More: settings, setup, accounts, catalog (v3, 2026-12-21
 header rare home setup and catalog maintenance live here · advanced forms collapsed by default
 {
   {^ "More root"
-    <b>Ещё
+    <b>More
     <color:orange>Clock warning (hidden unless skew / future events)
     [ Time settings ] [ Repair ]
     <color:orange>Open conflicts: N (hidden when none)
     [ Decide ]
     {^ "Menu rows (whole card tappable, chevron)"
-      [ Семья и устройства              › ]
-      <color:gray>Ищем другие телефоны
-      [ Товары и места                  › ]
-      <color:gray>Названия товаров, места хранения и этикетки.
-      [ Счета и категории               › ]
-      <color:gray>Где лежат деньги и на что они тратятся.
-      [ Язык                            › ]
-      <color:gray>Сейчас: Русский
+      [ Family and devices              › ]
+      <color:gray>Looking for other phones
+      [ Items and places                  › ]
+      <color:gray>Names, storage places and labels.
+      [ Accounts and categories           › ]
+      <color:gray>Where money is kept and what it is spent on.
+      [ Language                          › ]
+      <color:gray>Now: English
     }
   } | {^ "First run / setup"
     {^ "Empty home — Stock / Shop / More"
-      <b>Начните с настройки дома
+      <b>Start with your home
       Add a paying account and a spending category once — then purchases
       can be recorded.
-      [ Настроить ]
+      [ Set up ]
       <color:gray>Fresh Stock shows only this action; fresh Shop shows only this setup card (no dead-end purchase or list actions).
     }
     {^ "Setup page"
-      <b>Настройка дома
+      <b>Setting up the home
       <color:gray>Currency (three letters)
-      " RUB                                            "
+      " USD                                            "
       <color:gray>Main account name
-      " Наличные                               "
+      " Cash                                           "
       <color:gray>Spending category
-      " Продукты                               "
-      [ Начать ]
+      " Groceries                                      "
+      [ Start ]
     }
     Creates standard units (g, kg, ml, l, pc), the preferred currency, the
     two accounts and an inbox place in one go, then flashes and opens Stock.
   }
   {^ "Accounts and categories"
-    <b>Счета и категории
-    <b>Счета
-    Банк                                         0,00 EUR
-    Банк, доллары                                0,00 USD
-    Наличные                                   480,80 EUR
-    <b>Категории расходов
-    Продукты                                    12,70 EUR
-    Продукты, доллары                            0,00 USD
-    Хозяйство                                    4,50 EUR
-    [ Показать ещё (N) ]   (only when more exist)
+    <b>Accounts and categories
+    <b>Accounts
+    Bank                                         EUR 0.00
+    Bank, dollars                                USD 0.00
+    Cash                                         EUR 480.80
+    <b>Spending categories
+    Groceries                                    EUR 12.70
+    Groceries, dollars                           USD 0.00
+    Household                                    EUR 4.50
+    [ Show more (N) ]   (only when more exist)
     {^ "Add a card"
-      <b>Добавить счёт или категорию
-      <color:gray>Название
+      <b>Add an account or category
+      <color:gray>Name
       "                                                "
-      <color:gray>Что это?
-      ^ Кошелёк или счёт                 ^
-      <color:gray>Валюта
-      ^ RUB                                            ^
-      [ Добавить ]
+      <color:gray>What is it for?
+      ^ Wallet or bank account                         ^
+      <color:gray>Currency (e.g. RUB)
+      ^ EUR                                            ^
+      [ Add ]
     }
   } | {^ "Items and places (all collapsed by default)"
-    <b>Товары и места
-    Редкие изменения: новые товары, места,
-    объединение одинаковых названий и
-    этикетки.
-    Добавить товар  ›
-    <color:gray>Name; base unit dropdown (грамм, килограмм, миллилитр, литр, штука; piece default); tracking dropdown (Просто количество / Партиями (со сроком) / Поштучно / Партиями и поштучно); [ Добавить товар ].
-    Добавить место  ›
-    <color:gray>Name; parent picker; localized Type and Environment dropdowns; Для чего место? (Обычное место / Сюда класть новые покупки); optional short code (auto generated when blank); [ Добавить место ].
-    Объединить  ›
-    <color:gray>Survivor picker; picker + Add to merge; selected list label; [ Объединить товары ] opens a danger confirmation card (names and stock move to survivor).
-    Метка места  ›
+    <b>Items and places
+    Rare changes: new items, places, merging duplicates and labels.
+    Everything here is optional details.
+    Add a new item  ›
+    <color:gray>Name; base unit dropdown (gram, kilogram, millilitre, litre, piece; piece default); tracking dropdown (Just a quantity / Batches with an expiry date / Each item separately / Batches and separate items); [ Add item ].
+    Add a place  ›
+    <color:gray>Name; parent picker; localized Type and Environment dropdowns; What is it for? (Ordinary place / New purchases land here); optional short code (auto generated when blank); [ Add a place ].
+    Merge  ›
+    <color:gray>Survivor picker; picker + Add to merge; selected list label; [ Merge items ] opens a danger confirmation card (names and stock move to survivor).
+    Location label  ›
     <color:gray>Place picker; whether to print the name; [ Make label ] shows «Label is ready» and opens the share sheet (no filesystem path in the UI).
     All places card lists code — name (no extra inbox mark) and a Show
     more button when needed.
