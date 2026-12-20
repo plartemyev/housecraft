@@ -1,0 +1,62 @@
+@startsalt
+title Housecraft UI — shared patterns and widget vocabulary (v2)
+header one visual language: warm paper background, white cards, dark teal accent, clear type scale and spacing
+{
+  {^ "Widgets"
+    <b>Page title 23 dp</b>
+    <color:teal>Section heading 19 dp
+    <b>Body text 16 dp, wraps to width
+    <color:gray>Caption 13 dp (muted)
+    " Field caption
+    " one-line field, 48 dp tall (120 chars)            "
+    " digits / price field (accepted chars, 16 max)     "
+    " masked passphrase field                           "
+    ^Closed dropdown / date field^
+    {^ "Autocomplete suggestions"
+      [ Batch ]
+      [ Add «new item» ]  (inline creation)
+    }
+    [ Primary button 48+ dp ]
+    [ Secondary ] [ Danger ]
+    Дополнительно  [+]
+      collapsible body card
+    <color:gray>Status label (muted / green / red / orange)
+    <color:orange>Warning banner
+    <color:teal>Success banner
+    {^ "Confirmation card"
+      <b>Title?
+      Plain explanation
+      [ Cancel ] [ Confirm ]
+    }
+  } | {^ "Interaction rules"
+    • Background #F4F2EC; cards white, 12 dp radius,
+      1 dp warm-grey border, 14 dp padding, 8–12 dp
+      vertical gaps; 16 dp page margins.
+    • Accent dark teal #0E6256; muted #5D6863; error
+      #9B2525; warning #8A4B05; success #1D6337.
+    • Four 13 dp bottom destinations, 64 dp bar; active
+      destination in soft teal pill; no icon dependency.
+    • Detail pages have a 48 dp back arrow; Android Back
+      and Escape pop the stack; root tabs exit/ignore.
+    • Collapsible sections (disclosures) are collapsed
+      by default for optional/advanced functionality:
+      optional fields, paste-as-lines, rare stock ops,
+      catalog forms, diagnostics and lab tools.
+    • Every Kind, Place and Account field uses the same
+      autocomplete picker with suggestions on typing and
+      focus; unknown items offer inline creation.
+    • Dates are chosen with day / localized month / year
+      dropdowns (optional if a date is not required) and
+      displayed with ICU short dates; no time part.
+    • Validation marks failing fields (red 2 dp border)
+      and shows a short message under the form; success
+      flashes at the top of the destination page.
+    • Destructive actions (write-off, cancel order/wish,
+      merge, clear basket, restore backup) confirm in a
+      centred card; draft removal needs no dialog.
+    • No in-app modal for ordinary info; no screen reader
+      (D36) so type size, contrast and plain language are
+      the accessibility path.
+  }
+}
+@endsalt

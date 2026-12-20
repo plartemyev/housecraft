@@ -150,10 +150,14 @@ bool net_view_transactions(const hc_view_query *q, hc_arena *a,
     const hc_view_transaction **rows, size_t *n, size_t *total);
 bool net_view_accounts(const hc_view_query *q, hc_arena *a,
     const hc_view_account **rows, size_t *n, size_t *total);
+bool net_view_currencies(const hc_view_query *q, hc_arena *a,
+    const hc_view_currency **rows, size_t *n, size_t *total);
 bool net_view_wishes(const hc_view_query *q, hc_arena *a,
     const hc_view_wish **rows, size_t *n, size_t *total);
 bool net_view_orders(const hc_view_query *q, hc_arena *a,
     const hc_view_order **rows, size_t *n, size_t *total);
+bool net_view_order_lines(const hc_view_query *q, const char *order_id,
+    hc_arena *a, const hc_view_order_line **rows, size_t *n, size_t *total);
 bool net_view_conflicts(const hc_view_query *q, hc_arena *a,
     const hc_view_conflict **rows, size_t *n, size_t *total);
 
@@ -177,6 +181,8 @@ bool net_record_unit_move(const char *unit, const char *to,
     char *err, size_t errsz);
 bool net_record_wish_add(const char *kind, long long qty,
     const char *needed_by, char *err, size_t errsz);
+bool net_record_wish_status(const char *id, const char *status,
+    char *err, size_t errsz);
 bool net_record_transform(const char *in_kind, const char *in_lot,
     const char *in_loc, long long in_qty, const char *out_kind,
     const char *out_loc, long long out_qty, char *err, size_t errsz);
@@ -218,6 +224,13 @@ bool net_record_kind_add(const char *base_unit, const char *tracking,
 bool net_record_location_add(const char *parent, const char *code,
     const char *type, const char *environment, bool is_inbox,
     const char *name, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz);
+bool net_record_currency_add(const char *code, long long exponent,
+    bool preferred, char *err, size_t errsz);
+bool net_record_measure_unit_add(const char *code, const char *dimension,
+    long long factor, char *err, size_t errsz);
+bool net_record_account_add(const char *name, const char *type,
+    const char *currency, const char *lang, char *id_out, size_t id_cap,
     char *err, size_t errsz);
 bool net_render_label(const char *location_text, bool include_name,
     char *path_out, size_t path_cap, char *err, size_t errsz);

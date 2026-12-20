@@ -1,0 +1,99 @@
+@startsalt
+title Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v2)
+header household screens are task cards · technical counters, log and lab tools collapsed under Diagnostics
+{
+  {^ "Family and devices"
+    {
+      <b>Семья и устройства
+      {^ "Simple status card"
+        Looking for other phones
+        Open “Connect a phone” on this and the other
+        phone to set up sharing once.
+      }
+      <color:orange>Clock warning + Time settings / Repair
+        (hidden unless needed)
+      [ Connect a phone ]
+      [ Backup ]
+      [ Check for conflicts ]
+      Телефон не находится  [+]
+      Диагностика  [+]
+    }
+  } | {^ "Connect a phone"
+    <b>Подключить телефон
+    {^ "Show a code on this phone"
+      On the other phone open Connect a phone, type
+      this phone's address and the code below.
+      Address of this device: 192.168.1.20
+      <b>Code: 847567
+      [ Show code ] [ Cancel ]
+    }
+    {^ "Enter the code from the other phone"
+      Phone address field (e.g. 192.168.1.20)
+      Six-digit code field
+      [ Connect ]
+    }
+    {^ "Compare on both screens"
+      <b>Safety number: ……
+      Compare hint; [ They match ] [ They do not match ]
+    }
+  }
+  {^ "Backup"
+    {
+      <b>Резервная копия
+      {^ "Save a copy"
+        Dated file offered to the share sheet.
+        Passphrase (masked)
+        [ Save a copy ]
+      }
+      {^ "Daily copy"
+        Once a day into the app's folder.
+        [ Daily backup: off ]
+      }
+      {^ "Restore from a copy"
+        Passphrase; file name under Optional details
+        (defaults to today's dated file)
+        [ Restore ] → confirmation card
+      }
+    }
+  } | {^ "Conflicts (one at a time)"
+    {^ "Needs a decision"
+      What happened:
+      Two phones recorded different changes under the
+      same number (N). Nothing is lost.
+      <color:gray>Recommended
+      <b>Keep this phone's records
+      This phone keeps its own records; conflicting
+      changes from the other phone are not applied.
+      [ Keep this phone's records ]
+      <color:gray>Another option
+      <b>Use the other phone's version
+      [ Use the other version ]
+      <color:gray>Decide later
+      [ Decide later ]
+    }
+  }
+}
+{
+  {^ "Not finding / Diagnostics"
+    {^ "Телефон не находится  [+] (collapsed)"
+      The phone searches by itself.
+      [ Check now ]
+      (shown only while a peer is missing)
+      Search more persistently
+      Warning shown on first tap; second tap confirms.
+    }
+    {^ "Диагностика  [+] (collapsed by default)"
+      Device id, key fingerprint, listener state,
+      addresses, event counts, session/search counters.
+      Test data (service only): [+10 events] [+500 events]
+      Peers text and log tail.
+      The status/clock/aggressive timers refresh every 1 s.
+    }
+    • Pairing refresh 300 ms; safety number shown large;
+      match/reject buttons appear only while a pairing
+      is in flight.
+    • Backup save requests share sheet; restore asks
+      once; daily backup requires the passphrase field.
+  }
+}
+@endsalt

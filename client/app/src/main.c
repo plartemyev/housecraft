@@ -105,6 +105,9 @@ SDL_AppResult SDL_AppInit(void ** appstate, int argc, char * argv[])
                       arg_value(argc, argv, "--hc-key"))) {
             SDL_Log("net_start failed");
         }
+        else {
+            screens_store_ready();
+        }
         net_foreground(true);
     }
 #endif

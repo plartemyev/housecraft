@@ -1,80 +1,81 @@
 @startsalt
-title Housecraft UI — Money tab (as built, 2026-12-20)
-header one read-only text block followed by two forms, in a single vertical scroll
+title Housecraft UI — Money: readable overview, secondary operations (v2)
+header available and locked money in words · accounts and recent spending · rare forms behind a disclosure
 {
-  {/ Stock | Entry | Basket | <b>Money | Orders | Wishes | Catalog | Sync }
-  {^ "Money tab — vertical scroll"
-    <b>Read-only summary label (refreshed every 500 ms)</b>
-    Available: 12,000.00 RUB
-    Locked: 3,500.00 RUB
-      Locked: 120.00 USD
-    Open orders: 2, oldest 2026-12-01 (19 d)
-      1 orders wait over 14 days
-    Rates at 2026-12-20
-    Accounts
-    Checking: 10,000.00 RUB
-    Wallet: 2,000.00 RUB
-    … 2 more accounts
-
-    Transactions
-    2026-12-20  Shop  1,200.00 RUB
-    … 3 more transactions
-
-    Orders
-    2026-12-18  Supplier  Ordered  2,500.00 RUB
-    … 1 more orders
-    ==
-    <color:teal>Exchange rate
-    Base currency
-    "                                    "
-    Quote currency
-    "                                    "
-    Rate per 1 base
-    "                                    "
-    [ Set rate ]
-    <color:gray>(status label)
-    <color:teal>Transfer
-    From account
-    "                                    "
-    To account
-    "                                    "
-    Amount
-    "                                    "
-    Rate (optional)
-    "                                    "
-    Note
-    "                                    "
-    [ Transfer ]
-    <color:gray>(status label)
-  } | {^ "Contents, states and feedback"
-    • Summary order: available, locked in the preferred
-      currency, locked totals per other currency
-      (indented), open-orders line or No open orders,
-      flagged-orders line when any, rates date line,
-      No rate for some currencies when incomplete.
-    • Accounts (up to 24, name order): name: amount
-      currency; No accounts; … N more accounts.
-    • Transactions (up to 10, newest first): date,
-      payee or origin, amount currency; No transactions;
-      … N more transactions.
-    • Orders (up to 8, newest first): date, supplier or
-      dash, status, amount currency, (got amount) when
-      received differs from total; No orders;
-      … N more orders.
-    • No data when the accounts view fails.
-    • Refresh: 500 ms timer when event count moves.
-    • Exchange rate form: Base currency, Quote currency,
-      Rate per 1 base (up to 6 decimals). Messages: Fill
-      in all fields; Enter a price like 12.50 or 12,50;
-      Rate recorded; Not recorded: (why). Records
-      today's rate with source manual.
-    • Transfer form: From account, To account, Amount,
-      Rate (optional), Note. Resolves account names.
-      Messages: Fill in all fields; account not found;
-      destination not found; Enter a price like 12.50 or
-      12,50; Transfer recorded; Not recorded: (why).
-    • Both forms carry a separate grey status label
-      below a full-width button; initial text is empty.
+  {^ "Money root"
+    {
+      <b>Деньги
+      {^ "Summary"
+        <color:gray>Available now
+        <b>480,80 EUR
+        <color:gray>Paid, waiting for delivery
+        <b>2,00 EUR
+        <color:gray>Money paid for orders not arrived yet.
+        Open orders: 1, the oldest from 20.12.2026 (0 d)
+        Rates at 20.12.2026
+        No rate for some currencies
+      }
+      {^ "Accounts (asset/liability only)"
+        <b>Accounts
+        Банк
+           0,00 EUR
+        Банк, доллары
+           0,00 USD
+        .
+      }
+      {^ "Recent spending"
+        <b>Recent spending
+        20.12.2026 — order
+        1,20 EUR
+        .
+      }
+      [ Add an account ]
+      Ещё операции  [+]
+        [ Transfer ] [ Exchange rate ]
+        [ Will there be enough money? ]
+    }
+  } | {^ "Rules and feedback"
+    • Overview, accounts and spending refresh on event
+      change (1 s); accounts hide internal in-transit,
+      equity and income rows and show user asset/
+      liability accounts only.
+    • Dates are localized short dates (ICU) with no time
+      part; money uses ICU currency formatting.
+    • Locked money is explained as "paid, waiting for
+      delivery"; per-currency locked totals appear
+      when different from the preferred currency.
+    • Open orders line is plain language with localized
+      oldest date and plural-aware flagged line.
+    • Add an account opens Accounts and categories.
+    • "More operations" is collapsed by default:
+      Transfer, Exchange rate and What-if are secondary
+      pages with the same back arrow and inline status.
+  }
+}
+{
+  {^ "What-if page"
+    <b>Will there be enough money?
+    <color:gray>Which account to count from?
+    " Банк                                               "
+    <color:gray>Amount
+    " 5000                                               "
+    <color:gray>Repeat
+    ^Once^
+    [ Preview ]
+    {^ "Result card"
+      <color:gray>What happens if you buy it
+      In the first month: 5 000,00 EUR
+      Over a year: 5 000,00 EUR
+      In 1 months: you will spend … (without it: …)
+      …
+      There is enough money for this.
+    }
+  } | {^ "Exchange rate / Transfer"
+    Exchange rate: Base, Quote, Rate (e.g. 92.50);
+    [ Set rate ], inline status.
+    Transfer: From/To account pickers, Amount;
+    optional Rate and Note under Optional details;
+    [ Transfer ], inline status.
   }
 }
 @endsalt

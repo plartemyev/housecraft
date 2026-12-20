@@ -168,10 +168,79 @@ static void test_actions(void)
 	(void)MS;
 }
 
+
+static void test_setup_actions(void)
+{
+	hc_store *s = NULL;
+	hc_identity id;
+	unsigned char seed[HC_IDENTITY_SEED];
+	char err[256], acc_id[64], pref[8];
+	long long exp = 0;
+
+	memset(seed, 9, sizeof(seed));
+	if(!hc_identity_from_seed(&id, DEV_A, seed)
+		|| !hc_store_open(&s, NULL, DEV_A, err, sizeof(err))
+		|| !hc_store_set_identity(s, &id)) {
+		fail("store", err);
+		return;
+	}
+	expect(!hc_action_currency_add(s, 100u, "eur", 2, true, err, sizeof(err)),
+		"lowercase currency refused", "accepted");
+	expect(!hc_action_currency_add(s, 110u, "EUR", 9, true, err, sizeof(err)),
+		"bad currency exponent refused", "accepted");
+	expect(hc_action_currency_add(s, 200u, "EUR", 2, true, err, sizeof(err)),
+		"currency add", err);
+	expect(hc_view_preferred_currency(s, pref, sizeof(pref))
+		&& strcmp(pref, "EUR") == 0, "preferred currency", pref);
+	expect(!hc_action_measure_unit_add(s, 300u, "g", "moon", 1, err,
+		sizeof(err)), "bad unit dimension refused", "accepted");
+	expect(hc_action_measure_unit_add(s, 310u, "g", "mass", 1, err,
+		sizeof(err)), "measure unit add", err);
+	expect(!hc_action_account_add(s, 400u, "Cash", "asset", "USD", "en",
+		acc_id, sizeof(acc_id), err, sizeof(err)),
+		"account in missing currency refused", "accepted");
+	expect(!hc_action_account_add(s, 410u, "Cash", "equity", "EUR", "en",
+		acc_id, sizeof(acc_id), err, sizeof(err)),
+		"internal account type refused", "accepted");
+	expect(!hc_action_account_add(s, 420u, "Cash", "asset", "EUR", "bad!",
+		acc_id, sizeof(acc_id), err, sizeof(err)),
+		"bad account language refused", "accepted");
+	expect(hc_action_account_add(s, 500u, "Wallet", "asset", "EUR", "en",
+		acc_id, sizeof(acc_id), err, sizeof(err)), "account add", err);
+	expect(hc_action_account_add(s, 600u, "Food", "expense", "EUR", "en",
+		acc_id, sizeof(acc_id), err, sizeof(err)), "expense add", err);
+	hc_arena a;
+	hc_view_query q;
+	const hc_view_account *rows = NULL;
+	size_t n = 0, total = 0;
+	memset(&q, 0, sizeof(q));
+	q.langs[0] = "en";
+	q.n_langs = 1u;
+	q.limit = 8u;
+	if(hc_arena_init(&a, 16u * 1024u, 128u * 1024u)) {
+		expect(hc_view_accounts(s, &q, &a, &rows, &n, &total)
+			&& total == 2u, "added accounts listed", "wrong count");
+		expect(n == 2u && strcmp(rows[0].name, "Food") == 0,
+			"account name translated", rows[0].name);
+		hc_arena_free(&a);
+	}
+	if(hc_arena_init(&a, 16u * 1024u, 64u * 1024u)) {
+		const hc_view_currency *cr = NULL;
+		size_t cn = 0, ct = 0;
+		expect(hc_view_currencies(s, &q, &a, &cr, &cn, &ct)
+			&& ct == 1u && cn == 1u && strcmp(cr[0].code, "EUR") == 0
+			&& cr[0].exponent == 2, "currencies listed", "wrong row");
+		hc_arena_free(&a);
+	}
+	(void)exp;
+	hc_store_close(s);
+}
+
 int main(void)
 {
 	test_codes();
 	test_actions();
+	test_setup_actions();
 	if(failures != 0) {
 		(void)printf("labels: %d failure(s)\n", failures);
 		return 1;

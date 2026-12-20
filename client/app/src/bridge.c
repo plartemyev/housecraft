@@ -30,9 +30,11 @@ static lv_indev_t * indev_mouse;
 static lv_indev_t * indev_keypad;
 static lv_group_t * group;
 
-static lv_font_t * font_body;   /* DejaVu Sans 18 dp: Latin and Cyrillic */
-static lv_font_t * font_title;  /* DejaVu Sans 24 dp */
-static lv_font_t * font_tab;    /* DejaVu Sans 10 dp: the eight tabs fit 360 dp */
+static lv_font_t * font_body;    /* DejaVu Sans 16 dp: Latin and Cyrillic */
+static lv_font_t * font_caption; /* DejaVu Sans 13 dp */
+static lv_font_t * font_heading; /* DejaVu Sans 19 dp */
+static lv_font_t * font_title;   /* DejaVu Sans 23 dp */
+static lv_font_t * font_tab;     /* DejaVu Sans 13 dp: four bottom destinations */
 
 /* Keyboard events arrive as SDL events; the keypad read callback drains
  * this ring buffer. SDL_AppEvent and the read callback run on one thread. */
@@ -216,6 +218,7 @@ static void handle_key_down(SDL_KeyboardEvent * e)
         case SDL_SCANCODE_RIGHT:       key = LV_KEY_RIGHT; break;
         case SDL_SCANCODE_UP:          key = LV_KEY_UP;    break;
         case SDL_SCANCODE_DOWN:        key = LV_KEY_DOWN;  break;
+        case SDL_SCANCODE_AC_BACK:     if(screens_back()) return; break;
         case SDL_SCANCODE_BACKSPACE:   key = LV_KEY_BACKSPACE; break;
         case SDL_SCANCODE_DELETE:      key = LV_KEY_DEL;   break;
         default:                       break;
@@ -404,13 +407,17 @@ bool bridge_open(void)
     if(draw_buf == NULL) return false;
 
     fs_register();
-    font_body = font_open(bridge_dp(18));
-    font_title = font_open(bridge_dp(24));
-    font_tab = font_open(bridge_dp(10));
+    font_body = font_open(bridge_dp(16));
+    font_caption = font_open(bridge_dp(13));
+    font_heading = font_open(bridge_dp(19));
+    font_title = font_open(bridge_dp(23));
+    font_tab = font_open(bridge_dp(13));
     /* DejaVu has no glyphs for LVGL's symbols (the dropdown arrow and
      * friends live in the private-use area); the built-in Montserrat
      * carries them, chained as the fallback. */
     if(font_body != NULL) font_body->fallback = &lv_font_montserrat_14;
+    if(font_caption != NULL) font_caption->fallback = &lv_font_montserrat_14;
+    if(font_heading != NULL) font_heading->fallback = &lv_font_montserrat_14;
     if(font_title != NULL) font_title->fallback = &lv_font_montserrat_14;
     if(font_tab != NULL) font_tab->fallback = &lv_font_montserrat_14;
 
@@ -482,6 +489,8 @@ void bridge_handle_event(SDL_Event * e)
 void bridge_close(void)
 {
     if(font_body != NULL) lv_tiny_ttf_destroy(font_body);
+    if(font_caption != NULL) lv_tiny_ttf_destroy(font_caption);
+    if(font_heading != NULL) lv_tiny_ttf_destroy(font_heading);
     if(font_title != NULL) lv_tiny_ttf_destroy(font_title);
     if(font_tab != NULL) lv_tiny_ttf_destroy(font_tab);
     free(font_data);
@@ -503,6 +512,16 @@ uint32_t tick_cb(void)
 lv_font_t * bridge_font_body(void)
 {
     return font_body;
+}
+
+lv_font_t * bridge_font_caption(void)
+{
+    return font_caption;
+}
+
+lv_font_t * bridge_font_heading(void)
+{
+    return font_heading;
 }
 
 lv_font_t * bridge_font_title(void)

@@ -2631,6 +2631,168 @@ static bool ev_translation(hc_store *s, uint64_t now_ms, const char *grp,
 	return ok;
 }
 
+bool hc_action_currency_add(hc_store *s, uint64_t now_ms, const char *code,
+	long long exponent, bool preferred, char *err, size_t errsz)
+{
+	char grp[HC_ID_TEXT], raw[16];
+	hc_ev_currency_upsert_t ev;
+	hc_ev_setting_upsert_t sev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(code != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(strlen(code) != 3u || code[0] < 'A' || code[0] > 'Z'
+		|| code[1] < 'A' || code[1] > 'Z' || code[2] < 'A' || code[2] > 'Z') {
+		set_err(err, errsz, "the currency code must be three capital letters");
+		return false;
+	}
+	if(exponent < 0 || exponent > 6) {
+		set_err(err, errsz, "the currency exponent must be 0 to 6");
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp)) {
+		set_err(err, errsz, "cannot make a group id");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.code = code;
+	ev.exponent = exponent;
+	if(!hc_buf_init(&pay, 128u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_currency_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "currency.upsert", &pay, err, errsz);
+	if(!ok && err != NULL && errsz > 0u && err[0] == '\0') {
+		set_err(err, errsz, "the currency.upsert payload did not encode");
+	}
+	if(ok && preferred) {
+		pay.len = 0;
+		memset(&sev, 0, sizeof(sev));
+		(void)snprintf(raw, sizeof(raw), "\"%s\"", code);
+		sev.key = "default_currency";
+		sev.value = raw;
+		ok = hc_ev_encode_setting_upsert(&pay, &sev)
+			&& emit_in_group(s, now_ms, grp, "setting.upsert", &pay, err,
+				errsz);
+		if(!ok && err != NULL && errsz > 0u && err[0] == '\0') {
+			set_err(err, errsz, "the setting.upsert payload did not encode");
+		}
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_measure_unit_add(hc_store *s, uint64_t now_ms, const char *code,
+	const char *dimension, long long factor, char *err, size_t errsz)
+{
+	static const char *const DIMS[] = {
+		"mass", "volume", "piece", "length", "area", "time", "energy",
+		"power", "money"
+	};
+	char grp[HC_ID_TEXT];
+	hc_ev_measure_unit_upsert_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(code != NULL);
+	assert(dimension != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(code[0] == '\0' || strlen(code) > 15u) {
+		set_err(err, errsz, "the unit code is empty or too long");
+		return false;
+	}
+	if(!reason_ok(dimension, DIMS, sizeof(DIMS) / sizeof(DIMS[0]))) {
+		set_err(err, errsz, "the unit dimension is not known");
+		return false;
+	}
+	if(factor < 1) {
+		set_err(err, errsz, "the unit factor must be positive");
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp)) {
+		set_err(err, errsz, "cannot make a group id");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.code = code;
+	ev.dimension = dimension;
+	ev.factor = factor;
+	if(!hc_buf_init(&pay, 128u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_measure_unit_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "measure_unit.upsert", &pay, err, errsz);
+	if(!ok && err != NULL && errsz > 0u && err[0] == '\0') {
+		set_err(err, errsz, "the measure_unit.upsert payload did not encode");
+	}
+	hc_buf_free(&pay);
+	return ok;
+}
+
+bool hc_action_account_add(hc_store *s, uint64_t now_ms, const char *name,
+	const char *type, const char *currency, const char *lang, char *id_out,
+	size_t id_cap, char *err, size_t errsz)
+{
+	static const char *const TYPES[] = { "asset", "expense" };
+	static const char CURRENCY_SQL[] =
+		"SELECT count(*) FROM currency WHERE code = ?1 AND deleted_at IS NULL";
+	char grp[HC_ID_TEXT], id[HC_ID_TEXT];
+	hc_ev_account_upsert_t ev;
+	hc_buf pay;
+
+	assert(s != NULL);
+	assert(name != NULL);
+	assert(type != NULL);
+	assert(currency != NULL);
+	if(err != NULL && errsz > 0u) err[0] = '\0';
+	if(name[0] == '\0') {
+		set_err(err, errsz, "the account needs a name");
+		return false;
+	}
+	if(!reason_ok(type, TYPES, sizeof(TYPES) / sizeof(TYPES[0]))) {
+		set_err(err, errsz, "the account type is not known");
+		return false;
+	}
+	const char *cargs[1] = { currency };
+	if(!row_exists(s, CURRENCY_SQL, cargs, 1u)) {
+		set_err(err, errsz, "the currency is not in the list");
+		return false;
+	}
+	if(lang == NULL || !hc_valid_lang(lang)) {
+		set_err(err, errsz, "a name needs a valid language tag");
+		return false;
+	}
+	if(!hc_id_uuid7(now_ms, grp) || !hc_id_uuid7(now_ms, id)) {
+		set_err(err, errsz, "cannot make ids");
+		return false;
+	}
+	memset(&ev, 0, sizeof(ev));
+	ev.id = id;
+	ev.type = type;
+	ev.currency = currency;
+	if(!hc_buf_init(&pay, 256u)) {
+		set_err(err, errsz, "out of memory");
+		return false;
+	}
+	bool ok = hc_ev_encode_account_upsert(&pay, &ev)
+		&& emit_in_group(s, now_ms, grp, "account.upsert", &pay, err, errsz);
+	if(!ok && err != NULL && errsz > 0u && err[0] == '\0') {
+		set_err(err, errsz, "the account.upsert payload did not encode");
+	}
+	hc_buf_free(&pay);
+	if(ok) {
+		ok = ev_translation(s, now_ms, grp, "account", id, lang, name, err,
+			errsz);
+	}
+	if(ok && id_out != NULL && id_cap > 0u) {
+		(void)snprintf(id_out, id_cap, "%s", id);
+	}
+	return ok;
+}
+
 bool hc_action_kind_add(hc_store *s, uint64_t now_ms, const char *base_unit,
 	const char *tracking, const char *name, const char *lang,
 	char *id_out, size_t id_cap, char *err, size_t errsz)

@@ -145,7 +145,7 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | [12 Native client](12-native-client.md) | The native Android client in C23: what stays, what changes, LVGL on SDL3, finding devices, the job that synchronises, the licence, decisions, open questions, spikes |
 | [13 One core, an optional hub](13-shared-core-and-hub.md) | The core in C23 shared by the app and the hub; the hub's roles, each optional; what phones do alone; the phases without a hub |
 | [db/ Relational model](db/README.md) | Entity-relationship diagrams (PlantUML) and what is generated |
-| [ui/ Interface model](ui/README.md) | PlantUML Salt wireframes of the native client's tabs as built (baseline for redesign) |
+| [ui/ Interface model](ui/README.md) | PlantUML Salt wireframes of the redesigned task-based native client (D67) |
 
 ## 7. Decision log
 
@@ -217,6 +217,7 @@ spikes of 12 §13 come before phase 1 (13 §7).
 | D64 | Lots and units created by delivery lines are soft-deleted when their latest creator is tombstoned or reassigned, and revived by a later creator; both old and new ids are recomputed | Accepted | 02 §4.1–4.2, §7.2 |
 | D65 | What-if preview budget raised from 50 ms to 150 ms on the baseline phone; performance remains a goal | Accepted | 04 §5.2 |
 | D66 | Low-resolution rendering with a GPU-scaled texture is parked; the interface renders at the window's pixel resolution with layout and fonts scaled by the display density | Parked (2026-12-20) | 12 §13.1 |
+| D67 | Interface redesign for the household user: four bottom destinations (Запасы / Купить / Деньги / Ещё), task-based detail pages with a real page stack, plain household wording, shared autocomplete pickers, explicit prefilled defaults, review/confirmations for writes and destructive actions, optional/advanced sections collapsed by default, first-run setup, and catalog/diagnostics moved to More; all v1 review findings fixed | Accepted (2026-12-20) | ui/README, ui/*.puml |
 
 D3, D4 and D33 describe the web client's storage and transports; they stay as
 its record and are not built while it is parked (D35), and D33 stays parked
@@ -232,7 +233,8 @@ The client and the hub both changed on 2026-12-16 (D35, D43, D44); D36–D55
 are decided, and the mock data generator was decided on 2026-12-17 (D56–D59,
 14); event signing was decided on 2026-12-18 (D60), clock skew, transform
 lots and lot/unit lifecycle on 2026-12-19 (D62–D64), and the low-resolution
-render with a scaled texture was parked on 2026-12-20 (D66). What remains are
+render with a scaled texture was parked on 2026-12-20 (D66), and the
+interface was redesigned around four household destinations (D67). What remains are
 checks, which the spikes and the first linking of each library settle:
 whether each phone's network chip
 wakes it for a knock and what the listener costs (12 §7.3) — answered in

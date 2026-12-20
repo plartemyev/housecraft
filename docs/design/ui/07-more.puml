@@ -1,0 +1,92 @@
+@startsalt
+title Housecraft UI — More: settings, setup, accounts, catalog (v2)
+header rare home setup and catalog maintenance live here · advanced forms collapsed by default
+{
+  {^ "More root"
+    {
+      <b>Ещё
+      <color:orange>Clock warning (hidden unless skew / future events)
+      [ Time settings ] [ Repair ]
+      <color:orange>Open conflicts: N (hidden when none)
+      [ Decide ]
+      {^ "Family and devices"
+        <b>Семья и устройства
+        Looking for other phones
+        [ Open devices and backup ]
+      }
+      {^ "Items and places"
+        <b>Товары и места
+        <color:gray>Names, storage places and labels.
+        [ Open items and places ]
+      }
+      {^ "Accounts and categories"
+        <b>Счета и категории
+        <color:gray>Where money is kept and what it is spent on.
+        [ Open accounts ]
+      }
+      {^ "Language"
+        <b>Язык
+        [ Language: Русский ]
+      }
+    }
+  } | {^ "First run / setup"
+    {^ "Empty home — Stock / More"
+      <b>Start with your home
+      Add a paying account and a spending category once
+      — then purchases can be recorded.
+      [ Set up ]
+    }
+    {^ "Setup page"
+      <b>Настройка дома
+      <color:gray>Currency (three letters)
+      " RUB                                                "
+      <color:gray>Main account name
+      " Наличные                                           "
+      <color:gray>Spending category
+      " Продукты                                           "
+      [ Start ]
+    }
+    Creates standard units (g, kg, ml, l, pc), the
+    preferred currency, the two accounts and an inbox
+    place in one go, then flashes and opens Stock.
+  }
+}
+{
+  {^ "Accounts and categories"
+    <b>Счета и категории
+    User accounts and expense categories only (internal
+    in-transit / equity hidden); balance per account.
+    {^ "Add an account (card)"
+      <color:gray>Name
+      "                                                    "
+      <color:gray>What is it for?
+      ^Wallet or bank account^
+      <color:gray>Currency
+      " RUB                                                "
+      [ Add account ]
+    }
+  } | {^ "Items and places (all collapsed by default)"
+    <b>Товары и места
+    Редкие изменения…
+    Добавить товар  [+]
+      Name; base unit dropdown (grammes, kilogrammes,
+      millilitres, litres, pieces); tracking dropdown
+      (Just a quantity / Batches with expiry / Each item /
+      Both); [ Add item ].
+    Добавить место  [+]
+      Name; parent place autocomplete; localized Type and
+      Environment dropdowns; purpose (ordinary / new
+      purchases land here); optional short code (auto
+      generated when blank); [ Add a place ].
+    Объединить  [+]
+      Survivor picker; picker + Add to merge; selected
+      list label; [ Merge items ] opens a confirmation
+      card (names and stock move to survivor).
+    Метка места  [+]
+      Place picker; whether to print the name; [ Make
+      label ] shows "Label is ready" and opens the share
+      sheet (no filesystem path in the UI).
+    All places card lists code — name with inbox mark.
+  }
+}
+@endsalt

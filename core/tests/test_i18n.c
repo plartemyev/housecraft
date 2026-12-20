@@ -73,7 +73,7 @@ int main(void)
 	expect(hc_i18n_format_money(&en, out, sizeof(out), 1250, "EUR", 2)
 		&& strstr(out, "12.50") != NULL, "money en", out);
 	expect(hc_i18n_format_date(&ru, out, sizeof(out), "2026-12-19")
-		&& strlen(out) > 0, "date ru", out);
+		&& strlen(out) > 0 && strchr(out, ':') == NULL, "date ru", out);
 	expect(hc_i18n_format_date(&en, out, sizeof(out), "2026-12-19")
 		&& strlen(out) > 0, "date en", out);
 	expect(!hc_i18n_format_date(&en, out, sizeof(out), "not-a-date"),

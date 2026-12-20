@@ -1,26 +1,25 @@
 # Interface — wireframe model (PlantUML Salt)
 
-Status: draft v1 (2026-12-20). PlantUML Salt model of the native Android
-client's interface as built at the close of phase 1 (`client/app/src/`,
-`core/catalogs/`). It is the starting point for a systematic UI review and
-redesign: the model is of what the tabs do today, not of a proposed design.
+Status: v2 (2026-12-20). PlantUML Salt model of the native Android client's
+interface after the household redesign (D67). It models what is built in
+`client/app/src/` (`screens.c`, `ui_stock.c`, `ui_shop.c`, `ui_money.c`,
+`ui_more.c`) and the strings of `core/catalogs/`. The v1 baseline of the
+phase-1 tabs is superseded; its findings are recorded in the decision (D67)
+and in the section below.
 
 ## View
 
 | Area | Source | Rendered |
 | --- | --- | --- |
 | Shell and navigation | `01-shell.puml` | ![shell](01-shell.svg) |
-| Stock: live kinds, a tapped kind's places and lots | `02-stock.puml` | ![stock](02-stock.svg) |
-| Entry: shared layout (Count shown) | `03-entry.puml` | ![entry](03-entry.svg) |
-| Entry: all eight operations and their fields | `04-entry-operations.puml` | ![entry operations](04-entry-operations.svg) |
-| Basket and what-if preview | `05-basket.puml` | ![basket](05-basket.svg) |
-| Money: summary, exchange rate, transfer | `06-money.puml` | ![money](06-money.svg) |
-| Orders: create, pay, deliver, cancel, list | `07-orders.puml` | ![orders](07-orders.svg) |
-| Wishes: add and list | `08-wishes.puml` | ![wishes](08-wishes.svg) |
-| Catalog: suggestions, merge, kinds, locations, labels | `09-catalog.puml` | ![catalog](09-catalog.svg) |
-| Sync: status, conflicts, controls, backup, peers, log | `10-sync.puml` | ![sync](10-sync.svg) |
-| Sync pairing section: offer, join, safety number | `11-pairing.puml` | ![pairing](11-pairing.svg) |
-| Shared patterns: widgets, feedback, interaction rules | `12-patterns.puml` | ![patterns](12-patterns.svg) |
+| Stock: search, item page and operations | `02-stock.puml` | ![stock](02-stock.svg) |
+| Shopping: list, orders in transit, wishes | `03-shop.puml` | ![shop](03-shop.svg) |
+| Purchase draft, basket, review | `04-purchase.puml` | ![purchase](04-purchase.svg) |
+| Orders: order page, pay, deliver, cancel | `05-orders.puml` | ![orders](05-orders.svg) |
+| Money: overview and secondary operations | `06-money.puml` | ![money](06-money.svg) |
+| More: setup, accounts, catalog | `07-more.puml` | ![more](07-more.svg) |
+| Devices, backup, pairing, conflicts, diagnostics | `08-sync.puml` | ![sync](08-sync.svg) |
+| Shared patterns and widget vocabulary | `09-patterns.puml` | ![patterns](09-patterns.svg) |
 
 Render the SVGs next to their sources with the system PlantUML:
 
@@ -32,91 +31,125 @@ The SVG files are committed because GitHub does not render PlantUML itself.
 The diagrams are single-page files under the 4096 px PlantUML limit; keep them
 so when extending them.
 
-## As-built snapshot (2026-12-20)
+## As-built snapshot (2026-12-20, v2)
 
-One window: an LVGL tab view with eight persistent tabs in fixed order —
-Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync. There is
-no app title bar (the first row is the tab bar), no back stack, no navigation
-drawer and no detail page. The design width is 360 dp; the tab bar uses a
-10 dp font with clipped labels; LVGL renders at the window's native pixel
-resolution with layout and fonts scaled by display density (D66).
+**Four bottom destinations**, not eight equal tabs: **Запасы** (Stock),
+**Купить** (Shop), **Деньги** (Money), **Ещё** (More). The bar is 64 dp high
+with 13 dp labels, active destination highlighted, and 48+ dp touch targets.
+Each page has a 23 dp title in a fixed header; detail pages add a 48 dp back
+arrow and Android Back / Escape pops a small page stack over the current
+tab root. Switching a destination resets the stack to its root.
 
-Every tab is a single vertically scrolling column except Stock, whose
-language button and detail label sit above its own virtualized list. Forms
-and read views share the same scroll: Money, Orders, Catalog and Sync stack
-several unrelated sections in one column. Results and errors are plain
-wrapped labels under the controls — grey for neutral feedback, orange for
-clock warnings, teal for section headings and the Stock detail label. There
-are no in-app modal dialogs or toasts. The only two-step confirmation is the
-lab's Aggressive search; all other actions, including Confirm basket, Cancel
-order and Merge, run immediately.
+The interface is task-based and speaks household language (Russian and
+English catalogs; dates and money through ICU4C). Internal names — kinds,
+lots, order ids, line ids, device ids, state paths — are not shown in the
+primary flow.
 
-Data refreshes on timers (500–1000 ms) when the store's event count or the net
-status changes; there is no pull-to-refresh. The locale switch (English /
-Русский) lives on the Stock tab, not in a settings place; switching it
-rebuilds every tab and clears typed text. Labels come from
-`core/catalogs/*.json` through ICU4C; the New location Type and Environment
-dropdown items are hard-coded English. The Android IME, the share sheet (on a
-manual backup export) and the system time-settings screen are the external
-surfaces. No screen reader is available (D36).
+### Destinations and pages
 
-### Tab inventory
+| Destination | Root | Pages above the root |
+| --- | --- | --- |
+| Stock | Search field, virtualized live-kind list; empty-state card (Record a purchase / Set up) | Item page (quantity, places/lots/units, Recount, Used or wrote off, Received, Move, Buy more, collapsed Optional details). Operation page (context fields, autocomplete places/kinds, lot/unit dropdowns, inline errors, write-off confirmation card) |
+| Shop | Record a purchase; shopping list (active wishes); orders in transit; collapsed order history | Add wish; Wish detail; Purchase draft (accounts/place, cart lines, total, clear confirmation, collapsed Paste as lines); Add item (autocomplete + inline new-item modal); Purchase review; New order; Order page; Pay; Deliver (Everything at once / per-line, place, collapsed batch/expiry/serial) |
+| Money | Available and Paid-waiting-for-delivery cards; open-orders line; rate date; user accounts (asset/liability only); recent spending; Add an account | Collapsed More operations: Transfer; Exchange rate; What if ("Will there be enough money?") with prefill from a purchase |
+| More | First-run setup card when no accounts; clock warning with Time settings / Repair; conflict alert with Decide; Family and devices; Items and places; Accounts and categories; Language | Setup; Accounts and categories (list + add); Items and places (add item, add place, merge, make label — all collapsed by default — plus all-places list); Family and devices; Connect a phone; Backup; Conflicts; collapsed The phone cannot be found and Diagnostics |
 
-| Tab | Read view | Write / actions | Conditional states |
-| --- | --- | --- | --- |
-| Stock | Live kinds and on-hand quantities; tapped kind's places, lots and units | Language switch | Empty list; no stock; unit rows; unplaced rows; more count; negative on-hand mark |
-| Entry | None (status line only) | Count, stock in, stock out, move, move unit, open lot, purchase, transform | Visible fields and captions follow the operation; success and error text |
-| Basket | What-if preview result | Confirm basket; what-if preview | Preview errors; recurrence; floor crossing; confirm success/errors |
-| Money | Read-only text block: available/locked totals, accounts, transactions, orders; rate date | Exchange rate; transfer | No data; no accounts/transactions/orders; missing rates; form statuses |
-| Orders | Orders list, newest first | Create order; pay; deliver; cancel | Empty/no data/more; shared status line |
-| Wishes | Wish list | Add wish | Empty/no data/more |
-| Catalog | Clickable kind suggestions while typing | Merge kinds; new kind; new location; location label | Per-section status; hard-coded dropdown words |
-| Sync | Device/network status, conflicts, peers, log; pairing section: local addresses, pairing code, safety number | Conflict choice; announce, knock, search; aggressive search; backup export/import; daily backup; time settings/repair; lab +events; offer/cancel; request; match/reject | Clock warning; peer missing; aggressive armed; schedule on/off/unavailable; conflicts present/absent; pairing idle; offer open; request sent; safety number shown; matched awaiting; cancelled/rejected; validation errors |
+### Behavioural facts
 
-## What the model shows
+- **Collapsible sections** (a shared disclosure widget) are collapsed by
+  default for optional/advanced functionality: optional fields (batch,
+  expiry, serial, rate, note, other amount), paste-as-lines, rare stock
+  operations, all catalog/admin forms, order history, diagnostics and lab
+  tools. Primary actions, errors and warnings are never collapsed.
+- **Shared pickers**: every Item, Place and Account field is the same
+  autocomplete widget over the store's views; suggestions show on typing and
+  focus; an unmatched item offers an inline "Add «name»" modal (name, base
+  unit, tracking) instead of failing. Paying accounts list asset/liability
+  accounts only; spending categories list expense accounts only; internal
+  in-transit/equity rows are hidden in Money and Accounts.
+- **Dates and money**: ICU short dates without a time part are displayed;
+  optional/needed/expiry dates use a day + localized month + year dropdown
+  picker; money uses ICU currency formatting; plural strings use ICU CLDR
+  categories where the catalog supplies them. No `YYYY-MM-DD` typing.
+- **Validation and feedback**: a failing field gets a red 2 dp border (and
+  the message sits under the form); success flashes at the top of the next
+  page (green banner), errors that return from an action are red banners;
+  destructive actions (write-off, cancel order/wish, merge, clear basket,
+  restore) open a centred confirmation card. No modal dialogs for ordinary
+  information; no toast/snackbar stack.
+- **Onboarding**: a fresh store starts with an empty-state card and a Setup
+  page that records standard measure units, the chosen currency as preferred,
+  a main asset account, a spending category and an inbox place as signed
+  events, then opens Stock.
+- **Language** lives in More → Language and rebuilds the current page in
+  place; saved purchase draft/preferences survive. No form text is kept
+  hidden across tabs: pages are built lazily when shown.
+- **Refresh** is event-count driven: visible pages update their data every
+  1 s only when the store's event count moves (pairing 300 ms; Stock item and
+  Money overview refresh labels/timers rather than rebuilding fields).
+- **Accessibility**: D36 still rules out a screen reader. The redesign
+  compensates with a larger type scale (23 dp titles, 19 dp headings, 16 dp
+  body, 13 dp captions/tabs), 48 dp touch targets, 16 dp margins, contrast
+  colours, plain wording, and predictable back/detail structure.
+- **Lab switches**: `HC_AUTOTABS=1` cycles the four destinations; `HC_AUTOSCROLL=1`
+  scrolls the Stock list for the frame measurement; service-only test data
+  (+10/+500 events) sits under collapsed Diagnostics; the aggressive search
+  is shown only while a peer is missing, inside The phone cannot be found,
+  behind the warning + second tap of D53.
 
-The first pass of the model already exposes structural reasons the interface
-is hard to use; these are observations about the baseline, not yet a redesign:
+### What the redesign fixed (v1 findings, D67)
 
-- **Eight equal tabs at 10 dp.** Read views (Stock, Money, Orders), quick
-  actions (Entry, Basket, Wishes) and administration (Catalog, Sync, with
-  pairing at the bottom of Sync) share one 360 dp bar.
-- **Read views are buried in forms.** Money, Orders, Catalog and Sync stack
-  several independent forms and views in one long scroll. Sync mixes
-  household backup controls with network counters and lab event-injection
-  buttons; Money's whole dashboard is one plain-text label.
-- **Text-as-selection everywhere.** Kinds, places, accounts, orders, lots,
-  units and currencies are typed as free text and looked up after the fact;
-  a failed lookup appears only as a status line after pressing the button.
-  Catalog's suggestions are the only assistance.
-- **Fields change meaning silently.** Entry's Operation dropdown hides and
-  shows fields and rewrites captions; Orders interleaves the fields of Pay,
-  Deliver and Cancel around three separate buttons; the shared Orders status
-  label starts as the word Orders.
-- **No visual hierarchy or validation cues.** There are no cards, dividers,
-  field highlights or icons; all emphasis is colour. Raw catalog grammar
-  leaks through (for example "1 orders wait over …"), and New location's
-  Type and Environment dropdowns bypass localization.
-- **Writes have no review step.** Confirm basket, Cancel order and Merge are
-  immediate; the Aggressive search is the only confirmation in the app.
-- **Dense diagnostics on a household screen.** The Sync tab exposes device
-  ids, key fingerprints, counters, a scroll of log text and lab controls
-  next to the backup and pairing flows a person actually needs.
+1. Eight 10 dp equal tabs replaced by four destinations (13 dp labels);
+   read views and forms separated into detail pages with a real back stack.
+2. Database jargon and translationese replaced by household wording
+   (item/place/batch/account/category; no offer/оффер, вид, лот, seed, etc.);
+   internal ids and state paths no longer shown in the primary flow.
+3. Entry dissolved into contextual item actions and the purchase flow:
+   no operation dropdown that rewrites fields silently, no decorative photo
+   column; all eight stock actions remain reachable.
+4. Free-text lookups replaced by shared autocomplete pickers for items,
+   places, accounts and expense categories; lots/units chosen from dropdowns;
+   blank-means-* defaults replaced by explicit prefilled values and hints.
+5. Basket DSL replaced by a real cart: add-item form, editable list,
+   running total, review step, confirmation and persisted last-used
+   accounts/place; paste-as-lines kept collapsed for power users.
+6. Orders rewritten around an order page: list with what/date/status/total,
+   pay with default remaining amount, delivery with line selection and
+   collapsed batch/expiry/serial, cancel behind confirmation, no ids typed.
+7. Wishes became an actionable shopping list: add with autocomplete and
+   date picker; detail page to buy (marks received on purchase) or update
+   status; no raw `[Wanted]` text or read-only blob.
+8. Money overview separated from operations: readable summary cards,
+   localized dates/plurals, user accounts only, transactions and spending
+   rows; exchange rate, transfer and what-if live on secondary pages, with
+   plain-language result text.
+9. Catalog moved to More, all forms collapsed by default, location type and
+   environment localized, merge selectable by picker with confirmation,
+   labels report "Label is ready" and use the share sheet, not a path.
+10. Sync split into Family and devices: plain status, pairing wizard,
+    backup with save/restore/daily copy, D54-style conflict cards (one at a
+    time, recommended option, previews, decide later), diagnostics collapsed
+    with service-only tools hidden inside.
+11. First run is no longer a dead end: setup creates currency, units,
+    accounts and inbox; accounts/categories can be extended later; empty
+    states point to the next action.
+12. Visual hierarchy: warm background, white bordered cards, dark teal
+    accent, type scale, spacing, banners, inline field errors, red field
+    borders, danger button style; colour is never the only signal.
+13. Locale switch moved off Stock and no longer clears typed text; page
+    state is explicit, and ICU date formatting no longer appends a time.
 
 ## Conventions in the diagrams
 
-- One file per screen or area; the file number matches the order in the
-  table above. The tab bar is repeated on every screen with the active tab
-  in bold.
-- The left panel mocks the screen in top-to-bottom order (the real layout is
-  one vertical scroll unless noted). The right panel records options,
-  limits, state changes and status messages as prose in Salt, because Salt
-  models the layout and not behaviour.
-- Labels are the English catalog strings from `core/catalogs/en.json`; the
-  Russian catalog is a parallel translation. Sample values are generic.
-- Diagrams are a baseline, not a specification to preserve: when the
-  redesign replaces a screen, update its diagram and notes so the model stays
-  a truthful picture of what is built.
-- Salt syntax notes: escape a literal `|` as `\|`, do not start a prose line
-  with `caption` (it becomes a diagram caption), and avoid literal double
-  quotes or braces in plain cells (they open text-area or group elements).
+- One file per screen group; the file number matches the order in the table
+  above. Wireframes show the Russian catalog labels where the household UI
+  was exercised on the baseline device, with English notes; both catalogs
+  and all 480+ keys are in `core/catalogs/`.
+- Salt models layout and prose notes record behaviour, states and messages.
+  The diagrams are the starting model of the redesign; when a screen
+  changes, update its diagram and notes so the model stays truthful to what
+  is built.
+- Salt syntax notes: escape a literal `|` as `\|`, do not start a prose
+  line with `caption` (it becomes a diagram caption), and avoid literal
+  double quotes or braces in plain cells (they open text-area or group
+  elements).

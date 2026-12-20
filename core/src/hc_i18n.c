@@ -500,7 +500,7 @@ bool hc_i18n_format_date(const hc_i18n *i, char *out, size_t cap,
 		return false;
 	}
 	locale_of(i, locale, sizeof(locale));
-	UDateFormat *df = udat_open(UDAT_SHORT, UDAT_SHORT, locale, NULL, 0, NULL,
+	UDateFormat *df = udat_open(UDAT_NONE, UDAT_SHORT, locale, NULL, 0, NULL,
 		0, &status);
 	if(U_FAILURE(status) || df == NULL) {
 		return false;

@@ -1,57 +1,74 @@
 @startsalt
-title Housecraft UI — Stock tab (as built, 2026-12-20)
-header live kinds from the store, localized; a tapped kind shows its places, lots and units
+title Housecraft UI — Stock: search, item page and operations (v2)
+header search-first list · item page with contextual actions · advanced operations collapsed by default
 {
-  {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync }
-  {^ "Stock tab"
-    [Language: English]
-    <color:teal>Flour
-    <color:teal>• A1 Shelf — 12 kg, L-2026-12, until 2027-01-01
-    <color:teal>• (unplaced) — 3 kg
-    <color:teal>… 4 more
-    ==
+  {^ "Stock root"
     {SI
-      {<b>Kind name (220 dp, ellipsis) | <b>On hand, base unit (116 dp, right)
-        Flour | 12 kg
-        Rice | 3 kg  !
-        Pasta | 0 kg
-        Salt | 500 g
-        Oil | 2 l
-        .
+      <b>Запасы
+      " Найти товар                                       "
+      Дрель                                          0 pcs
+      Not in stock
+      Мука                                          500 g
+      B-01
+      Мыло                                          4 pcs
+      B-01 and 1 more
+      .
+    }
+  } | {^ "Item page"
+    {^ "Мука"
+      {
+        <b>Мука
+      } | {^ "Back arrow"
+        ←
       }
+      <color:gray>How much is at home
+      <b>500 g
+      B-01 — Входящие
+            500 g
+      ==
+      [ Recount ] [ Used / wrote off ]
+      [ Received ] [ Move ]
+      [ Buy more ]
+      Дополнительно  [+]
     }
-    ==
-    <color:gray>The stock list is empty or not loaded yet.
-  } | {^ "States and behaviour"
-    {^ "Detail label (default)"
-      <color:teal>Pick a kind
+  }
+  {^ "Operation page (Used / wrote off shown)"
+    <color:gray>Item
+    <b>Мыло
+    <color:gray>Where?
+    " Входящие                                           "
+    <color:gray>How much?
+    " например, 2                                        "
+    Batch (optional)
+    ^No batch^
+    Reason
+    ^Used up^
+    [ Save ]
+    <color:gray>Inline status (empty or error)
+  } | {^ "Confirmation and states"
+    {^ "Write-off confirmation (modal)"
+      <b>Write off stock?
+      Write off 1 шт. of «Мыло»?
+      [ Cancel ] [ Yes, write off ]
     }
-    {^ "Detail label (no stock)"
-      <color:teal>Rice
-      <color:teal>No stock on hand
-    }
-    {^ "Detail label (unit rows)"
-      <color:teal>Drill
-      <color:teal>• A1 Shelf — SN-0042 (in_use)
-      <color:teal>• (unplaced) — in_stock
-    }
-    • Row height 56 dp; name and qty are single-line
-      and clip with an ellipsis; no row dividers.
-    • Negative on-hand appends an exclamation mark:
-      −2 kg  !
-    • Tap a row: reads hc_view_stock and shows up to
-      8 rows; extra rows are counted as … N more.
-    • Lot rows: qty unit, batch, until date when set.
-    • Unit rows: serial (status) or just (status).
-    • Unplaced rows: • (unplaced) — …
-    • List is virtualized: 40-row pool over a spacer,
-      64-row fetch windows on scroll.
-    • Order: locale name (then English, any, id).
-    • Refresh: 500 ms timer when event count moves;
-      reload matches the current scroll row.
-    • Language button: 60% width, 36 dp; switches
-      English / Русский; rebuilds the whole interface.
-    • No search, filter, sort control or add button here.
+    • Search filters live from the store (up to 12
+      suggestions); a row shows name, quantity with
+      localized unit and place count; tap opens item.
+    • List rows: name, place code + more, quantity;
+      virtualized pool of 40 rows over a 64-row window.
+    • Item page: total quantity, places/lots/units up to
+      10 rows with localized dates and unit status.
+    • Contextual actions: Recount, Used / wrote off,
+      Received, Move, Buy more; the advanced disclosure
+      holds Open a batch, Move one item, Make something.
+    • Operation forms prefill the first place of the
+      item, offer place/kind autocomplete, lot and unit
+      dropdowns from current stock; quantity input shows
+      localized units in confirmation text.
+    • Validations mark the field with a red border and
+      put a short message under the form.
+    • Destructive write-off goes through a confirm card;
+      success flashes and returns to the item page.
   }
 }
 @endsalt

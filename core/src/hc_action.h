@@ -223,4 +223,16 @@ bool hc_action_location_add(hc_store *s, uint64_t now_ms, const char *parent,
 	const char *name, const char *lang, char *id_out, size_t id_cap,
 	char *err, size_t errsz);
 
+/* Installation setup typed on the phone: add or update a currency (code
+ * three uppercase letters, exponent 0..6; preferred records it as the
+ * default currency), a measure unit (a base unit of a kind), or an account
+ * (asset or expense, named in lang, in an existing currency). */
+bool hc_action_currency_add(hc_store *s, uint64_t now_ms, const char *code,
+	long long exponent, bool preferred, char *err, size_t errsz);
+bool hc_action_measure_unit_add(hc_store *s, uint64_t now_ms, const char *code,
+	const char *dimension, long long factor, char *err, size_t errsz);
+bool hc_action_account_add(hc_store *s, uint64_t now_ms, const char *name,
+	const char *type, const char *currency, const char *lang, char *id_out,
+	size_t id_cap, char *err, size_t errsz);
+
 #endif /* HC_ACTION_H */

@@ -195,7 +195,11 @@ static bool kind_row(void *v, hc_stmt *st)
 	r->tracking = hc_arena_strdup(c->a, tracking, strlen(tracking));
 	r->on_hand = hc_stmt_int(st, 3);
 	r->places = (size_t)hc_stmt_int(st, 4);
+	const char *pc = hc_stmt_text(st, 5);
+	r->place_code = hc_arena_strdup(c->a, pc != NULL ? pc : "",
+		pc != NULL ? strlen(pc) : 0u);
 	if(r->id == NULL || r->base_unit == NULL || r->tracking == NULL
+		|| r->place_code == NULL
 		|| !lookup_kind_name(c->s, c->q, c->a, id_buf, &r->name, &r->name_lang)) {
 		c->failed = true;
 		return false;
@@ -247,7 +251,12 @@ static bool kind_page_sql(char *sql, size_t cap, const hc_view_query *q,
 		"   SELECT u.current_location_id AS loc FROM unit u"
 		"    WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = u.kind_id),"
 		"                  u.kind_id) = k.id AND u.deleted_at IS NULL"
-		"      AND u.current_location_id IS NOT NULL))"
+		"      AND u.current_location_id IS NOT NULL)),"
+		" (SELECT l.code FROM stock_level sl"
+		"   JOIN location l ON l.id = sl.location_id"
+		"   WHERE COALESCE((SELECT r.kind_id FROM kind_redirect r WHERE r.old_id = sl.kind_id),"
+		"                 sl.kind_id) = k.id AND sl.qty <> 0"
+		"     AND l.deleted_at IS NULL ORDER BY l.code LIMIT 1)"
 		" FROM kind k WHERE k.deleted_at IS NULL"
 		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)"
 		" ORDER BY COALESCE(");
@@ -1165,6 +1174,7 @@ bool hc_view_find_unit(hc_store *s, const char *kind_id, const char *text,
 
 typedef struct {
 	char id[HC_ID_TEXT];
+	char unit[16];
 	int score;
 } sugg_entry;
 
@@ -1216,7 +1226,8 @@ static int sugg_score(const char *q, const char *cand)
 	return score > 0 ? score : 0;
 }
 
-static void sugg_consider(sugg_ctx *c, const char *id, int score)
+static void sugg_consider(sugg_ctx *c, const char *id, int score,
+	const char *unit)
 {
 	if(score <= 0 || strlen(id) >= HC_ID_TEXT) return;
 	for(size_t i = 0; i < c->n; i++) {
@@ -1228,6 +1239,8 @@ static void sugg_consider(sugg_ctx *c, const char *id, int score)
 	c->scored++;
 	if(c->n < SUGG_MAX) {
 		memcpy(c->best[c->n].id, id, strlen(id) + 1u);
+		(void)snprintf(c->best[c->n].unit, sizeof(c->best[c->n].unit),
+			"%.15s", unit != NULL ? unit : "");
 		c->best[c->n].score = score;
 		c->n++;
 	}
@@ -1238,6 +1251,8 @@ static void sugg_consider(sugg_ctx *c, const char *id, int score)
 		}
 		if(score <= c->best[worst].score) return;
 		memcpy(c->best[worst].id, id, strlen(id) + 1u);
+		(void)snprintf(c->best[worst].unit, sizeof(c->best[worst].unit),
+			"%.15s", unit != NULL ? unit : "");
 		c->best[worst].score = score;
 	}
 }
@@ -1247,11 +1262,12 @@ static bool sugg_row_cb(void *v, hc_stmt *st)
 	sugg_ctx *c = v;
 	const char *id = hc_stmt_text(st, 0);
 	const char *text = hc_stmt_text(st, 1);
+	const char *unit = hc_stmt_text(st, 2);
 	char folded[SUGG_LEN * 2];
 
 	if(id == NULL || text == NULL) return true;
 	if(!fold_utf8(text, folded, sizeof(folded))) return true;
-	sugg_consider(c, id, sugg_score(c->qfold, folded));
+	sugg_consider(c, id, sugg_score(c->qfold, folded), unit);
 	return true;
 }
 
@@ -1260,13 +1276,13 @@ bool hc_view_suggest_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
 	size_t *total)
 {
 	static const char SQL[] =
-		"SELECT k.id, t.text FROM kind k"
+		"SELECT k.id, t.text, k.base_unit FROM kind k"
 		" JOIN translation t ON t.entity = 'kind' AND t.entity_id = k.id"
 		"  AND t.field = 'name'"
 		" WHERE k.deleted_at IS NULL"
 		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)"
 		" UNION ALL"
-		" SELECT a.kind_id, a.value FROM kind_alias a"
+		" SELECT a.kind_id, a.value, k.base_unit FROM kind_alias a"
 		" JOIN kind k ON k.id = a.kind_id"
 		" WHERE a.deleted_at IS NULL AND k.deleted_at IS NULL"
 		"   AND NOT EXISTS (SELECT 1 FROM kind_redirect r WHERE r.old_id = k.id)";
@@ -1313,8 +1329,9 @@ bool hc_view_suggest_kinds(hc_store *s, const hc_view_query *q, hc_arena *a,
 		hc_view_kind_suggestion *r = &out[out_n];
 		memset(r, 0, sizeof(*r));
 		r->id = dup_text(a, c.best[i].id);
+		r->base_unit = dup_text(a, c.best[i].unit);
 		r->score = c.best[i].score;
-		if(r->id == NULL
+		if(r->id == NULL || r->base_unit == NULL
 			|| !lookup_kind_name(s, q, a, c.best[i].id, &r->name, &r->name_lang)) {
 			return false;
 		}
@@ -1932,6 +1949,185 @@ bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
 	c.rows = out;
 	c.limit = limit;
 	if(!hc_store_read(s, sql, NULL, 0, order_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
+/* ─────────────────────────── order lines ─────────────────────────── */
+
+typedef struct {
+	hc_store *s;
+	const hc_view_query *q;
+	hc_arena *a;
+	hc_view_order_line *rows;
+	size_t n, limit;
+	bool failed;
+} order_line_ctx;
+
+static bool order_line_row(void *v, hc_stmt *st)
+{
+	order_line_ctx *c = v;
+	const char *id = hc_stmt_text(st, 0);
+	const char *kind = hc_stmt_text(st, 1);
+	const char *currency = hc_stmt_text(st, 5);
+	char kind_buf[HC_ID_TEXT];
+
+	if(c->n >= c->limit) {
+		return true;
+	}
+	if(id == NULL || kind == NULL || currency == NULL
+		|| !copy_str(kind_buf, sizeof(kind_buf), kind)) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_order_line *r = &c->rows[c->n];
+	memset(r, 0, sizeof(*r));
+	r->id = dup_text(c->a, id);
+	r->kind_id = dup_text(c->a, kind);
+	r->currency = dup_text(c->a, currency);
+	r->qty = hc_stmt_int(st, 2);
+	r->unit_price_minor = hc_stmt_int(st, 3);
+	r->received_qty = hc_stmt_int(st, 4);
+	r->exponent = hc_stmt_int(st, 6);
+	if(r->id == NULL || r->kind_id == NULL || r->currency == NULL
+		|| !lookup_kind_name(c->s, c->q, c->a, kind_buf, &r->kind_name,
+			&r->kind_name_lang)) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_order_lines(hc_store *s, const hc_view_query *q,
+	const char *order_id, hc_arena *a, const hc_view_order_line **rows,
+	size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM order_line WHERE order_id = ?1 AND deleted_at IS NULL";
+	static const char PAGE_SQL[] =
+		"SELECT ol.id, ol.kind_id, ol.qty, ol.unit_price_minor,"
+		" COALESCE(ol.received_qty, 0), ol.currency,"
+		" COALESCE(c.exponent, 0)"
+		" FROM order_line ol LEFT JOIN currency c ON c.code = ol.currency"
+		" WHERE ol.order_id = ?1 AND ol.deleted_at IS NULL"
+		" ORDER BY ol.id LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[512];
+	const char *args[1] = { order_id };
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(order_id != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	{
+		count_ctx cc = { 0 };
+		if(!hc_store_read(s, COUNT_SQL, args, 1u, count_row, &cc)) {
+			return false;
+		}
+		total_ll = cc.total;
+	}
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_order_line *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) {
+		return false;
+	}
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) {
+		return false;
+	}
+	order_line_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.s = s;
+	c.q = q;
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, args, 1u, order_line_row, &c) || c.failed) {
+		return false;
+	}
+	*rows = out;
+	*n = c.n;
+	return true;
+}
+
+/* ─────────────────────────── currencies ─────────────────────────── */
+
+typedef struct {
+	hc_arena *a;
+	hc_view_currency *rows;
+	size_t n, limit;
+	bool failed;
+} currency_ctx;
+
+static bool currency_row(void *v, hc_stmt *st)
+{
+	currency_ctx *c = v;
+	const char *code = hc_stmt_text(st, 0);
+
+	if(c->n >= c->limit) return true;
+	if(code == NULL) {
+		c->failed = true;
+		return false;
+	}
+	hc_view_currency *r = &c->rows[c->n];
+	r->code = dup_text(c->a, code);
+	r->exponent = hc_stmt_int(st, 1);
+	if(r->code == NULL) {
+		c->failed = true;
+		return false;
+	}
+	c->n++;
+	return true;
+}
+
+bool hc_view_currencies(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_currency **rows, size_t *n, size_t *total)
+{
+	static const char COUNT_SQL[] =
+		"SELECT count(*) FROM currency WHERE deleted_at IS NULL";
+	static const char PAGE_SQL[] =
+		"SELECT code, exponent FROM currency WHERE deleted_at IS NULL"
+		" ORDER BY code LIMIT %zu OFFSET %zu";
+	long long total_ll = 0;
+	char sql[256];
+	int w;
+
+	assert(s != NULL);
+	assert(q != NULL);
+	assert(a != NULL);
+	assert(rows != NULL);
+	assert(n != NULL);
+	assert(total != NULL);
+	*rows = NULL;
+	*n = 0;
+	*total = 0;
+	if(!count_query(s, COUNT_SQL, &total_ll)) return false;
+	*total = (size_t)total_ll;
+	const size_t limit = (q->limit == 0u || q->limit > HC_VIEW_PAGE_MAX)
+		? HC_VIEW_PAGE_MAX : q->limit;
+	hc_view_currency *out = hc_arena_alloc(a, limit * sizeof(*out));
+	if(out == NULL) return false;
+	w = snprintf(sql, sizeof(sql), PAGE_SQL, limit, q->offset);
+	if(w < 0 || (size_t)w >= sizeof(sql)) return false;
+	currency_ctx c;
+	memset(&c, 0, sizeof(c));
+	c.a = a;
+	c.rows = out;
+	c.limit = limit;
+	if(!hc_store_read(s, sql, NULL, 0, currency_row, &c) || c.failed) {
 		return false;
 	}
 	*rows = out;

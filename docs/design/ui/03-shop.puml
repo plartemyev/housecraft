@@ -1,0 +1,62 @@
+@startsalt
+title Housecraft UI — Shopping: list, orders in transit, wishes (v2)
+header one destination for what to buy and what is on the way · tap an item or order for its page
+{
+  {^ "Shop root"
+    {
+      <b>Купить
+      [ Record a purchase ]
+      {^ "Shopping list"
+        <b>Что купить
+        <color:gray>The shopping list is empty.
+        [ Add to the list ]
+      }
+      {^ "On the way"
+        <b>В пути
+        [ Сахар × 30
+          20.12.2026 · Пришло частично · 3,00 EUR ]
+        [ New order ]
+      }
+      История заказов  [+]
+    }
+  } | {^ "Wish detail"
+    {
+      <b>Что нужно купить
+      <b>Мука
+      Quantity: 2 · Нужно купить
+      Needed by 25.12.2026
+      [ I bought it ]
+      [ Mark as ordered ]
+      [ Already have it ]
+      [ Remove from the list ]
+    }
+  }
+  {^ "Add to the shopping list"
+    <color:gray>Item (autocomplete, add new inline)
+    " Мука                                               "
+    <color:gray>Quantity
+    " 1                                                  "
+    <color:gray>Needed by (optional)
+    ^Choose a date^
+    [ 20 ] [ Декабрь ] [ 2026 ]   (hidden until chosen)
+    [ Add to the list ]
+  } | {^ "Behaviour"
+    • Root lists active wishes (wanted, ordered) and
+      orders that are open or partially delivered;
+      orders show what, date, supplier, status, total.
+    • Order history is collapsed by default.
+    • Today's date is localized (no time part);
+      quantities are shown as numbers; the wish page
+      spells it out as "Quantity: N".
+    • Add wish: item autocomplete from the shared
+      picker, numeric quantity, optional date picker
+      (day / localized month / year); success flashes
+      and returns to Shopping.
+    • Wish detail: Buy opens the purchase flow with
+      the item and quantity prefilled and marks the
+      wish received on confirmation; other buttons set
+      ordered / received / cancelled (cancel asks).
+    • Empty states point to the next action.
+  }
+}
+@endsalt

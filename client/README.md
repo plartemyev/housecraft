@@ -15,10 +15,18 @@ into the app afterwards.
 - `app/src/` — the C sources: `main.c` (SDL3 main callbacks), `bridge.c`
   (the SDL3 glue LVGL does not ship: window, the software display buffer
   flushed 1:1 at the window's pixel resolution, input, filesystem, fonts),
-  `screens.c` (the
-  tabs: Stock, Entry, Basket, Money, Orders, Wishes, Catalog and Sync,
-  with pairing at the bottom of Sync, reading and writing the store through
-  the core's `hc_view` and `hc_action`; Catalog has kind suggestions and the merge form); and the net code of spike 2:
+  `screens.c` (the four-tab shell, router/page stack, shared widgets: cards,
+  buttons, fields, autocomplete pickers, date pickers, disclosures, confirm
+  dialog, banners/status, colours and type scale), `ui_stock.c` (search-first
+  Stock list, item page, contextual stock operations with contextual
+  advanced actions), `ui_shop.c` (shopping list, purchase cart/review, orders
+  in transit, pay/deliver/cancel), `ui_money.c` (overview, accounts and
+  spending, transfer, exchange rate, what-if) and `ui_more.c` (first-run
+  setup, accounts/categories, Items and places, Family and devices, backup,
+  pairing wizard, conflict cards, collapsed diagnostics). All screens read
+  and write the store through the core's `hc_view` and `hc_action` and the
+  `net_*` wrappers; the layout follows `docs/design/ui` (D67); and the net
+  code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
   searches, and since spike 3 the owner of the store; `net.h` carries the
   ports and the group address), `session.c` (one synchronisation session
@@ -57,40 +65,49 @@ into the app afterwards.
   is added as a subproject: the client links `hc_core`.
 - Localization (09, D55): screens take their strings from the core's
   message catalogs through `hc_i18n`; ICU4C formats money and dates and
-  folds search text. The Stock tab has a language button (English /
-  Русский) that stores the choice in `locale` in the state directory; a
-  missing preference defaults to English (or `HC_LOCALE=ru` on the host).
-- Basket and Orders tabs (07 §4): Basket confirms a multiline list
-  `kind | qty | price` against a paying and expense account, with an
-  optional place; Orders creates an order from a kind, quantity, price,
-  expense account and currency, and acts on the newest open order (or one
-  matched by an id prefix): Pay, Deliver (all outstanding or one line,
-  with optional quantity, batch, expiry, serial and place), Cancel; the
-  list shows each order's id and status. Both pass through
-  `hc_action_basket`/`hc_action_order_*` and the in-transit account.
-- Catalog tab (02 §3.1, 10 §5): typing a kind shows ranked suggestions
-  from `hc_view_suggest_kinds` as tappable rows (the ranking score stays
-  internal, not shown); tapping one fills the Kind field; the merge form
-  resolves a survivor and a comma-separated list of merged kinds and records
-  `hc_action_kind_merge`;
-  merged kinds disappear from Stock and their stock is summed under the
-  survivor. The same tab adds a kind (base unit, tracking, name) and a
-  location (code, optional parent and name, type, environment, inbox flag)
-  through `hc_action_kind_add` and `hc_action_location_add`, and renders a
-  location's SVG label (code, full path, optional name, QR of the id) into
-  the state directory through `hc_label_location_svg`.
-- Ledger and what-if (04, D16, D23): the Money tab shows the overview
-  (available and locked totals in the preferred currency at the latest
-  rate date, per-currency locked balances, open orders with the oldest
-  age and flag count), and has forms for setting an exchange rate and
-  making a transfer (same or cross currency); the Basket tab has the
-  what-if preview (amount or basket total, once/weekly/daily/monthly)
-  showing the first month, year, each horizon's balance against the
-  baseline and the reserve-floor crossing month.
+  folds search text. More → Language (English / Русский) stores the choice in
+  `locale` in the state directory and rebuilds the current page in place,
+  keeping the saved purchase draft and preferences; a missing preference
+  defaults to English (or `HC_LOCALE=ru` on the host). Dates are displayed
+  with localized short dates (no time part) and chosen with day / localized
+  month / year dropdowns; money uses ICU currency formatting.
+- Purchase and basket (07 §4): the Shop destination keeps a cart (lines of
+  item, quantity and price) with accounts/category/place autocomplete
+  prefilled from `ui_prefs` (last used) or the first matching accounts and
+  inbox, a running total, an optional collapsed paste-as-lines dialog, a
+  review page with the what-if shortcut and a confirmation that records one
+  signed basket group; a line created from a wish marks that wish received.
+- Orders (07 §4): New order creates an open order from item, quantity, unit
+  price, spending category and currency; the order page shows its lines and
+  offers Pay (whole remaining amount or another sum), Record delivery
+  (everything at once or a chosen line, with optional partial quantity and
+  collapsed batch/expiry/serial) and Cancel behind a confirmation; the Shop
+  root lists orders in transit and collapsed history. Both order and basket
+  actions pass through `hc_action_order_*`/`hc_action_basket` and the
+  in-transit account.
+- Items and places (02 §3.1, 10 §5): item/place/account/currency fields use one
+  autocomplete picker backed by `hc_view_suggest_kinds`,
+  `hc_view_locations`, `hc_view_accounts` and `hc_view_currencies`; an unknown item offers an
+  inline new-item modal (`hc_action_kind_add`); the merge form picks a
+  survivor and other kinds, then asks for confirmation before
+  `hc_action_kind_merge`; location creation uses localized type/environment
+  choices and an auto-generated code when left blank; location labels
+  render through `hc_label_location_svg` and open the share sheet.
+- Money (04, D16, D23): available / paid-waiting-for-delivery cards,
+  open-orders summary with localized dates, user accounts (asset/liability
+  only) and recent spending; transfer, exchange rate and what-if live on
+  secondary pages behind the collapsed More operations disclosure, and the
+  purchase review opens what-if prefilled with the basket total and account.
+- First-run setup: `hc_action_currency_add`, `hc_action_measure_unit_add`
+  and `hc_action_account_add` (new core actions) let a fresh store create
+  standard units, a preferred currency, a main account, a spending category
+  and an inbox place from the Setup page; Accounts and categories adds more
+  accounts later.
 - Snapshots and conflicts (D52, D54): the net thread prunes the log to
   `snapshot.hcs` in the state directory once the database passes the D52
-  threshold (1 GB or a tenth of the free storage), and the Sync tab lists
-  open conflicts with Recount / Keep / Wait buttons through
+  threshold (1 GB or a tenth of the free storage), and the conflict page
+  presents one open conflict at a time with a plain description, a
+  recommended option with preview, another option and Decide later through
   `hc_view_conflicts` and `hc_action_conflict_resolve`.
 - `tests/test_tls.c` — on the host, TLS between the two ends of the
   client's own over a loopback connection, the identity made once and read
@@ -156,7 +173,7 @@ was removed for security):
   device. `--hc-pair-auto` answers "the numbers match" on this device
   without a screen, for a drill nobody sits at. `--hc-pair-request
   <a.b.c.d>` with `--hc-pair-code <code>` asks the device at that address
-  to pair. The Sync tab's pairing section carries the same flow on the device; no intent
+  to pair. The More → Family and devices → Connect a phone flow carries the same pairing flow; no intent
   extra answers a safety number.
 
 `HC_NET_DIR` (host) is the directory of the state: the key, the device id,
@@ -165,9 +182,9 @@ the device's sequence floor `device.seq`, the store `housecraft.db`,
 its TLS certificate `tls-identity`; on Android the application's files
 directory.
 
-`HC_AUTOSCROLL=1` scrolls the list under load for three seconds, for a
+`HC_AUTOSCROLL=1` scrolls the Stock list under load for three seconds, for a
 reproducible frame-time measurement; frame intervals are logged once a
-second. On Android these switches travel as `SDL_ENV.*` meta-data
+second. `HC_AUTOTABS=1` cycles the four destinations for screenshots. On Android these switches travel as `SDL_ENV.*` meta-data
 entries in `android/AndroidManifest.xml` (SDL reads them into the
 process environment at startup).
 
@@ -206,6 +223,10 @@ synchronous call is dropped, and the Android keyboard never rises).
 Re-apply it after `third_party/update.sh SDL …`.
 
 ## Findings so far (12 §13.1)
+
+The findings below are the dated record of each spike and of the phase-1
+interface; the interface was redesigned on 2026-12-20 (D67, `docs/design/ui`),
+so references to the old eight tabs and their forms describe that baseline.
 
 - LVGL 9.6.0 has no SDL3 driver — its driver speaks SDL2 only, and none
   is in the making upstream (the often-quoted lvgl/lvgl#6957 is about

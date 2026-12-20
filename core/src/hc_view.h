@@ -31,6 +31,15 @@ typedef struct {
 	size_t limit; /* 0, or more than HC_VIEW_PAGE_MAX: HC_VIEW_PAGE_MAX */
 } hc_view_query;
 
+/* Live currencies in code order, for pickers. */
+typedef struct {
+	const char *code;
+	long long exponent;
+} hc_view_currency;
+
+bool hc_view_currencies(hc_store *s, const hc_view_query *q, hc_arena *a,
+	const hc_view_currency **rows, size_t *n, size_t *total);
+
 typedef struct {
 	const char *id;
 	const char *name;      /* the translation chosen, or the id when none */
@@ -39,6 +48,7 @@ typedef struct {
 	const char *tracking;
 	long long on_hand;     /* stock levels summed; units for a unit-tracked kind */
 	size_t places;         /* distinct locations holding some of it */
+	const char *place_code; /* code of one place holding it, empty when none */
 } hc_view_kind;
 
 typedef struct {
@@ -78,6 +88,20 @@ typedef struct {
 	long long received_minor;
 	size_t lines;
 } hc_view_order;
+
+/* One live line of an order: its kind's localized name, ordered and
+ * received quantities, unit price and currency. */
+typedef struct {
+	const char *id;
+	const char *kind_id;
+	const char *kind_name;
+	const char *kind_name_lang;
+	const char *currency;
+	long long exponent;
+	long long qty;
+	long long received_qty;
+	long long unit_price_minor;
+} hc_view_order_line;
 
 /* A wish item with its kind's localized name: active first (wanted,
  * ordered, received, cancelled), then needed-by date and id. */
@@ -162,6 +186,9 @@ bool hc_view_wishes(hc_store *s, const hc_view_query *q, hc_arena *a,
 /* Orders in pages, newest first (business date, then id). */
 bool hc_view_orders(hc_store *s, const hc_view_query *q, hc_arena *a,
 	const hc_view_order **rows, size_t *n, size_t *total);
+bool hc_view_order_lines(hc_store *s, const hc_view_query *q,
+	const char *order_id, hc_arena *a, const hc_view_order_line **rows,
+	size_t *n, size_t *total);
 
 /* Money overview (04 §2.5): available and locked (in-transit) balances per
  * currency, the totals converted to the preferred currency at the rates on
@@ -223,6 +250,7 @@ typedef struct {
 	const char *id;
 	const char *name;
 	const char *name_lang;
+	const char *base_unit;
 	int score;
 } hc_view_kind_suggestion;
 

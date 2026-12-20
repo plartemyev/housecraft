@@ -1,37 +1,46 @@
 @startsalt
-title Housecraft UI — shell and navigation (as built, 2026-12-20)
-header native Android client · LVGL on SDL3 · 360 dp design width · rendered at native pixels, dp scaled by density
+title Housecraft UI — shell and navigation (v2, 2026-12-20)
+header four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)
 {
-  {^ "Phone screen — one tab active"
-    {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync }
-    {SI
-      <color:teal>Section heading or tab content header (teal)
-      Field caption
-      " one-line field, up to 120 chars                            "
-      Field caption
-      ^Dropdown: current value; tap opens the list (no arrow glyph)^
-      [ Full-width action button, 44–52 dp tall ]
-      <color:gray>Status or output label (grey, wrapped plain text)
-      .
-      .
+  {^ "Root page (Stock shown) — 360 dp"
+    {
+      <b>Запасы
+      " Найти товар                                       "
+      {
+        Дрель                                          0 pcs
+        Not in stock
+        Мука                                          500 g
+        B-01
+        .
+      }
       .
     }
+    {/ [Запасы] | Купить | Деньги | Ещё }
   } | {^ "Shell facts"
-    • No app title bar; row 1 is the 8-tab bar.
-    • 8 tabs in 360 dp: 10 dp tab font.
-    • Tab order is fixed; no back stack or drawer.
-    • Tabs stay built; switching keeps field text.
-    • The language button on Stock rebuilds every tab
-      and clears what was typed.
-    • Every tab is one vertical scroll column.
-    • Stock has a fixed language button and detail
-      label above its own scrolling list.
-    • Timers refresh data every 0.5–1 s when the store
-      event count or net status moves; no pull-to-refresh.
-    • No in-app modal dialogs: the Android IME, the
-      share sheet and system time settings are external.
-    • Screen reader is unavailable (D36).
+    • Four equal bottom destinations, 13 dp labels,
+      active destination highlighted; 48+ dp touch targets.
+    • Header: 23 dp title; detail pages add a back
+      arrow (48 dp) and Android Back / Escape pops.
+    • Root pages: Stock, Shop, Money, More.
+      Detail pages sit on a small stack above the tab
+      root; switching tab resets the stack.
+    • Pages are built lazily when shown; the page body
+      scrolls vertically (Stock root keeps its list in
+      its own virtualized scroll below search).
+    • Form drafts that matter live outside the page:
+      basket lines, last accounts/place and the new
+      kind picker survive navigation and a language
+      switch. A page rebuild clears transient fields.
+    • Language is switched in More → Language; the
+      current page is rebuilt in place, without touching
+      the purchase draft or saved preferences.
+    • Feedback is a banner at the top of the next page
+      (green success, red error) or an inline status
+      line under the form button; destructive actions
+      use a centred confirmation card.
+    • Timers refresh visible data on event change (1 s,
+      pairing 300 ms) instead of rebuilding the page.
   }
 }
-footer Tab order: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync
+footer Bottom destinations: Запасы · Купить · Деньги · Ещё (Stock · Shop · Money · More)
 @endsalt

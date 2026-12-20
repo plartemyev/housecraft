@@ -1,0 +1,76 @@
+@startsalt
+title Housecraft UI — Purchase draft: a real basket, review and confirmation (v2)
+header one-item and multi-line purchases share the cart · expert paste collapsed · review before writing
+{
+  {^ "Purchase draft"
+    {
+      <b>Покупка
+      {^ "From which account and where to?"
+        <color:gray>Pay from account
+        " Банк (autocomplete)                               "
+        <color:gray>Spending category
+        " Продукты (autocomplete)                           "
+        <color:gray>Put in
+        " Входящие (autocomplete)                           "
+      }
+      {^ "Shopping basket"
+        <b>Корзина
+        Мука — 1 × 120.50                    [ Remove ]
+        <b>Total: 120,50 EUR
+      }
+      Дополнительно: Paste as lines  [+]
+      [ Add an item ]
+      [ Review the purchase ]
+      [ Clear the basket ]
+    }
+  } | {^ "Add an item"
+    <color:gray>Item
+    " Мука                                               "
+    {^ "Suggestions while typing"
+      [ Мука ]
+      [ Add «тест» ]  (when nothing matches)
+    }
+    <color:gray>Quantity
+    " 1                                                  "
+    <color:gray>Unit price
+    " 120.50                                             "
+    [ Add to purchase ]
+    <color:gray>Inline error, red field border
+  }
+  {^ "Review and confirm"
+    {
+      <b>Проверьте покупку
+      <b>Что будет записано
+      Мука — 1 × 120.50
+      <b>Total: 120,50 EUR
+      <color:gray>Pay from account
+      Банк
+      <color:gray>Spending category
+      Продукты
+      <color:gray>Put in
+      Входящие
+      [ Will there be enough money? ]
+      [ Confirm purchase ]
+    }
+  } | {^ "Rules"
+    • Accounts, category and place default to saved
+      preferences (or first matching accounts + inbox);
+      all three use the shared autocomplete picker.
+    • Add line: every validation marks its field;
+      unknown item offers an inline new-item modal
+      (name, base unit, tracking) instead of a dead end.
+    • Remove / clear: remove is immediate on the draft;
+      clear asks for confirmation.
+    • Paste dialog is collapsed: lines of
+      item \| quantity \| price, parsed whole or rejected
+      with the line number.
+    • Review resolves accounts, place/inbox, kinds and
+      prices; errors become a red banner; success writes
+      one basket group (order, payment, delivery, stock),
+      marks a linked wish received, saves preferences,
+      clears the draft and flashes the total.
+    • What-if opens with the basket total and paying
+      account prefilled.
+  }
+}
+@endsalt

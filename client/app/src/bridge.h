@@ -25,6 +25,8 @@ int32_t bridge_dp(int32_t n);
 
 /* The DejaVu fonts; NULL falls back to the built-in Latin font. */
 lv_font_t * bridge_font_body(void);
+lv_font_t * bridge_font_caption(void);
+lv_font_t * bridge_font_heading(void);
 lv_font_t * bridge_font_title(void);
 lv_font_t * bridge_font_tab(void);
 

@@ -10,6 +10,8 @@
 #include "hc_buf.h"
 #include "hc_identity.h"
 #include "hc_store.h"
+#include "hc_arena.h"
+#include "hc_view.h"
 
 #define DEV_A "0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1ca0"
 #define U(a, b) "0194d5a2-e1b8-7d10-9f3c-2a6b8e4d1c" #a #b
@@ -339,6 +341,24 @@ static void test_partial_and_cancel(hc_store *s)
 	expect(hc_action_order_deliver(s, 5300u, oid3, &part, err, sizeof(err)),
 		"single-line rest without line id", err);
 	expect(balance(s, TRANSIT) == locked, "single-line locked cleared", "wrong");
+
+	hc_arena a;
+	hc_view_query q;
+	const hc_view_order_line *lr = NULL;
+	size_t ln = 0, lt = 0;
+	memset(&q, 0, sizeof(q));
+	q.langs[0] = "en";
+	q.n_langs = 1u;
+	q.limit = 8u;
+	if(hc_arena_init(&a, 16u * 1024u, 128u * 1024u)) {
+		expect(hc_view_order_lines(s, &q, oid3, &a, &lr, &ln, &lt)
+			&& lt == 1u && ln == 1u && lr[0].qty == 3
+			&& lr[0].received_qty == 3
+			&& strcmp(lr[0].currency, "EUR") == 0
+			&& lr[0].kind_name != NULL && lr[0].kind_name[0] != '\0',
+			"order lines view", "wrong row");
+		hc_arena_free(&a);
+	}
 }
 
 int main(void)

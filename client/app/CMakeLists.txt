@@ -6,6 +6,10 @@
 set(HC_APP_SOURCES
     src/main.c
     src/screens.c
+    src/ui_stock.c
+    src/ui_shop.c
+    src/ui_money.c
+    src/ui_more.c
     src/bridge.c
     src/platform.c
     src/peers.c

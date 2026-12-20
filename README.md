@@ -90,16 +90,17 @@ directory is refused. The baseline phone and the guest paired with a code
 and a safety number that read the same on both, the household key went
 over, and an empty session between them now costs 139–266 ms against 21–52
 ms on plain TCP. Events are signed individually by their authoring device
-(D60), the pairing screens sit at the bottom of the Sync tab, clock skew beyond 30
+(D60), pairing and the household backup live under More → Family and devices, clock skew beyond 30
 minutes is refused and recoverable (D62), and transform lots and lot/unit
 lifecycles are explicit and soft-deleted (D63, D64). The interface speaks
 Russian and English through the core's message catalogs and ICU4C (D55):
 per-language strings, CLDR plurals, number, date and money formats, full
-Unicode case folding; the language button on the Stock tab switches it.
+Unicode case folding; the language switch lives under More → Language.
 Snapshots are state-plus-clock files compressed with zstd; a phone prunes
 its log at the D52 threshold (1 GB or a tenth of the free storage), folds
 later events over the snapshot baseline, and a sequence collision is
-recorded as a conflict for the user to decide on the Sync tab (D52, D54).
+recorded as a conflict for the user to decide on the Sync tab (D52, D54) and
+shows as plain-language, one-at-a-time conflict cards under More.
 Orders are first-class: create an open order, pay into the per-currency
 in-transit account, deliver later in whole or in part out of it; a basket
 is confirmed once (order, payment, delivery and stock in one group), and
@@ -107,23 +108,31 @@ single-item purchase goes the same way (D23, 07 §2–4). The ledger keeps
 currencies separate, converts to the preferred currency through recorded
 exchange rates, shows locked money apart from available balances, and the
 what-if preview folds an extra expense stream into the baseline within
-150 ms (D65); the Basket tab previews it before confirming. Duplicate kinds
+150 ms (D65); the purchase review previews it before confirming. Duplicate kinds
 merge through redirects (names, aliases and stock resolve to the survivor)
-and the Catalog tab suggests kinds while typing (fuzzy matches included),
-creates kinds and locations, and renders SVG storage labels with a QR code
-of the place id (02 §5). Backups export through the Android share sheet to a
-place the user chooses, and the Sync tab can enable a daily encrypted copy
-into the app's folder (13 §4). The growth measurements of 10 §7 are recorded:
+and the shared picker suggests kinds while typing (fuzzy matches included),
+creates unknown kinds inline, and Items and places (under More) creates kinds
+and locations and renders SVG storage labels with a QR code of the place id
+(02 §5). Backups export through the Android share sheet to a place the user
+chooses, and the backup page can enable a daily encrypted copy into the app's
+folder (13 §4). The growth measurements of 10 §7 are recorded:
 the year profile's bytes and fold time, snapshot build/adopt and the
 five-language 18,000-kind search latency on the host and the baseline
-phone; what-if is 1.26 ms a preview on the phone (10 §7). The interface now
-reads the store: the Stock tab lists the live kinds from the core's
-localized view, and tapping one shows its places, lots and units; the Money
-tab shows account balances, the newest transactions and orders; the Wishes tab
-lists wanted items and adds them; the Entry tab records stock counts,
-receipts, write-offs, put-away moves, unit moves, lot openings, one-item
-purchases and stock transforms as signed events through the core's
-actions, and the Sync tab exports and imports encrypted bundles. Device
+phone; what-if is 1.26 ms a preview on the phone (10 §7). The interface was
+redesigned around four household destinations (D67): Stock (search-first
+list, item page with contextual Recount, Used/wrote off, Received, Move and
+Buy more, rare operations collapsed), Shop (shopping list, real purchase
+cart with review and confirmation, orders in transit), Money (readable
+overview, spending, secondary transfer/rate/what-if pages) and More (first-run
+setup, accounts and categories, Items and places, Family and devices, backup,
+pairing, conflicts, collapsed diagnostics). Pages are built lazily with a
+back stack, internal ids stay out of the flow, every Item/Place/Account/Currency
+field is autocomplete, dates use pickers and localized ICU short dates, and
+destructive actions confirm. All writes still pass through the core's
+`hc_view` and `hc_action` (stock counts, receipts, write-offs, moves, unit
+moves, lot openings, purchases/baskets, stock transforms, wishes, merges,
+kind/location/currency/unit/account setup); a fresh store can be set up from
+the UI, and backups export/import encrypted bundles from the backup page. Device
 acceptance of phase 1 ran on the baseline phone and the Android 16 guest on
 2026-12-20: a day's shopping with its what-if preview, a late-delivery order
 followed through partial and full delivery, a stock count and a one-item
@@ -149,7 +158,7 @@ show — are fixed.
 - [One core, an optional hub: the core shared by the app and the hub, the hub's roles, phones alone](docs/design/13-shared-core-and-hub.md)
 - [Mock data: the generator and its scenarios — events, not rows, at every scale](docs/design/14-mock-data.md)
 - [Relational model: entity-relationship diagrams](docs/design/db/README.md)
-- [Interface: PlantUML Salt wireframes of the tabs as built](docs/design/ui/README.md)
+- [Interface: PlantUML Salt wireframes of the redesigned task-based client (D67)](docs/design/ui/README.md)
 - [Core: the single definitions and the D49 generator](core/README.md)
 
 ## Standing constraints

@@ -1584,6 +1584,18 @@ bool net_view_accounts(const hc_view_query *q, hc_arena *a,
     return ok;
 }
 
+bool net_view_currencies(const hc_view_query *q, hc_arena *a,
+    const hc_view_currency **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_currencies(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
 bool net_view_wishes(const hc_view_query *q, hc_arena *a,
     const hc_view_wish **rows, size_t *n, size_t *total)
 {
@@ -1604,6 +1616,18 @@ bool net_view_orders(const hc_view_query *q, hc_arena *a,
     if(store == NULL) return false;
     session_store_lock();
     ok = hc_view_orders(store, q, a, rows, n, total);
+    session_store_unlock();
+    return ok;
+}
+
+bool net_view_order_lines(const hc_view_query *q, const char *order_id,
+    hc_arena *a, const hc_view_order_line **rows, size_t *n, size_t *total)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_view_order_lines(store, q, order_id, a, rows, n, total);
     session_store_unlock();
     return ok;
 }
@@ -1759,6 +1783,19 @@ bool net_record_wish_add(const char *kind, long long qty,
     session_store_lock();
     ok = hc_action_wish_add(store, plat_unix_ms(), kind, qty, needed_by,
         err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_wish_status(const char *id, const char *status,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_wish_status(store, plat_unix_ms(), id, status, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;
@@ -2002,6 +2039,49 @@ bool net_record_location_add(const char *parent, const char *code,
     session_store_lock();
     ok = hc_action_location_add(store, plat_unix_ms(), parent, code, type,
         environment, is_inbox, name, lang, id_out, id_cap, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_currency_add(const char *code, long long exponent,
+    bool preferred, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_currency_add(store, plat_unix_ms(), code, exponent,
+        preferred, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_measure_unit_add(const char *code, const char *dimension,
+    long long factor, char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_measure_unit_add(store, plat_unix_ms(), code, dimension,
+        factor, err, errsz);
+    session_store_unlock();
+    if(ok) store_cache_refresh();
+    return ok;
+}
+
+bool net_record_account_add(const char *name, const char *type,
+    const char *currency, const char *lang, char *id_out, size_t id_cap,
+    char *err, size_t errsz)
+{
+    bool ok;
+
+    if(store == NULL) return false;
+    session_store_lock();
+    ok = hc_action_account_add(store, plat_unix_ms(), name, type, currency,
+        lang, id_out, id_cap, err, errsz);
     session_store_unlock();
     if(ok) store_cache_refresh();
     return ok;
