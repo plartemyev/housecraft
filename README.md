@@ -123,7 +123,15 @@ tab shows account balances, the newest transactions and orders; the Wishes tab
 lists wanted items and adds them; the Entry tab records stock counts,
 receipts, write-offs, put-away moves, unit moves, lot openings, one-item
 purchases and stock transforms as signed events through the core's
-actions, and the Sync tab exports and imports encrypted bundles.
+actions, and the Sync tab exports and imports encrypted bundles. Device
+acceptance of phase 1 ran on the baseline phone and the Android 16 guest on
+2026-12-20: a day's shopping with its what-if preview, a late-delivery order
+followed through partial and full delivery, a stock count and a one-item
+purchase, a location label, the share-sheet and daily scheduled backups, a
+bundle restored on a fresh installation, and pairing between the devices;
+the defects the devices found — the pairing timeout, the missing safety
+number on a restored side, and an order-line id the Orders form could not
+show — are fixed.
 
 - [Overview: goals, scope, phases, decisions, open questions](docs/design/01-overview.md)
 - [Domain model](docs/design/02-domain-model.md)

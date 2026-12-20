@@ -2046,14 +2046,14 @@ bool hc_action_order_deliver(hc_store *s, uint64_t now_ms,
 			set_err(err, errsz, "the quantity is above what remains");
 			return false;
 		}
-		if(want == NULL && d->qty > 0) {
-			set_err(err, errsz, "a partial delivery names one order line");
-			return false;
-		}
 		targets[n_targets++] = i;
 	}
 	if(n_targets == 0) {
 		set_err(err, errsz, "nothing is outstanding on the order");
+		return false;
+	}
+	if(want == NULL && d->qty > 0 && n_targets > 1) {
+		set_err(err, errsz, "a partial delivery names one order line");
 		return false;
 	}
 	if(n_targets > 16u) {

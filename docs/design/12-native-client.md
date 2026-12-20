@@ -970,8 +970,9 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      price is typed in major units and converted with the paying account's
      currency exponent. `test_view` covers the read side, every action, a
      purchase group, wishes and transforms; the host ran the tabs on a
-     store folded from the `tiny` profile (232 events), not yet on the
-     baseline device.
+     store folded from the `tiny` profile (232 events) and the device
+     acceptance below exercised Stock, Entry (count and purchase), Basket,
+     Orders, the Catalog label and Sync.
    - **Lots and units (D63, D64).** `stock.transform` output items carry an
      optional `lot` id created by explicit `lot.upsert`/`lot.delete` events
      in the same group; the projection keys output stock by that lot and
@@ -1013,9 +1014,27 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      preferences; the listener's alarm exports `backup-YYYY-MM-DD.hcb` into
      the app's external files folder once a day (no storage permission).
      The host refuses to enable the schedule.
-   - **Not exercised:** the share sheet and scheduled export on a device (the
-     host builds and logs the requests), and a bundle between two different
-     installations; a third device joining through one of the two; a
+   - **Device acceptance and the defects it found (2026-12-20).** On
+     the baseline phone and the Android 16 guest: pairing, a three-line
+     basket purchase and its weekly what-if preview, a late order created,
+     paid, partly and then wholly delivered, a stock count and a one-item
+     purchase on the Entry tab, an SVG location label, the share sheet (the
+     `content://` bundle offered to Drive), the daily copy writing
+     `backup-YYYY-MM-DD.hcb` to the app's external folder, and a bundle
+     restored on a fresh installation of the guest (108 events read in
+     815 ms; 109 held with its own record), which then paired and synced.
+     The first pairing of two fresh installs had matched safety numbers and
+     then failed as "the peer's signature does not hold": `hc_wire.fd` was
+     left zero, so the long pairing timeout went to fd 0 and the socket
+     kept its ordinary 15 s timeout, and the combined error path blamed
+     verification for the timeout. The socket is kept now, I/O failures
+     have their own refusals, and `test_session` covers a 16 s gap between
+     the two confirmations; a side that already knows the other's key from
+     a restored bundle now shows and confirms the safety number too. A
+     partial delivery of a one-line order takes the sole outstanding line
+     without a line id (a multi-line order still names one), so the Orders
+     tab can deliver in part; `test_orders` covers both.
+   - **Not exercised:** a third device joining through one of the two; a
      revocation by a real event (the test's only); a man in the middle on
      the wire.
 4. **A receipt on the device.** Parked with D42.

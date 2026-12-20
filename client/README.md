@@ -502,20 +502,39 @@ Re-apply it after `third_party/update.sh SDL …`.
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
-- **Device acceptance, first pass (2026-12-20, not finished).** Fresh APKs
-  of this build were installed on the baseline phone and the Android 16
-  guest. The Stock tab's blank first paint on Android was a buried lab
-  switch: the manifest's `SDL_ENV.HC_AUTOSCROLL=0` reaches the process as a
-  non-NULL environment value `"0"`, and the old presence test started the
+- **Device acceptance (2026-12-20).** Fresh APKs of this build were
+  installed on the baseline phone and the Android 16 guest. The Stock
+  tab's blank first paint on Android was a buried lab switch: the
+  manifest's `SDL_ENV.HC_AUTOSCROLL=0` reaches the process as a non-NULL
+  environment value `"0"`, and the old presence test started the
   three-second autoscroll timer on every Android start, scrolling the page
   to empty space at once. The switches now test the value; the nine tabs
   also share a 10 px tab font with clipped labels so their names fit the
-  360-pixel bar. Still open on devices: the first pairing between the two
-  fresh installs matched safety numbers but the handshake refused the peer
-  signature; the guest's LAN interface lost its static address across a
-  reboot; and a day's shopping with no hub, a late-delivery order through
-  the UI, the backup share sheet/scheduled export and a bundle between two
-  installations have not yet been exercised end to end.
+  360-pixel bar. The first pairing of two fresh installs then matched
+  safety numbers but the handshake refused the peer signature: `run()`
+  zeroed `hc_wire` and never stored the socket in `w.fd`, so the long
+  pairing timeout was set on fd 0 and the socket kept its ordinary 15 s
+  timeout; whichever side confirmed first timed out waiting for the other,
+  and one combined error branch blamed signature verification. The socket
+  is kept now, I/O failures have their own refusals, and `test_session`
+  covers a 16 s gap between the two confirmations. A side that already
+  knows the other's key from a restored bundle also shows and confirms the
+  safety number now; before, only the unknown side did. The guest's LAN
+  interface lost its static address across a reboot because the VM ran in
+  its dual-NIC mode; the single LAN NIC (DHCP) is the working rig
+  configuration. Exercised on the two devices end to end: a three-line
+  basket purchase and its weekly what-if preview; a late order created,
+  paid into in-transit and delivered in part and then whole; a single-line
+  partial delivery without a line id (the core now takes the sole
+  outstanding line when there is exactly one and still refuses an
+  ambiguous partial delivery); a stock count and a one-item purchase on
+  the Entry tab; an SVG location label written to the state directory; a
+  manual export opened the share sheet with the `content://` URI granted
+  to Drive; enabling Daily backup wrote `backup-2026-12-20.hcb` into the
+  app's external files folder; and an exported bundle restored on a fresh
+  installation of the guest (108 events read in 815 ms; the store held 109
+  with its own record), which then paired and synced. Stock, Money, Orders
+  and the counts agreed on both devices after sync.
 - **ICU4C in the Android build (2026-12-20).** `third_party/icu.sh` builds
   the host and both Android ABIs cleanly; the cross build's shell variables
   no longer collide with the host install prefix. The linked and signed
@@ -569,9 +588,9 @@ Re-apply it after `third_party/update.sh SDL …`.
   plus an output kind, quantity and optional place (blank means the input
   place) and records one input to one output through `hc_action_transform`,
   which creates an explicit lot for a lot-tracked output. The status line
-  says what happened. Not yet exercised on the baseline device; the host
-  run against a store folded from the `tiny` profile (247 events) painted
-  the list and the host builds the eight-operation form, and
-  `core/tests/test_view` covers the read side and every action's checks,
-  including purchase refusals and rollback, lot opening, unit moves and
-  transforms.
+  says what happened. Count and Purchase were exercised on the baseline
+  device on 2026-12-20; the host run against a store folded from the `tiny`
+  profile (247 events) painted the list and the host builds the
+  eight-operation form, and `core/tests/test_view` covers the read side and
+  every action's checks, including purchase refusals and rollback, lot
+  opening, unit moves and transforms.

@@ -275,12 +275,13 @@ Orders paid before delivery have their own actions: `hc_action_order_create`
 `hc_action_order_line_add`), `hc_action_order_pay` (amount 0 pays what is
 still unpaid; money leaves the paying account into in-transit),
 `hc_action_order_deliver` (all outstanding lines, or one line and a
-quantity; records the delivery, stock, lots/units, the expense from
-in-transit, updates `received_qty` and the order's status to partially
-delivered or delivered), and `hc_action_order_cancel`. The in-transit
-account is found by type and currency; a basket or payment without one is
-refused. `test_orders` covers the basket, a late order paid then delivered,
-a partial delivery, cancel and the locked balance.
+quantity, the line id omitted when exactly one line is outstanding; records
+the delivery, stock, lots/units, the expense from in-transit, updates
+`received_qty` and the order's status to partially delivered or delivered),
+and `hc_action_order_cancel`. The in-transit account is found by type and
+currency; a basket or payment without one is refused. `test_orders` covers
+the basket, a late order paid then delivered, a partial delivery of one
+line named and unnamed, cancel and the locked balance.
 
 The mock generator sets up in-transit accounts for its two currencies
 (ids derived without touching its random stream) and posts every weekly

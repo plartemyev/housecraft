@@ -217,6 +217,15 @@ static void test_late_order(hc_store *s)
 	hc_action_deliver_t d = {
 		.on = "2026-12-25", .inbox = L1, .qty = 0
 	};
+	/* two outstanding lines: a partial delivery must name one */
+	{
+		hc_action_deliver_t part = {
+			.on = "2026-12-25", .inbox = L1, .qty = 1
+		};
+		expect(!hc_action_order_deliver(s, 2150u, oid, &part, err, sizeof(err))
+			&& strstr(err, "one order line") != NULL,
+			"ambiguous partial delivery refused", err);
+	}
 	expect(hc_action_order_deliver(s, 2200u, oid, &d, err, sizeof(err)),
 		"deliver late order", err);
 	(void)snprintf(sql, sizeof(sql),
@@ -308,6 +317,28 @@ static void test_partial_and_cancel(hc_store *s)
 		sizeof(err)), "pay cancelled refused", "accepted");
 	expect(!hc_action_order_deliver(s, 4400u, oid2, &d, err, sizeof(err)),
 		"deliver cancelled refused", "accepted");
+
+	/* one outstanding line: a partial delivery without a line id takes it */
+	char oid3[64];
+	hc_action_order_create_t one_o = {
+		.on = "2026-12-19", .currency = "EUR", .lines = &line, .n_lines = 1
+	};
+	expect(hc_action_order_create(s, 5000u, &one_o, oid3, sizeof(oid3), err,
+		sizeof(err)), "single-line order", err);
+	expect(hc_action_order_pay(s, 5100u, oid3, CASH, 0, "2026-12-19", err,
+		sizeof(err)), "pay single-line order", err);
+	expect(balance(s, TRANSIT) == locked + 30, "single-line locked", "wrong");
+	hc_action_deliver_t part = {
+		.on = "2026-12-20", .inbox = L1, .qty = 1
+	};
+	expect(hc_action_order_deliver(s, 5200u, oid3, &part, err, sizeof(err)),
+		"single-line partial without line id", err);
+	expect(balance(s, TRANSIT) == locked + 20, "single-line locked after one",
+		"wrong");
+	part.qty = 0;
+	expect(hc_action_order_deliver(s, 5300u, oid3, &part, err, sizeof(err)),
+		"single-line rest without line id", err);
+	expect(balance(s, TRANSIT) == locked, "single-line locked cleared", "wrong");
 }
 
 int main(void)

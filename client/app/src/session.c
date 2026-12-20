@@ -423,13 +423,15 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
     if(!initiator && peer->pair && !hc_pair_proof_ok(auth->offer_code, peer)) {
         return refuse(why, cap, "no pairing is offered for this code");
     }
-    if(word == DIR_UNKNOWN) {
-        /* this side asked to pair, or the peer did and proves the code */
-        const bool pairing = initiator ? (auth->request_code[0] != '\0') : peer->pair;
-        if(!pairing) {
-            return refuse(why, cap, initiator ? "the device is in no directory, and this device asked not to pair"
-                : "the device is in no directory, and asks not to pair");
-        }
+    /* this side asked to pair, or the peer did and proves the code */
+    const bool pairing = initiator ? (auth->request_code[0] != '\0') : peer->pair;
+    if(word == DIR_UNKNOWN && !pairing) {
+        return refuse(why, cap, initiator ? "the device is in no directory, and this device asked not to pair"
+            : "the device is in no directory, and asks not to pair");
+    }
+    if(pairing) {
+        /* both screens show the number even when one side already knows
+         * the other's key (a device restored from a bundle) */
         hc_safety_number(auth->id->pk, peer->pk, auth->safety);
         if(auth->on_safety != NULL) {
             auth->on_safety(auth->ctx, auth->safety);
@@ -444,15 +446,11 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
         if(atomic_load_explicit(auth->answer, memory_order_acquire) != 1) {
             return refuse(why, cap, "the safety number was not confirmed on this device");
         }
-        memcpy(trusted, peer->pk, HC_IDENTITY_PK);
-        paired = true;
+        if(word == DIR_UNKNOWN) {
+            memcpy(trusted, peer->pk, HC_IDENTITY_PK);
+            paired = true;
+        }
         handover = true;
-    }
-    if(initiator && auth->request_code[0] != '\0') {
-        handover = true; /* the requesting side always receives the key */
-    }
-    if(!initiator && peer->pair) {
-        handover = true; /* code proof checked above */
     }
     if(initiator && memcmp(b.cert, seen, HC_HANDSHAKE_HASH) != 0) {
         return refuse(why, cap, "the certificate signed is not the one the channel presented");
@@ -463,21 +461,40 @@ static bool hs_run(hc_store *store, hc_wire *w, bool initiator,
     /* recv_frame appends: each buffer starts empty */
     h->sig.len = 0;
     if(initiator) {
-        ok = recv_frame(w, &h->sig) == 0
-            && hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b)
-            && hc_handshake_sign(&h->sig, auth->id, &a, &b)
-            && send_frame(w, h->sig.data, h->sig.len);
+        ok = recv_frame(w, &h->sig) == 0;
+        if(!ok) {
+            (void)refuse(why, cap, "the peer's signature did not arrive");
+        }
+        else if(!hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b)) {
+            ok = false;
+            (void)refuse(why, cap, "the peer's signature does not hold under its key");
+        }
+        else if(!hc_handshake_sign(&h->sig, auth->id, &a, &b)
+            || !send_frame(w, h->sig.data, h->sig.len)) {
+            ok = false;
+            (void)refuse(why, cap, "this device's signature could not be sent");
+        }
     }
     else {
         ok = hc_handshake_sign(&h->sig, auth->id, &a, &b)
-            && send_frame(w, h->sig.data, h->sig.len) && (h->sig.len = 0, recv_frame(w, &h->sig)) == 0
-            && hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b);
+            && send_frame(w, h->sig.data, h->sig.len);
+        if(!ok) {
+            (void)refuse(why, cap, "this device's signature could not be sent");
+        }
+        else if((h->sig.len = 0, recv_frame(w, &h->sig)) != 0) {
+            ok = false;
+            (void)refuse(why, cap, "the peer's signature did not arrive");
+        }
+        else if(!hc_handshake_verify(h->sig.data, h->sig.len, &h->arena, trusted, &a, &b)) {
+            ok = false;
+            (void)refuse(why, cap, "the peer's signature does not hold under its key");
+        }
     }
     if(handover) {
         set_timeouts(w->fd);
     }
     if(!ok) {
-        return refuse(why, cap, "the peer's signature does not hold under its key");
+        return false;
     }
     memcpy(res->peer_pk, trusted, HC_IDENTITY_PK);
     (void)snprintf(res->peer, sizeof(res->peer), "%s", peer->dev);
@@ -532,6 +549,7 @@ static bool run(hc_store *store, int fd, bool initiator, hc_session_auth *auth,
     bool ok;
 
     memset(&w, 0, sizeof(w));
+    w.fd = fd;
     int flags = fcntl(fd, F_GETFL, 0);
     if(flags >= 0) (void)fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
     set_timeouts(fd);

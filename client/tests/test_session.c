@@ -263,25 +263,35 @@ static void store_identity(hc_store *s, const hc_identity *id)
 }
 
 /* The offering side's person (b is the listener, so b offers): the answer
- * comes after a moment. */
+ * comes after the given delay. */
+typedef struct {
+	int match;
+	useconds_t delay;
+} confirm_t;
+
 static void *confirm_later(void *arg)
 {
-	const int match = *(const int *)arg;
+	const confirm_t *c = arg;
 
-	(void)usleep(300000);
-	atomic_store_explicit(&answer_b, match ? 1 : 2, memory_order_release);
+	(void)usleep(c->delay);
+	atomic_store_explicit(&answer_b, c->match ? 1 : 2, memory_order_release);
 	return NULL;
 }
 
 /* A pairing: b offers — its code on its screen — and a asks with the code.
- * The asking side's answer is given beforehand, a shortcut of this test. */
-static bool pair(int match, bool right_code, hc_sync_result *caller, hc_sync_result *listener)
+ * The asking side's answer is given beforehand, a shortcut of this test.
+ * The offering side's answer comes after delay_us; a delay past the
+ * ordinary I/O timeout checks that a pairing waits for the people (the
+ * socket kept the 15 s timeout and refused the signature, 2026-12-20). */
+static bool pair_after(int match, bool right_code, useconds_t delay_us,
+	hc_sync_result *caller, hc_sync_result *listener)
 {
-	static int arg;
+	confirm_t arg;
 	pthread_t person;
 	bool ok;
 
-	arg = match;
+	arg.match = match;
+	arg.delay = delay_us;
 	(void)hc_pair_code(auth_b.offer_code);
 	(void)snprintf(auth_a.request_code, sizeof(auth_a.request_code), "%s", auth_b.offer_code);
 	if(!right_code) {
@@ -297,6 +307,11 @@ static bool pair(int match, bool right_code, hc_sync_result *caller, hc_sync_res
 	auth_a.request_code[0] = '\0';
 	auth_b.offer_code[0] = '\0';
 	return ok;
+}
+
+static bool pair(int match, bool right_code, hc_sync_result *caller, hc_sync_result *listener)
+{
+	return pair_after(match, right_code, 300000u, caller, listener);
 }
 
 /* The first pairing and what is refused around it: a device no directory
@@ -330,8 +345,10 @@ static void test_pairing(void)
 	expect(strstr(listener.why, "not confirmed") != NULL, "a different number", listener.why);
 	(void)printf("session: a number not confirmed: %s\n", listener.why);
 
-	/* the pairing itself */
-	expect(pair(1, true, &caller, &listener), "the pairing", "the pairing session failed");
+	/* the pairing itself, confirmed on the offering side after the
+	 * ordinary 15 s I/O timeout */
+	expect(pair_after(1, true, 16000000u, &caller, &listener), "the pairing",
+		"the pairing session failed");
 	expect(caller.paired && listener.paired, "the pairing", "not paired on both sides");
 	expect(strcmp(auth_a.safety, auth_b.safety) == 0, "the safety number",
 		"not the same on the two screens");
@@ -371,6 +388,25 @@ static void test_pairing(void)
 		"{\"id\":\"%s\",\"kind\":\"client\",\"public_key\":\"%s\"}", DEV_A, text);
 	third_says(b, DEV_A, 4u, "device.upsert", payload);
 	expect(session(&caller, &listener), "a deleted device restored", "the session was refused");
+
+	/* one side restored from an old bundle knows the other, the other does
+	 * not: both screens still show the same safety number and confirm */
+	hc_store *old_b = b;
+	char open_err[256] = "";
+	b = NULL;
+	if(!hc_store_open(&b, NULL, DEV_B, open_err, sizeof(open_err))) {
+		fail("hc_store_open", open_err);
+		return;
+	}
+	store_identity(b, &id_b);
+	own_record(b, &id_b);
+	expect(pair(1, true, &caller, &listener), "a pairing after a restore",
+		"the pairing session failed");
+	expect(caller.paired && listener.paired, "a pairing after a restore",
+		"not paired on both sides");
+	expect(auth_a.safety[0] != '\0' && strcmp(auth_a.safety, auth_b.safety) == 0,
+		"a pairing after a restore", "the two screens did not show the same safety number");
+	hc_store_close(old_b);
 }
 
 /* A phone restored from an older bundle: it holds its device's events above
