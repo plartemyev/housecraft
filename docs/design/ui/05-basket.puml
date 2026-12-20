@@ -2,7 +2,7 @@
 title Housecraft UI — Basket tab and what-if preview (as built, 2026-12-20)
 header one-off basket purchase and a what-if preview of the same paying account and lines
 {
-  {/ Stock | Entry | <b>Basket | Money | Orders | Wishes | Catalog | Sync | Pairing }
+  {/ Stock | Entry | <b>Basket | Money | Orders | Wishes | Catalog | Sync }
   {^ "Basket tab — vertical scroll"
     Paying account
     "                                    "

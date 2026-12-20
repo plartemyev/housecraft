@@ -2,7 +2,7 @@
 title Housecraft UI — Money tab (as built, 2026-12-20)
 header one read-only text block followed by two forms, in a single vertical scroll
 {
-  {/ Stock | Entry | Basket | <b>Money | Orders | Wishes | Catalog | Sync | Pairing }
+  {/ Stock | Entry | Basket | <b>Money | Orders | Wishes | Catalog | Sync }
   {^ "Money tab — vertical scroll"
     <b>Read-only summary label (refreshed every 500 ms)</b>
     Available: 12,000.00 RUB

@@ -16,9 +16,9 @@ into the app afterwards.
   (the SDL3 glue LVGL does not ship: window, the software display buffer
   flushed 1:1 at the window's pixel resolution, input, filesystem, fonts),
   `screens.c` (the
-  tabs: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync and
-  Pairing, reading and writing the store through the core's `hc_view` and
-  `hc_action`; Catalog has kind suggestions and the merge form); and the net code of spike 2:
+  tabs: Stock, Entry, Basket, Money, Orders, Wishes, Catalog and Sync,
+  with pairing at the bottom of Sync, reading and writing the store through
+  the core's `hc_view` and `hc_action`; Catalog has kind suggestions and the merge form); and the net code of spike 2:
   `net.c` (one thread: the listener, the announcement, the knock, the two
   searches, and since spike 3 the owner of the store; `net.h` carries the
   ports and the group address), `session.c` (one synchronisation session
@@ -156,7 +156,7 @@ was removed for security):
   device. `--hc-pair-auto` answers "the numbers match" on this device
   without a screen, for a drill nobody sits at. `--hc-pair-request
   <a.b.c.d>` with `--hc-pair-code <code>` asks the device at that address
-  to pair. The Pairing tab carries the same flow on the device; no intent
+  to pair. The Sync tab's pairing section carries the same flow on the device; no intent
   extra answers a safety number.
 
 `HC_NET_DIR` (host) is the directory of the state: the key, the device id,
@@ -494,13 +494,13 @@ Re-apply it after `third_party/update.sh SDL …`.
   stays free for announcements, knocks, status and commands. The handshake
   has a long socket timeout only while people compare a safety number.
 - **Pairing screens** (the code, the safety number, the two buttons, the
-  request's fields) were added on the Pairing tab after the spike; the
-  original flow ran through the switches and the number read from each log.
+  request's fields) were added at the bottom of the Sync tab after the spike;
+  the original flow ran through the switches and the number read from each log.
   The session worker handles the wait, leaving the net thread responsive.
 - **Clock skew and recovery (D62).** The signed handshake carries each
   device's wall clock and refuses a difference over 30 minutes on both sides;
   the store refuses future-stamped events and bundles beyond the same bound.
-  The Sync and Pairing tabs warn which clock is ahead, a button opens the
+  The Sync tab warns which clock is ahead, a button opens the
   Android time settings, and Repair re-signs this device's future-stamped
   events once the clock is fixed; `test_session` covers the handshake refusal
   and its opposite offsets.
@@ -510,7 +510,7 @@ Re-apply it after `third_party/update.sh SDL …`.
   manifest's `SDL_ENV.HC_AUTOSCROLL=0` reaches the process as a non-NULL
   environment value `"0"`, and the old presence test started the
   three-second autoscroll timer on every Android start, scrolling the page
-  to empty space at once. The switches now test the value; the nine tabs
+  to empty space at once. The switches now test the value; the eight tabs
   also share a 10 px tab font with clipped labels so their names fit the
   360-pixel bar. The first pairing of two fresh installs then matched
   safety numbers but the handshake refused the peer signature: `run()`

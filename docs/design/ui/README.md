@@ -19,7 +19,7 @@ redesign: the model is of what the tabs do today, not of a proposed design.
 | Wishes: add and list | `08-wishes.puml` | ![wishes](08-wishes.svg) |
 | Catalog: suggestions, merge, kinds, locations, labels | `09-catalog.puml` | ![catalog](09-catalog.svg) |
 | Sync: status, conflicts, controls, backup, peers, log | `10-sync.puml` | ![sync](10-sync.svg) |
-| Pairing: offer, join, safety number | `11-pairing.puml` | ![pairing](11-pairing.svg) |
+| Sync pairing section: offer, join, safety number | `11-pairing.puml` | ![pairing](11-pairing.svg) |
 | Shared patterns: widgets, feedback, interaction rules | `12-patterns.puml` | ![patterns](12-patterns.svg) |
 
 Render the SVGs next to their sources with the system PlantUML:
@@ -34,8 +34,8 @@ so when extending them.
 
 ## As-built snapshot (2026-12-20)
 
-One window: an LVGL tab view with nine persistent tabs in fixed order —
-Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync, Pairing. There is
+One window: an LVGL tab view with eight persistent tabs in fixed order —
+Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync. There is
 no app title bar (the first row is the tab bar), no back stack, no navigation
 drawer and no detail page. The design width is 360 dp; the tab bar uses a
 10 dp font with clipped labels; LVGL renders at the window's native pixel
@@ -71,17 +71,16 @@ surfaces. No screen reader is available (D36).
 | Orders | Orders list, newest first | Create order; pay; deliver; cancel | Empty/no data/more; shared status line |
 | Wishes | Wish list | Add wish | Empty/no data/more |
 | Catalog | Clickable kind suggestions while typing | Merge kinds; new kind; new location; location label | Per-section status; hard-coded dropdown words |
-| Sync | Device/network status, conflicts, peers, log | Conflict choice; announce, knock, search; aggressive search; backup export/import; daily backup; time settings/repair; lab +events | Clock warning; peer missing; aggressive armed; schedule on/off/unavailable; conflicts present/absent |
-| Pairing | Local addresses, pairing code, safety number | Offer/cancel; request; match/reject | Idle; offer open; request sent; safety number shown; matched awaiting; cancelled/rejected; validation errors |
+| Sync | Device/network status, conflicts, peers, log; pairing section: local addresses, pairing code, safety number | Conflict choice; announce, knock, search; aggressive search; backup export/import; daily backup; time settings/repair; lab +events; offer/cancel; request; match/reject | Clock warning; peer missing; aggressive armed; schedule on/off/unavailable; conflicts present/absent; pairing idle; offer open; request sent; safety number shown; matched awaiting; cancelled/rejected; validation errors |
 
 ## What the model shows
 
 The first pass of the model already exposes structural reasons the interface
 is hard to use; these are observations about the baseline, not yet a redesign:
 
-- **Nine equal tabs at 10 dp.** Read views (Stock, Money, Orders), quick
-  actions (Entry, Basket, Wishes), administration (Catalog, Sync) and
-  device pairing are peers competing for one 360 dp bar; labels are clipped.
+- **Eight equal tabs at 10 dp.** Read views (Stock, Money, Orders), quick
+  actions (Entry, Basket, Wishes) and administration (Catalog, Sync, with
+  pairing at the bottom of Sync) share one 360 dp bar.
 - **Read views are buried in forms.** Money, Orders, Catalog and Sync stack
   several independent forms and views in one long scroll. Sync mixes
   household backup controls with network counters and lab event-injection
@@ -102,7 +101,7 @@ is hard to use; these are observations about the baseline, not yet a redesign:
   immediate; the Aggressive search is the only confirmation in the app.
 - **Dense diagnostics on a household screen.** The Sync tab exposes device
   ids, key fingerprints, counters, a scroll of log text and lab controls
-  next to the backup flow a person actually needs.
+  next to the backup and pairing flows a person actually needs.
 
 ## Conventions in the diagrams
 

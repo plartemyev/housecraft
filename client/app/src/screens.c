@@ -9,9 +9,8 @@
  *   3. Money: account balances and the newest transactions;
  *   4. Wishes: the wish list and an add form;
  *   5. Catalog: kind suggestions while typing and merging duplicates;
- *   6. the synchronisation of spike 2: what the net thread does, and
- *      the commands that can be given to it;
- *   7. pairing.
+ *   6. the synchronisation of spike 2: what the net thread does, the
+ *      commands that can be given to it, and pairing at the bottom.
  *
  * All names here are generic inventory words, nothing from private/.
  */
@@ -142,7 +141,7 @@ static void dropdown_set_keys(lv_obj_t *dd, const char *const *keys, size_t n)
 
 /* HC_AUTOTABS=1 cycles the tabs forever, so screenshots of every screen
  * can be taken without touching the window. */
-#define TAB_COUNT 9U
+#define TAB_COUNT 8U
 static lv_obj_t * tabs_tv;
 static void tabs_timer_cb(lv_timer_t * t)
 {
@@ -3147,6 +3146,8 @@ static void conflict_choice_cb(lv_event_t * e)
     }
 }
 
+static void build_pairing_section(lv_obj_t * parent);
+
 static void build_sync(lv_obj_t * parent)
 {
     lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
@@ -3281,6 +3282,8 @@ static void build_sync(lv_obj_t * parent)
     sync_log = lv_label_create(parent);
     lv_label_set_long_mode(sync_log, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sync_log, LV_PCT(100));
+
+    build_pairing_section(parent);
 
     ui_timer(sync_refresh_cb, 1000, NULL);
     sync_refresh_cb(NULL);
@@ -3426,14 +3429,8 @@ static lv_obj_t * pair_button(lv_obj_t * parent, const char * text,
     return b;
 }
 
-static void build_pairing(lv_obj_t * parent)
+static void build_pairing_section(lv_obj_t * parent)
 {
-    lv_obj_set_style_pad_all(parent, bridge_dp(8), 0);
-    lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(parent, bridge_dp(8), 0);
-    lv_obj_set_scroll_dir(parent, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_AUTO);
-
     pair_status_lbl = lv_label_create(parent);
     lv_obj_set_width(pair_status_lbl, LV_PCT(100));
     lv_label_set_long_mode(pair_status_lbl, LV_LABEL_LONG_WRAP);
@@ -3586,11 +3583,8 @@ void screens_build(void)
     t0 = (uint32_t)SDL_GetTicks();
     build_sync(lv_tabview_add_tab(tv, T("tab.sync")));
     SDL_Log("build_sync %u ms", (uint32_t)SDL_GetTicks() - t0);
-    t0 = (uint32_t)SDL_GetTicks();
-    build_pairing(lv_tabview_add_tab(tv, T("tab.pairing")));
-    SDL_Log("build_pairing %u ms", (uint32_t)SDL_GetTicks() - t0);
 
-    /* nine tabs in 360 dp: a 10 dp font, no button padding and
+    /* eight tabs in 360 dp: a 10 dp font, no button padding and
      * clipping the label to its cell keeps every tab name readable */
     lv_obj_t * tabbar = lv_tabview_get_tab_bar(tv);
     if(tabbar != NULL) {
@@ -3599,7 +3593,7 @@ void screens_build(void)
         if(bridge_font_tab() != NULL) {
             lv_obj_set_style_text_font(tabbar, bridge_font_tab(), 0);
         }
-        for(int32_t i = 0; i < 9; i++) {
+        for(int32_t i = 0; i < (int32_t)TAB_COUNT; i++) {
             lv_obj_t * btn = lv_tabview_get_tab_button(tv, i);
             if(btn == NULL) continue;
             lv_obj_set_style_pad_all(btn, 0, 0);

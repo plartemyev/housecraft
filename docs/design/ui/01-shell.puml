@@ -3,7 +3,7 @@ title Housecraft UI — shell and navigation (as built, 2026-12-20)
 header native Android client · LVGL on SDL3 · 360 dp design width · rendered at native pixels, dp scaled by density
 {
   {^ "Phone screen — one tab active"
-    {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync | Pairing }
+    {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync }
     {SI
       <color:teal>Section heading or tab content header (teal)
       Field caption
@@ -17,8 +17,8 @@ header native Android client · LVGL on SDL3 · 360 dp design width · rendered 
       .
     }
   } | {^ "Shell facts"
-    • No app title bar; row 1 is the 9-tab bar.
-    • 9 tabs in 360 dp: 10 dp tab font, labels clip.
+    • No app title bar; row 1 is the 8-tab bar.
+    • 8 tabs in 360 dp: 10 dp tab font.
     • Tab order is fixed; no back stack or drawer.
     • Tabs stay built; switching keeps field text.
     • The language button on Stock rebuilds every tab
@@ -33,5 +33,5 @@ header native Android client · LVGL on SDL3 · 360 dp design width · rendered 
     • Screen reader is unavailable (D36).
   }
 }
-footer Tab order: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync, Pairing
+footer Tab order: Stock, Entry, Basket, Money, Orders, Wishes, Catalog, Sync
 @endsalt

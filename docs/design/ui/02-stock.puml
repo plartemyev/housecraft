@@ -2,7 +2,7 @@
 title Housecraft UI — Stock tab (as built, 2026-12-20)
 header live kinds from the store, localized; a tapped kind shows its places, lots and units
 {
-  {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync | Pairing }
+  {/ <b>Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync }
   {^ "Stock tab"
     [Language: English]
     <color:teal>Flour

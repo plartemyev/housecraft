@@ -1,9 +1,9 @@
 @startsalt
-title Housecraft UI — Pairing tab (as built, 2026-12-20)
-header offer or join a pairing, compare a safety number, confirm on both devices
+title Housecraft UI — Sync tab: pairing section (as built, 2026-12-20)
+header bottom section of the Sync tab — offer or join a pairing, compare a safety number, confirm on both devices
 {
-  {/ Stock | Entry | Basket | Money | Orders | Wishes | Catalog | Sync | <b>Pairing }
-  {^ "Pairing tab — vertical scroll"
+  {/ Stock | Entry | Basket | Money | Orders | Wishes | Catalog | <b>Sync }
+  {^ "Sync tab, bottom — pairing section"
     <b>Pair two devices</b>
     This device's address: 192.168.1.20 10.8.0.2
     <color:orange>Clock warning (hidden unless skew or future events)
@@ -18,6 +18,9 @@ header offer or join a pairing, compare a safety number, confirm on both devices
     Safety number: —
     [ Match ] [ Reject ]
   } | {^ "States and rules"
+    • Appended below the Sync tab's Log in the same
+      vertical scroll; Sync's clock warning remains
+      above it and the same warning appears here.
     • Status label starts as Pair two devices; every
       action rewrites it.
     • Address label: This device's address: followed by

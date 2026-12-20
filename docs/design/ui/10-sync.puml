@@ -1,8 +1,8 @@
 @startsalt
 title Housecraft UI — Sync tab (as built, 2026-12-20)
-header device status, conflicts, sync controls, lab controls, backup, peers and log in one vertical scroll
+header device status, conflicts, sync controls, lab controls, backup, peers, log and pairing in one vertical scroll
 {
-  {/ Stock | Entry | Basket | Money | Orders | Wishes | Catalog | <b>Sync | Pairing }
+  {/ Stock | Entry | Basket | Money | Orders | Wishes | Catalog | <b>Sync }
   {^ "Sync tab — vertical scroll"
     <color:gray>Device  a1b2c3d4e5f6…
     <color:gray>Key  A1B2:C3D4:E5F6:0718
@@ -40,6 +40,7 @@ header device status, conflicts, sync controls, lab controls, backup, peers and 
     <peers text label>
     <color:gray>Log
     <log tail label>
+    <color:teal>Pairing section follows below (11-pairing)
   } | {^ "States, controls and feedback"
     • Status label is grey, wrapped, refreshed every
       1 s from the net snapshot: listener up/DOWN and
@@ -82,6 +83,8 @@ header device status, conflicts, sync controls, lab controls, backup, peers and 
     • Daily backup button is full width, 48 dp.
     • Peers and Log are plain wrapped grey/black text
       labels; Log is the tail of the in-memory ring.
+    • Pairing is appended below the Log on the same
+      scroll (11-pairing).
     • Refresh: 1 s timer; conflicts 700 ms.
   }
 }

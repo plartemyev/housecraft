@@ -31,7 +31,7 @@ header every tab is assembled from the same small LVGL widget set; results are p
       Aggressive search (two taps: Confirm? + warning).
     • Buttons act immediately; data refreshes on
       0.5-1 s timers when event count/status changes.
-    • Navigation is only the 9-tab bar: no back stack,
+    • Navigation is only the 8-tab bar: no back stack,
       no drawer, no detail page; Stock detail is a
       label under the language button.
     • Locale switch lives in Stock, not Settings;

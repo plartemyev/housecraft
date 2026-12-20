@@ -32,7 +32,7 @@ static lv_group_t * group;
 
 static lv_font_t * font_body;   /* DejaVu Sans 18 dp: Latin and Cyrillic */
 static lv_font_t * font_title;  /* DejaVu Sans 24 dp */
-static lv_font_t * font_tab;    /* DejaVu Sans 10 dp: the nine tabs fit 360 dp */
+static lv_font_t * font_tab;    /* DejaVu Sans 10 dp: the eight tabs fit 360 dp */
 
 /* Keyboard events arrive as SDL events; the keypad read callback drains
  * this ring buffer. SDL_AppEvent and the read callback run on one thread. */

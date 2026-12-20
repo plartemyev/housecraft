@@ -924,7 +924,7 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      beyond the same bound (the session and bundle import pass the wall
      clock). `hc_store_future_events` counts this device's future-stamped
      events and `hc_store_repair_future` re-signs them at `now` keeping
-     `dev:seq`, payload and order; the Sync and Pairing tabs warn, offer the
+     `dev:seq`, payload and order; the Sync tab warns, offer the
      system time settings (Android `NetBridge.openTimeSettings`) and a Repair
      button. `test_store` covers the refusal and the repair; `test_session`
      covers the handshake refusal and the two sides' offsets.
@@ -991,10 +991,10 @@ started the first and the second on 2026-12-17 and the third on 2026-12-18.
      whose public keys its device records carry. `test_store` covers
      tampered signatures and self-enrollment.
    - **Pairing screens:** written after the spike (the code, the safety
-     number, the two buttons, the request's fields) on the Pairing tab; the
-     original flow ran through the lab's switches and intents, the number
-     read from each device's log. The tab also shows the local addresses to
-     type on the other device when offering a pairing.
+     number, the two buttons, the request's fields) at the bottom of the
+     Sync tab; the original flow ran through the lab's switches and intents,
+     the number read from each device's log. The section also shows the local
+     addresses to type on the other device when offering a pairing.
    - **ICU4C in the Android build (2026-12-20):** the host build and both
      Android ABIs build through `third_party/icu.sh` (its cross build no
      longer lets the host build overwrite the cross install prefix); the

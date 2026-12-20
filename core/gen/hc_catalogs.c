@@ -539,8 +539,6 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"tab.money", "ru", "", "Деньги"},
 	{"tab.orders", "en", "", "Orders"},
 	{"tab.orders", "ru", "", "Заказы"},
-	{"tab.pairing", "en", "", "Pairing"},
-	{"tab.pairing", "ru", "", "Пары"},
 	{"tab.photo", "en", "", "Photo"},
 	{"tab.photo", "ru", "", "Фото"},
 	{"tab.stock", "en", "", "Stock"},
@@ -606,7 +604,7 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"wishes.qty", "en", "", "Quantity"},
 	{"wishes.qty", "ru", "", "Количество"},
 };
-const size_t hc_catalog_entries_n = 596;
+const size_t hc_catalog_entries_n = 594;
 
 const char *const hc_catalog_keys[] = {
 	"basket.bad_price",
@@ -872,7 +870,6 @@ const char *const hc_catalog_keys[] = {
 	"tab.entry",
 	"tab.money",
 	"tab.orders",
-	"tab.pairing",
 	"tab.photo",
 	"tab.stock",
 	"tab.sync",
@@ -906,4 +903,4 @@ const char *const hc_catalog_keys[] = {
 	"wishes.needed_by",
 	"wishes.qty",
 };
-const size_t hc_catalog_keys_n = 296;
+const size_t hc_catalog_keys_n = 295;

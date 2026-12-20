@@ -2,7 +2,7 @@
 title Housecraft UI — Catalog tab (as built, 2026-12-20)
 header kind suggestions, merge, new kind, new location and location label in one vertical scroll
 {
-  {/ Stock | Entry | Basket | Money | Orders | Wishes | <b>Catalog | Sync | Pairing }
+  {/ Stock | Entry | Basket | Money | Orders | Wishes | <b>Catalog | Sync }
   {^ "Catalog tab — vertical scroll"
     <color:teal>Find a kind (suggestions as you type)
     Kind
