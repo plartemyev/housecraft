@@ -39,7 +39,6 @@
   "catalog.none": "Подходящих видов нет",
   "catalog.parent": "Родительское место (не обязательно)",
   "catalog.search": "Найти вид (подсказки по мере ввода)",
-  "catalog.suggestion_score": "{name} ({score})",
   "catalog.survivor": "Оставить вид",
   "catalog.tracking": "Учёт",
   "catalog.tracking_both": "Партиями и поштучно",

@@ -216,7 +216,7 @@ static void handle_key_down(SDL_KeyboardEvent * e)
         case SDL_SCANCODE_RIGHT:       key = LV_KEY_RIGHT; break;
         case SDL_SCANCODE_UP:          key = LV_KEY_UP;    break;
         case SDL_SCANCODE_DOWN:        key = LV_KEY_DOWN;  break;
-        case SDL_SCANCODE_BACKSPACE:
+        case SDL_SCANCODE_BACKSPACE:   key = LV_KEY_BACKSPACE; break;
         case SDL_SCANCODE_DELETE:      key = LV_KEY_DEL;   break;
         default:                       break;
     }

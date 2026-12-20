@@ -2426,7 +2426,14 @@ static void build_wishes(lv_obj_t * parent)
 
 /* ---------------- catalog: suggestions and merge ---------------- */
 
-static lv_obj_t *cat_search_ta, *cat_sugg_lbl;
+#define CAT_SUGG_MAX 12U
+#define CAT_SUGG_NAME 256U
+
+static lv_obj_t *cat_search_ta, *cat_sugg_msg;
+static lv_obj_t *cat_sugg_row[CAT_SUGG_MAX];
+static lv_obj_t *cat_sugg_text[CAT_SUGG_MAX];
+static char cat_sugg_names[CAT_SUGG_MAX][CAT_SUGG_NAME];
+static bool cat_sugg_suppress;
 static lv_obj_t *cat_survivor_ta, *cat_merged_ta, *cat_merge_lbl;
 static lv_obj_t *cat_kind_name_ta, *cat_kind_unit_ta, *cat_kind_track_dd,
     *cat_kind_lbl;
@@ -2434,38 +2441,57 @@ static lv_obj_t *cat_loc_code_ta, *cat_loc_name_ta, *cat_loc_parent_ta,
     *cat_loc_type_dd, *cat_loc_env_dd, *cat_loc_inbox_dd, *cat_loc_lbl;
 static lv_obj_t *cat_label_place_ta, *cat_label_name_dd, *cat_label_lbl;
 
+static void catalog_suggest_clear(void)
+{
+    for(uint32_t i = 0; i < CAT_SUGG_MAX; i++) {
+        if(cat_sugg_row[i] != NULL) lv_obj_set_hidden(cat_sugg_row[i], true);
+        cat_sugg_names[i][0] = '\0';
+    }
+}
+
+static void catalog_suggest_pick(lv_event_t * e)
+{
+    const uintptr_t i = (uintptr_t)(void *)lv_event_get_user_data(e);
+    if(i >= CAT_SUGG_MAX || cat_sugg_names[i][0] == '\0') return;
+    cat_sugg_suppress = true;
+    lv_textarea_set_text(cat_search_ta, cat_sugg_names[i]);
+    cat_sugg_suppress = false;
+    catalog_suggest_clear();
+    if(cat_sugg_msg != NULL) lv_obj_set_hidden(cat_sugg_msg, true);
+}
+
 static void catalog_suggest_refresh(void)
 {
-    if(cat_sugg_lbl == NULL) return;
+    if(cat_sugg_msg == NULL || cat_sugg_suppress) return;
+    catalog_suggest_clear();
     char text[128];
     (void)trim_copy(lv_textarea_get_text(cat_search_ta), text, sizeof(text));
     if(text[0] == '\0') {
-        lv_label_set_text(cat_sugg_lbl, T("catalog.search"));
+        lv_obj_set_hidden(cat_sugg_msg, false);
+        lv_label_set_text(cat_sugg_msg, T("catalog.search"));
         return;
     }
     hc_arena a;
     hc_view_query q;
     const hc_view_kind_suggestion *rows = NULL;
     size_t n = 0, total = 0;
-    stock_query_init(&q, 0, 12);
+    stock_query_init(&q, 0, CAT_SUGG_MAX);
     (void)hc_arena_init(&a, 16u * 1024u, 256u * 1024u);
     if(!net_view_suggest_kinds(&q, &a, text, &rows, &n, &total) || total == 0) {
-        lv_label_set_text(cat_sugg_lbl, T("catalog.none"));
+        lv_obj_set_hidden(cat_sugg_msg, false);
+        lv_label_set_text(cat_sugg_msg, T("catalog.none"));
         hc_arena_free(&a);
         return;
     }
-    char out[1400], line[200], sb[16];
-    size_t used = 0;
-    out[0] = '\0';
-    for(size_t i = 0; i < n && used < sizeof(out); i++) {
-        (void)SDL_snprintf(sb, sizeof(sb), "%d", rows[i].score);
-        const hc_i18n_arg sa[] = { { "name", rows[i].name }, { "score", sb } };
-        ui_fmt(line, sizeof(line), "catalog.suggestion_score", sa, 2u);
-        used += (size_t)SDL_snprintf(out + used, sizeof(out) - used, "%s\n",
-            line);
+    if(n > CAT_SUGG_MAX) n = CAT_SUGG_MAX;
+    for(size_t i = 0; i < n; i++) {
+        (void)SDL_snprintf(cat_sugg_names[i], sizeof(cat_sugg_names[i]), "%s",
+            rows[i].name != NULL ? rows[i].name : "");
+        lv_label_set_text(cat_sugg_text[i], cat_sugg_names[i]);
+        lv_obj_set_hidden(cat_sugg_row[i], false);
     }
     hc_arena_free(&a);
-    lv_label_set_text(cat_sugg_lbl, out);
+    lv_obj_set_hidden(cat_sugg_msg, true);
 }
 
 static void catalog_search_cb(lv_event_t * e)
@@ -2689,10 +2715,33 @@ static void build_catalog(lv_obj_t * parent)
     cat_search_ta = add_field(parent, T("form.label.kind"), false, NULL);
     lv_obj_add_event_cb(cat_search_ta, catalog_search_cb,
         LV_EVENT_VALUE_CHANGED, NULL);
-    cat_sugg_lbl = lv_label_create(parent);
-    lv_obj_set_width(cat_sugg_lbl, LV_PCT(100));
-    lv_label_set_long_mode(cat_sugg_lbl, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(cat_sugg_lbl, T("catalog.search"));
+    cat_sugg_msg = lv_label_create(parent);
+    lv_obj_set_width(cat_sugg_msg, LV_PCT(100));
+    lv_label_set_long_mode(cat_sugg_msg, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(cat_sugg_msg, T("catalog.search"));
+
+    lv_obj_t *sugg_box = lv_obj_create(parent);
+    lv_obj_set_width(sugg_box, LV_PCT(100));
+    lv_obj_set_height(sugg_box, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(sugg_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_bg_opa(sugg_box, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(sugg_box, 0, 0);
+    lv_obj_set_style_pad_all(sugg_box, 0, 0);
+    lv_obj_set_style_pad_row(sugg_box, bridge_dp(4), 0);
+    for(uint32_t i = 0; i < CAT_SUGG_MAX; i++) {
+        lv_obj_t *row = lv_button_create(sugg_box);
+        lv_obj_set_size(row, LV_PCT(100), bridge_dp(40));
+        lv_obj_t *lbl = lv_label_create(row);
+        lv_obj_set_width(lbl, LV_PCT(92));
+        lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+        lv_obj_align(lbl, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_add_event_cb(row, catalog_suggest_pick, LV_EVENT_CLICKED,
+            (void *)(uintptr_t)i);
+        lv_obj_set_hidden(row, true);
+        cat_sugg_row[i] = row;
+        cat_sugg_text[i] = lbl;
+        cat_sugg_names[i][0] = '\0';
+    }
 
     lv_obj_t *mcap = lv_label_create(parent);
     lv_label_set_text(mcap, T("catalog.merge_title"));

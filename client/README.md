@@ -69,8 +69,10 @@ into the app afterwards.
   list shows each order's id and status. Both pass through
   `hc_action_basket`/`hc_action_order_*` and the in-transit account.
 - Catalog tab (02 §3.1, 10 §5): typing a kind shows ranked suggestions
-  from `hc_view_suggest_kinds`; the merge form resolves a survivor and a
-  comma-separated list of merged kinds and records `hc_action_kind_merge`;
+  from `hc_view_suggest_kinds` as tappable rows (the ranking score stays
+  internal, not shown); tapping one fills the Kind field; the merge form
+  resolves a survivor and a comma-separated list of merged kinds and records
+  `hc_action_kind_merge`;
   merged kinds disappear from Stock and their stock is summed under the
   survivor. The same tab adds a kind (base unit, tracking, name) and a
   location (code, optional parent and name, type, environment, inbox flag)

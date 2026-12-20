@@ -89,8 +89,6 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"catalog.parent", "ru", "", "Родительское место (не обязательно)"},
 	{"catalog.search", "en", "", "Find a kind (suggestions as you type)"},
 	{"catalog.search", "ru", "", "Найти вид (подсказки по мере ввода)"},
-	{"catalog.suggestion_score", "en", "", "{name} ({score})"},
-	{"catalog.suggestion_score", "ru", "", "{name} ({score})"},
 	{"catalog.survivor", "en", "", "Survivor kind"},
 	{"catalog.survivor", "ru", "", "Оставить вид"},
 	{"catalog.tracking", "en", "", "Tracking"},
@@ -608,7 +606,7 @@ const hc_catalog_entry hc_catalog_entries[] = {
 	{"wishes.qty", "en", "", "Quantity"},
 	{"wishes.qty", "ru", "", "Количество"},
 };
-const size_t hc_catalog_entries_n = 598;
+const size_t hc_catalog_entries_n = 596;
 
 const char *const hc_catalog_keys[] = {
 	"basket.bad_price",
@@ -651,7 +649,6 @@ const char *const hc_catalog_keys[] = {
 	"catalog.none",
 	"catalog.parent",
 	"catalog.search",
-	"catalog.suggestion_score",
 	"catalog.survivor",
 	"catalog.tracking",
 	"catalog.tracking_both",
@@ -909,4 +906,4 @@ const char *const hc_catalog_keys[] = {
 	"wishes.needed_by",
 	"wishes.qty",
 };
-const size_t hc_catalog_keys_n = 297;
+const size_t hc_catalog_keys_n = 296;

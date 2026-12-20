@@ -39,7 +39,6 @@
   "catalog.none": "No matching kinds",
   "catalog.parent": "Parent place (optional)",
   "catalog.search": "Find a kind (suggestions as you type)",
-  "catalog.suggestion_score": "{name} ({score})",
   "catalog.survivor": "Survivor kind",
   "catalog.tracking": "Tracking",
   "catalog.tracking_both": "Lots and units",
