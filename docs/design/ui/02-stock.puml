@@ -1,90 +1,72 @@
 @startsalt
-title Housecraft UI — Stock: search, item page and operations (v2.1)
+title Housecraft UI — Stock: search, item page and operations (v3, 2026-12-21)
 header search-first list · item page with contextual actions · advanced operations collapsed by default
 {
   {^ "Stock root"
-    {SI
-      <b>Запасы
-      " Найти товар                                       "
-      Дрель                                          0 шт.
-      Нет в наличии
-      Мука                                          500 г
-      Входящие
-      Мыло                                          5 шт.
-      Входящие и ещё 1
-      .
+    <b>Запасы
+    " Найти товар                        "
+    {^ "Список товаров"
+      Дрель — 0 шт. · Нет в наличии
+      Мука — 500 г · Входящие
+      Мыло — 5 шт. · Входящие и ещё 1
     }
-  } | {^ "Item page"
-    {^ "Мыло"
-      {
-        <b>Мыло
-      } | {^ "Back arrow"
-        ←
-      }
-      <color:gray>Сколько есть дома
-      <b>5 шт.
-      Входящие
-            2 шт.
-      Кладовая
-            3 шт.
-      ==
-      [ Пересчитать ] [ Списать ]
-      [ Добавить ] [ Переложить ]
-      [ Купить ещё ]   (secondary)
-      Дополнительно  ›
-    }
+    <color:gray>No match: Record a purchase with this item
+  } | {^ "Item page (Мыло)"
+    <color:gray>←  Мыло
+    <color:gray>Сколько есть дома
+    <b>5 шт.
+    Входящие — 2 шт.
+    Кладовая — 3 шт.
+    ==
+    [ Пересчитать ] [ Списать ]
+    [ Добавить ] [ Переложить ]
+    [ Купить ещё ]   (secondary)
+    Дополнительно  ›
   }
   {^ "Operation page (Списать shown)"
     <color:gray>Товар
     <b>Мыло
     <color:gray>Есть дома: 5 шт. — Входящие: 2 шт. · Кладовая: 3 шт.
     <color:gray>Где?
-    " Входящие                                       ⌄ "
+    ^ Входящие                               ^
     <color:gray>Сколько? (шт.)
-    " например, 2                                        "
+    " например, 2                            "
     <color:gray>Партия (не обязательно)
-    ^Без партии                                       ⌄^
+    ^ Без партии                            ^
     <color:gray>Причина
-    ^Израсходовано                                    ⌄^
+    ^ Израсходовано                     ^
     ==
     [ Сохранить ]   (fixed footer)
     <color:gray>Inline status (empty or error)
   } | {^ "Confirmation and states"
     {^ "Write-off confirmation (modal, danger button)"
       <b>Списать со склада?
-      Списать 3 шт. товара «Мыло»? Сейчас здесь 2 шт.;
-      остаток станет отрицательным (-1 шт.).
-      [ Отмена ] [ Да, списать ]  (red danger)
+      Списать 3 шт. товара «Мыло»? Сейчас
+      здесь 2 шт.; остаток станет
+      отрицательным (-1 шт.).
+      [ Отмена ] [ Да, списать ]   (red danger)
     }
-    • Search filters live from the store (up to 12
-      suggestions); a row shows name, quantity with
-      localized unit and the human place name; no
-      match offers "Записать покупку с этим товаром".
-    • List rows: name, place name (never the code) +
-      others, quantity; virtualized pool of 40 rows over
-      a 64-row window.
-    • Item page: total quantity with unit, place names
-      (not codes) and grouped identical place rows;
-      lots with batch/expiry shown separately; units
-      show serial and status; "Show more" button when
-      more rows exist.
-    • Contextual actions: Recount (the single primary
-      action), Used / wrote off, Received, Move, Buy
-      more (secondary); the advanced disclosure holds
-      Open a batch, Move one item, Make something.
-    • Operation forms show "Есть дома" stock summary,
-      prefill the first place, put the item unit in the
-      quantity caption, and label lots/units by batch,
-      expiry, serial, status and place (never "Партия
-      1 / Вещь 1"). No lots/units hides Save.
-    • Write-off warns when the quantity exceeds the
-      stock at the chosen place and shows the resulting
-      negative balance in the confirmation.
-    • Validations clear as soon as the field is edited;
-      errors mark the field red and show a status line.
-    • Destructive write-off goes through a danger
-      confirm card; success flashes and returns to the
-      item page.
+    • Search filters live from the store (up to 12 suggestions); a row
+    shows name, quantity with localized unit and the human place name; no
+    match offers Record a purchase with this item.
+    • List rows: name, place name (never the code) + others, quantity;
+    virtualized pool of 40 rows over a 64-row window.
+    • Item page: total quantity with unit, place names (not codes) and
+    grouped identical place rows; lots with batch/expiry shown separately;
+    units show serial and status; Show more button when more rows exist.
+    • Contextual actions: Recount (the single primary action), Used or
+    wrote off, Received, Move, Buy more (secondary); the advanced
+    disclosure holds Open a batch, Move one item, Make something.
+    • Operation forms show an At home stock summary, prefill the first
+    place, put the item unit in the quantity caption, and label lots/units
+    by batch, expiry, serial, status and place (never Партия 1 /
+    Вещь 1). No lots/units hides Save.
+    • Write-off warns when the quantity exceeds the stock at the chosen
+    place and shows the resulting negative balance in the confirmation.
+    • Validations mark the failing field red and show a short status
+    line; editing clears the error.
+    • Destructive write-off goes through a danger confirm card; success
+    flashes and returns to the item page.
   }
 }
 @endsalt

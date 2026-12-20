@@ -1,69 +1,58 @@
 @startsalt
-title Housecraft UI — Orders: order page, pay, deliver, cancel (v2.1)
+title Housecraft UI — Orders: order page, pay, deliver, cancel (v3, 2026-12-21)
 header list → order page → one action per page · no internal ids in the primary flow
 {
   {^ "Order page"
-    {^ "Заказ"
-      {
-        <b>Заказ
-      } | {^ "Back"
-        ←
-      }
-      <color:gray>О заказе
-      20.12.2026
-      <b>Пришло частично
-      <b>3,00 EUR
-      Сахар — 30 шт. (пришло: 10 шт.) · 3,00 EUR
-      [ Оплатить ] [ Поступление ]
-      [ Отменить заказ ]  (danger)
-    }
+    <color:gray>←  Заказ
+    <color:gray>О заказе
+    20.12.2026
+    <b>Пришло частично
+    <b>3,00 EUR
+    Сахар — 30 шт. (пришло: 10 шт.) · 3,00 EUR
+    [ Оплатить ] [ Поступление ]
+    [ Отменить заказ ]   (danger)
   } | {^ "Create order"
     <color:gray>Item
-    " Мука                                              ⌄ "
+    ^ Мука                                       ^
     <color:gray>Quantity (г)
-    " 1                                                  "
+    " 1                                              "
     <color:gray>Unit price (EUR)
-    "                                                    "
+    "                                                "
     <color:gray>Spending category
-    " Продукты                                          ⌄ "
+    ^ Продукты                               ^
     <color:gray>Currency
-    " EUR                                               ⌄ "
-    [ Create order ]
+    ^ EUR                                            ^
+    [ Создать заказ ]
   }
   {^ "Record delivery"
     <b>Выберите, что пришло
-    [ ● Всё сразу ]            (selected marker)
+    [ ● Всё сразу ]   (selected marker)
     [ ○ Сахар — осталось 20 шт. (заказано: 30 шт.) ]
     <color:gray>Куда положить?
-    " Входящие                                          ⌄ "
+    ^ Входящие                               ^
     <color:gray>Сколько пришло? (шт.)  (when a line is selected)
-    " Пусто — всё количество по строке                   "
+    " Пусто — всё количество по строке  "
     Дополнительно  ›
-      Партия; Срок годности (date picker); Серийный №
+    <color:gray>Партия; Срок годности (date picker); Серийный №
     [ Записать поступление ]
   } | {^ "Rules"
-    • Order page shows date caption, status heading,
-      total in title style, supplier and lines with
-      item units; refreshes on event change; closed
-      orders hide the action block.
-    • Pay: paying-account picker (asset/liability
-      only), order total shown ("Сумма заказа: …"),
-      blank pays all remaining, "Другая сумма" is
-      collapsed and its amount caption shows the
-      currency; validates amount and marks fields.
-    • Deliver: radio-style markers ● / ○ make the
-      selected choice clear without relying on color;
-      "Всё сразу" is default; choosing a line reveals
-      quantity with the line's unit (blank = all of that
-      line); batch, expiry date picker and serial are
-      collapsed under "Дополнительно"; place defaults
-      to inbox; works for one or many lines.
-    • Cancel asks with a danger confirm card and a
-      plain explanation, records the cancel and returns
-      to Shopping.
-    • Every success flashes at the top of the next
-      page; failures show inline with field marking;
-      errors clear on edit.
+    • Order page shows date caption, status heading, total in title
+    style, supplier and lines with item units; refreshes on event change;
+    closed orders hide the action block.
+    • Pay: paying-account picker (asset/liability only), order total
+    shown («Сумма заказа: …»), blank pays all remaining,
+    Другая сумма is collapsed and its amount caption shows the
+    currency; validates amount and marks fields.
+    • Deliver: radio-style markers ● / ○ make the selected choice
+    clear without relying on colour; Всё сразу is default; choosing
+    a line reveals quantity with the line's unit (blank = all of that
+    line); batch, expiry date picker and serial are collapsed under
+    Дополнительно; place defaults to inbox; works for one or
+    many lines.
+    • Cancel asks with a danger confirm card and a plain explanation,
+    records the cancel and returns to Shopping.
+    • Every success flashes at the top of the next page; failures show
+    inline with field marking; errors clear on edit.
   }
 }
 @endsalt

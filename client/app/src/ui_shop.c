@@ -1647,22 +1647,27 @@ static void order_pay_submit_cb(lv_event_t *e)
     char acct[128], amount_text[32], acct_id[64], err[256], why[UI_STATUS_LEN];
     char date[11];
     long long exp = 2, amount = 0;
+    ui_field_error(opay_acct_ta, false);
+    ui_field_error(opay_amount_ta, false);
     ui_trim_copy(lv_textarea_get_text(opay_acct_ta), acct, sizeof(acct));
     ui_trim_copy(lv_textarea_get_text(opay_amount_ta), amount_text,
         sizeof(amount_text));
     if(acct[0] == '\0') {
+        ui_field_error(opay_acct_ta, true);
         ui_status_set(opay_status, T("form.err.fill"), 2);
         return;
     }
     hc_view_query q;
     ui_query_init(&q, 0, 1);
     if(!net_view_find_account(&q, acct, acct_id, sizeof(acct_id), &exp)) {
+        ui_field_error(opay_acct_ta, true);
         ui_status_set(opay_status, T("form.status.paying_account_not_found"),
             2);
         return;
     }
     if(amount_text[0] != '\0') {
         if(!ui_parse_amount(amount_text, exp, &amount) || amount <= 0) {
+            ui_field_error(opay_amount_ta, true);
             ui_status_set(opay_status, T("form.status.bad_price"), 2);
             return;
         }
@@ -1759,14 +1764,18 @@ static void order_deliver_submit_cb(lv_event_t *e)
     char place[128], inbox_id[64], qty_text[32], batch[64], serial[64];
     char expires[11], err[256], why[UI_STATUS_LEN], date[11];
     long long qty = 0;
+    ui_field_error(odl_place_ta, false);
+    ui_field_error(odl_qty_ta, false);
     ui_trim_copy(lv_textarea_get_text(odl_place_ta), place, sizeof(place));
     if(place[0] == '\0') {
         if(!net_view_inbox(inbox_id, sizeof(inbox_id))) {
+            ui_field_error(odl_place_ta, true);
             ui_status_set(odl_status, T("form.status.inbox_not_found"), 2);
             return;
         }
     }
     else if(!net_view_find_location(place, inbox_id, sizeof(inbox_id))) {
+        ui_field_error(odl_place_ta, true);
         ui_status_set(odl_status, T("form.status.place_not_found"), 2);
         return;
     }
@@ -1778,6 +1787,7 @@ static void order_deliver_submit_cb(lv_event_t *e)
             errno = 0;
             qty = strtoll(qty_text, &end, 10);
             if(errno != 0 || end == qty_text || *end != '\0' || qty <= 0) {
+                ui_field_error(odl_qty_ta, true);
                 ui_status_set(odl_status, T("form.err.positive_qty"), 2);
                 return;
             }

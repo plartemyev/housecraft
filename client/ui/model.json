@@ -1,0 +1,2903 @@
+{
+  "model": 1,
+  "title": "Interface — wireframe model (PlantUML Salt)",
+  "status": "v3 (2026-12-21)",
+  "version": "v3",
+  "date": "2026-12-21",
+  "intro": [
+    "PlantUML Salt model of the native Android client's interface after the household redesign (D67), generated from `client/ui/model.json` by `client/tools/uigen.c`. It models what is built in `client/app/src/` (`screens.c`, `ui_stock.c`, `ui_shop.c`, `ui_money.c`, `ui_more.c`) and the strings of `core/catalogs/`. The v1 baseline of the phase-1 tabs is superseded; its findings are recorded in the decision (D67) and further below.",
+    "`client/ui/model.json` is the source of truth for the page inventory, shared behaviour facts and Salt wireframes. Do not edit `*.puml` or the generated blocks in this README by hand: edit the model, run `client/tmp/build-host/uigen`, and render the SVGs with `plantuml -tsvg docs/design/ui/*.puml`. `client/check.sh` verifies generated files, page builders, enum coverage and catalog keys."
+  ],
+  "view_note": [
+    "Render the SVGs next to their sources with the system PlantUML:",
+    "",
+    "```",
+    "plantuml -tsvg docs/design/ui/*.puml",
+    "```",
+    "",
+    "The SVG files are committed because GitHub does not render PlantUML itself. The diagrams are single-page files under the 4096 px PlantUML limit; keep them so when extending the model."
+  ],
+  "snapshot_intro": [
+    "**Four bottom destinations**, not eight equal tabs: **Запасы** (Stock), **Купить** (Shop), **Деньги** (Money), **Ещё** (More). The bar is 64 dp high with 13 dp labels, active destination highlighted, and 48+ dp touch targets. Each page has a 23 dp title in a fixed header; detail pages add a 48 dp back arrow and Android Back or Escape closes an open dialog first, then pops a small page stack over the current tab root. Switching a destination resets the stack to its root.",
+    "The interface is task-based and speaks household language (Russian and English catalogs; dates and money through ICU4C). Internal names — kinds, lots, order ids, line ids, device ids, state paths — are not shown in the primary flow."
+  ],
+  "destinations": [
+    {
+      "id": "stock",
+      "enum": "TAB_STOCK",
+      "label_key": "nav.stock",
+      "name": "Stock",
+      "root": "stock.root",
+      "pages": [
+        "stock.root",
+        "stock.item",
+        "stock.op"
+      ]
+    },
+    {
+      "id": "shop",
+      "enum": "TAB_SHOP",
+      "label_key": "nav.shop",
+      "name": "Shop",
+      "root": "shop.root",
+      "pages": [
+        "shop.root",
+        "purchase.draft",
+        "purchase.add",
+        "purchase.review",
+        "wish.add",
+        "wish.detail",
+        "order.new",
+        "order.detail",
+        "order.pay",
+        "order.deliver"
+      ]
+    },
+    {
+      "id": "money",
+      "enum": "TAB_MONEY",
+      "label_key": "nav.money",
+      "name": "Money",
+      "root": "money.root",
+      "pages": [
+        "money.root",
+        "money.fx",
+        "money.transfer",
+        "money.whatif"
+      ]
+    },
+    {
+      "id": "more",
+      "enum": "TAB_MORE",
+      "label_key": "nav.more",
+      "name": "More",
+      "root": "more.root",
+      "pages": [
+        "more.root",
+        "more.setup",
+        "more.accounts",
+        "more.catalog",
+        "more.devices",
+        "more.pair",
+        "more.backup",
+        "more.conflicts"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "id": "stock.root",
+      "enum": "PAGE_STOCK",
+      "tab": "stock",
+      "kind": "root",
+      "source": "ui_stock.c",
+      "builder": "build_stock_root",
+      "label": "Stock root",
+      "summary": "Search field, virtualized live-kind list (human place names); empty-state card (fresh store: Set up only; later: Record a purchase / Set up); search-with-no-match offers Record a purchase with this item",
+      "title_key": "nav.stock",
+      "controls": [
+        "nav.stock",
+        "setup.open",
+        "shop.buy_now",
+        "stock.empty_body",
+        "stock.empty_body_fresh",
+        "stock.empty_title",
+        "stock.hint",
+        "stock.search_placeholder"
+      ],
+      "actions": [
+        "search_changed_cb",
+        "stock_empty_setup_cb",
+        "stock_empty_shop_cb",
+        "stock_row_clicked_cb",
+        "stock_scroll_timer_cb",
+        "stock_timer_cb"
+      ]
+    },
+    {
+      "id": "stock.item",
+      "enum": "PAGE_STOCK_ITEM",
+      "tab": "stock",
+      "kind": "detail",
+      "source": "ui_stock.c",
+      "builder": "build_stock_item",
+      "label": "Item page",
+      "summary": "total with unit, place names, grouped identical place rows, lots with batch/expiry, units with serial/status, Show more, Recount as the single primary action, Used or wrote off, Received, Move, Buy more as secondary, collapsed Optional details",
+      "controls": [
+        "stock.adv.hint",
+        "stock.buy_more",
+        "stock.on_hand",
+        "stock.op.count",
+        "stock.op.in",
+        "stock.op.lot_open",
+        "stock.op.move",
+        "stock.op.out",
+        "stock.op.transform",
+        "stock.op.unit_move",
+        "ui.advanced"
+      ],
+      "actions": [
+        "item_buy_cb",
+        "item_more_cb",
+        "item_op_cb",
+        "item_timer_cb"
+      ]
+    },
+    {
+      "id": "stock.op",
+      "enum": "PAGE_STOCK_OP",
+      "tab": "stock",
+      "kind": "detail",
+      "source": "ui_stock.c",
+      "builder": "build_stock_op",
+      "label": "Operation page",
+      "summary": "current-stock summary, prefilled first place, quantity caption with unit, real batch/serial labels, inline errors, over-stock warning in the write-off confirmation, fixed Save footer",
+      "controls": [
+        "form.label.from",
+        "form.label.output_kind",
+        "form.label.output_place",
+        "form.label.reason",
+        "form.label.to",
+        "op.kind",
+        "op.lot_choose",
+        "op.no_lots",
+        "op.no_units",
+        "op.place",
+        "op.qty",
+        "op.qty_actual",
+        "op.qty_placeholder",
+        "op.save",
+        "op.transform.output",
+        "op.unit_choose"
+      ],
+      "actions": [
+        "op_out_kind_cb",
+        "op_save_cb"
+      ]
+    },
+    {
+      "id": "shop.root",
+      "enum": "PAGE_SHOP",
+      "tab": "shop",
+      "kind": "root",
+      "source": "ui_shop.c",
+      "builder": "build_shop_root",
+      "label": "Shop root",
+      "summary": "Record a purchase (fresh store: setup card only); shopping list (active wishes with units and status); orders in transit (units); collapsed order history (chevron)",
+      "title_key": "nav.shop",
+      "controls": [
+        "nav.shop",
+        "order.history",
+        "order.in_transit",
+        "order.new",
+        "setup.card_body",
+        "setup.card_title",
+        "setup.open",
+        "shop.buy_now",
+        "shop.wishes_title",
+        "wish.add_button"
+      ],
+      "actions": [
+        "shop_buy_now_cb",
+        "shop_order_new_cb",
+        "shop_setup_cb",
+        "shop_timer_cb",
+        "shop_wish_add_cb"
+      ]
+    },
+    {
+      "id": "purchase.draft",
+      "enum": "PAGE_PURCHASE",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_purchase",
+      "label": "Purchase draft",
+      "summary": "accounts/place, cart lines with units and ICU money on a second line, total, clear confirmation, collapsed Paste as lines, fixed primary footer",
+      "title_key": "purchase.title",
+      "controls": [
+        "basket.expense",
+        "basket.paying",
+        "basket.place",
+        "purchase.add_line",
+        "purchase.cart",
+        "purchase.check",
+        "purchase.clear",
+        "purchase.empty_hint",
+        "purchase.paste_add",
+        "purchase.paste_hint",
+        "purchase.paste_title",
+        "purchase.title",
+        "purchase.where",
+        "setup.card_body",
+        "setup.open",
+        "ui.remove"
+      ],
+      "actions": [
+        "pline_remove_cb",
+        "purchase_add_line_cb",
+        "purchase_check_cb",
+        "purchase_clear_ask_cb",
+        "purchase_paste_cb",
+        "shop_setup_cb"
+      ]
+    },
+    {
+      "id": "purchase.add",
+      "enum": "PAGE_PURCHASE_ADD",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_purchase_add",
+      "label": "Add item",
+      "summary": "unit/currency captions, autocomplete + inline new-item modal",
+      "title_key": "purchase.add_title",
+      "controls": [
+        "form.label.kind",
+        "op.qty_placeholder",
+        "purchase.add_button",
+        "purchase.add_hint",
+        "purchase.add_title"
+      ],
+      "actions": [
+        "purchase_add_labels_cb",
+        "purchase_add_real_cb"
+      ]
+    },
+    {
+      "id": "purchase.review",
+      "enum": "PAGE_PURCHASE_REVIEW",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_purchase_review",
+      "label": "Purchase review",
+      "summary": "what will be recorded, total, what-if shortcut, confirm purchase",
+      "title_key": "purchase.review_title",
+      "controls": [
+        "purchase.confirm",
+        "purchase.empty_hint",
+        "purchase.expense_caption",
+        "purchase.pay_caption",
+        "purchase.place_caption",
+        "purchase.resolve_failed",
+        "purchase.review_heading",
+        "purchase.review_title",
+        "setup.inbox_default",
+        "whatif.open"
+      ],
+      "actions": [
+        "purchase_confirm_cb",
+        "purchase_whatif_cb"
+      ]
+    },
+    {
+      "id": "wish.add",
+      "enum": "PAGE_WISH_ADD",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_wish_add",
+      "label": "Add wish",
+      "summary": "quantity unit, optional clamped date picker",
+      "title_key": "wish.add_title",
+      "controls": [
+        "form.label.kind",
+        "op.qty_placeholder",
+        "wish.add_button",
+        "wish.add_title",
+        "wishes.needed_by_optional"
+      ],
+      "actions": [
+        "wish_add_labels_cb",
+        "wish_add_submit_cb"
+      ]
+    },
+    {
+      "id": "wish.detail",
+      "enum": "PAGE_WISH_ITEM",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_wish_item",
+      "label": "Wish detail",
+      "summary": "quantity with unit; buy / mark ordered / received / cancel",
+      "title_key": "wish.item_title",
+      "controls": [
+        "wish.buy",
+        "wish.cancel_button",
+        "wish.item_title",
+        "wish.mark_ordered",
+        "wish.mark_received",
+        "wish.not_found"
+      ],
+      "actions": [
+        "wish_buy_cb",
+        "wish_cancel_cb",
+        "wish_set_status_cb"
+      ]
+    },
+    {
+      "id": "order.new",
+      "enum": "PAGE_ORDER_NEW",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_order_new",
+      "label": "New order",
+      "summary": "unit/currency captions, expense category and currency pickers",
+      "title_key": "order.new",
+      "controls": [
+        "form.label.expense_account",
+        "form.label.kind",
+        "op.qty_placeholder",
+        "order.new",
+        "orders.create",
+        "orders.currency"
+      ],
+      "actions": [
+        "order_new_labels_cb",
+        "order_new_submit_cb"
+      ]
+    },
+    {
+      "id": "order.detail",
+      "enum": "PAGE_ORDER_DETAIL",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_order_detail",
+      "label": "Order page",
+      "summary": "date/status/total hierarchy, lines with units, pay/receive/cancel",
+      "title_key": "order.detail_title",
+      "controls": [
+        "order.cancel_button",
+        "order.deliver_short",
+        "order.detail_info",
+        "order.detail_title",
+        "orders.pay"
+      ],
+      "actions": [
+        "od_cancel_cb",
+        "od_deliver_cb",
+        "od_pay_cb",
+        "od_timer_cb"
+      ]
+    },
+    {
+      "id": "order.pay",
+      "enum": "PAGE_ORDER_PAY",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_order_pay",
+      "label": "Pay",
+      "summary": "order total shown, other amount collapsed with currency",
+      "title_key": "order.pay_title",
+      "controls": [
+        "money.amount",
+        "money.from",
+        "order.other_amount",
+        "order.pay_full_hint",
+        "order.pay_title",
+        "orders.pay"
+      ],
+      "actions": [
+        "order_pay_submit_cb"
+      ]
+    },
+    {
+      "id": "order.deliver",
+      "enum": "PAGE_ORDER_DELIVER",
+      "tab": "shop",
+      "kind": "detail",
+      "source": "ui_shop.c",
+      "builder": "build_order_deliver",
+      "label": "Deliver",
+      "summary": "radio-marked ●/○ all/line choice, units, place, collapsed batch/expiry/serial",
+      "title_key": "order.deliver_title",
+      "controls": [
+        "order.deliver_all",
+        "order.deliver_choose",
+        "order.deliver_save",
+        "order.deliver_title",
+        "order.left",
+        "order.not_found",
+        "order.ordered",
+        "order.place_choose",
+        "order.qty_all_hint",
+        "order.qty_partial",
+        "orders.batch",
+        "orders.expires",
+        "orders.serial",
+        "ui.advanced"
+      ],
+      "actions": [
+        "deliver_sel_cb",
+        "order_deliver_submit_cb"
+      ]
+    },
+    {
+      "id": "money.root",
+      "enum": "PAGE_MONEY",
+      "tab": "money",
+      "kind": "root",
+      "source": "ui_money.c",
+      "builder": "build_money",
+      "label": "Money root",
+      "summary": "Available and Paid-waiting-for-delivery cards; open-orders count and oldest date on separate lines; rate date; missing-rate warning with direct Set rate action; user accounts (asset/liability only, paired rows, Show more); recent spending with localized origins and Show more; Add an account opens Accounts and categories",
+      "title_key": "nav.money",
+      "controls": [
+        "money.add_account",
+        "money.fx_title",
+        "money.more_ops",
+        "money.transfer_title",
+        "nav.money",
+        "whatif.open"
+      ],
+      "actions": [
+        "money_add_account_cb",
+        "money_fx_cb",
+        "money_timer_cb",
+        "money_transfer_cb",
+        "money_whatif_cb"
+      ]
+    },
+    {
+      "id": "money.fx",
+      "enum": "PAGE_FX",
+      "tab": "money",
+      "kind": "detail",
+      "source": "ui_money.c",
+      "builder": "build_fx",
+      "label": "Exchange rate",
+      "summary": "base/quote pickers, rate field, inline status",
+      "title_key": "money.fx_title",
+      "controls": [
+        "money.base",
+        "money.fx_hint",
+        "money.fx_title",
+        "money.quote",
+        "money.rate_help",
+        "money.rate_placeholder",
+        "money.set_rate"
+      ],
+      "actions": [
+        "fx_submit_cb"
+      ]
+    },
+    {
+      "id": "money.transfer",
+      "enum": "PAGE_TRANSFER",
+      "tab": "money",
+      "kind": "detail",
+      "source": "ui_money.c",
+      "builder": "build_transfer",
+      "label": "Transfer",
+      "summary": "from/to account pickers, amount, collapsed rate/note",
+      "title_key": "money.transfer_title",
+      "controls": [
+        "money.amount",
+        "money.from",
+        "money.note",
+        "money.rate_optional_help",
+        "money.rate_placeholder",
+        "money.to",
+        "money.transfer",
+        "money.transfer_title",
+        "ui.advanced"
+      ],
+      "actions": [
+        "transfer_submit_cb"
+      ]
+    },
+    {
+      "id": "money.whatif",
+      "enum": "PAGE_WHATIF",
+      "tab": "money",
+      "kind": "detail",
+      "source": "ui_money.c",
+      "builder": "build_whatif",
+      "label": "What-if",
+      "summary": "prefill from purchase, verdict heading, short result rows, result hidden until preview",
+      "title_key": "whatif.title",
+      "controls": [
+        "whatif.account",
+        "whatif.amount",
+        "whatif.every",
+        "whatif.preview",
+        "whatif.result_label",
+        "whatif.title"
+      ],
+      "actions": [
+        "whatif_submit_cb"
+      ]
+    },
+    {
+      "id": "more.root",
+      "enum": "PAGE_MORE",
+      "tab": "more",
+      "kind": "root",
+      "source": "ui_more.c",
+      "builder": "build_more_root",
+      "label": "More root",
+      "summary": "First-run setup card when no accounts; clock warning; conflict alert; compact whole-card menu rows with chevrons: Family and devices, Items and places, Accounts and categories, Language (shows the current language)",
+      "title_key": "nav.more",
+      "controls": [
+        "accounts.summary",
+        "accounts.title",
+        "catalog.summary",
+        "catalog.title",
+        "conflict.decide",
+        "device.status.alone",
+        "device.title",
+        "lang.setting_title",
+        "nav.more",
+        "setup.card_body",
+        "setup.card_title",
+        "setup.open",
+        "sync.repair",
+        "sync.time_settings"
+      ],
+      "actions": [
+        "more_accounts_cb",
+        "more_catalog_cb",
+        "more_conflicts_cb",
+        "more_devices_cb",
+        "more_lang_cb",
+        "more_repair_cb",
+        "more_setup_cb",
+        "more_time_cb",
+        "more_timer_cb"
+      ]
+    },
+    {
+      "id": "more.setup",
+      "enum": "PAGE_SETUP",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_setup",
+      "label": "Setup",
+      "summary": "standard units, preferred currency, main account, spending category, inbox place",
+      "title_key": "setup.title",
+      "controls": [
+        "accounts.open",
+        "catalog.open",
+        "setup.already",
+        "setup.cash",
+        "setup.cash_default",
+        "setup.currency",
+        "setup.currency_default",
+        "setup.expense",
+        "setup.expense_default",
+        "setup.intro",
+        "setup.start",
+        "setup.title"
+      ],
+      "actions": [
+        "more_accounts_cb",
+        "more_catalog_cb",
+        "setup_start_cb"
+      ]
+    },
+    {
+      "id": "more.accounts",
+      "enum": "PAGE_ACCOUNTS",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_accounts",
+      "label": "Accounts and categories",
+      "summary": "separate Accounts and Spending categories sections with paired rows, add account/category",
+      "title_key": "accounts.title",
+      "controls": [
+        "account.add_button",
+        "account.add_title",
+        "account.currency",
+        "account.name",
+        "account.type",
+        "accounts.title"
+      ],
+      "actions": [
+        "account_add_cb"
+      ]
+    },
+    {
+      "id": "more.catalog",
+      "enum": "PAGE_CATALOG",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_catalog",
+      "label": "Items and places",
+      "summary": "add item — piece default, add place — purpose caption, merge danger confirmation, make label — all collapsed by default, plus all-places list with Show more",
+      "title_key": "catalog.title",
+      "controls": [
+        "catalog.add_kind",
+        "catalog.add_location",
+        "catalog.env",
+        "catalog.label_include_name",
+        "catalog.label_location",
+        "catalog.label_make",
+        "catalog.label_title",
+        "catalog.locations_title",
+        "catalog.merge",
+        "catalog.merge_add",
+        "catalog.merge_go",
+        "catalog.merge_hint",
+        "catalog.merge_pick",
+        "catalog.merge_selected",
+        "catalog.page_hint",
+        "catalog.purpose",
+        "catalog.survivor",
+        "catalog.title",
+        "catalog.type",
+        "kind.new.add",
+        "kind.new.name",
+        "kind.new.track",
+        "kind.new.unit",
+        "location.auto_code_hint",
+        "location.code_optional",
+        "location.name",
+        "location.parent"
+      ],
+      "actions": [
+        "kind_add_cb",
+        "label_make_cb",
+        "location_add_cb",
+        "merge_add_cb",
+        "merge_go_cb"
+      ]
+    },
+    {
+      "id": "more.devices",
+      "enum": "PAGE_DEVICES",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_devices",
+      "label": "Family and devices",
+      "summary": "connected phones with last-seen time; pairing/backup/conflicts entries; not-finding and diagnostics collapsed",
+      "title_key": "device.title",
+      "controls": [
+        "backup.title",
+        "conflict.open",
+        "device.aggressive",
+        "device.aggressive_warning",
+        "device.check_now",
+        "device.clock_hint",
+        "device.not_finding",
+        "device.not_finding_hint",
+        "device.title",
+        "diag.hint",
+        "diag.lab_hint",
+        "diag.title",
+        "pair.title",
+        "sync.aggressive_warn",
+        "sync.log",
+        "sync.more_events",
+        "sync.more_events_big",
+        "sync.repair",
+        "sync.time_settings"
+      ],
+      "actions": [
+        "dev_aggr_cb",
+        "dev_backup_cb",
+        "dev_check_cb",
+        "dev_conflicts_cb",
+        "dev_lab_cb",
+        "dev_pair_cb",
+        "dev_repair_cb",
+        "dev_time_cb",
+        "devices_timer_cb"
+      ]
+    },
+    {
+      "id": "more.pair",
+      "enum": "PAGE_PAIR",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_pair",
+      "label": "Connect a phone",
+      "summary": "one address per line, captioned address field, Cancel only with an open code, safety number compare",
+      "title_key": "pair.title",
+      "controls": [
+        "pair.address",
+        "pair.cancel",
+        "pair.code_field",
+        "pair.code_none",
+        "pair.code_placeholder",
+        "pair.compare",
+        "pair.compare_hint",
+        "pair.hint",
+        "pair.ip_field",
+        "pair.ip_placeholder",
+        "pair.join_hint",
+        "pair.join_title",
+        "pair.match",
+        "pair.offer_button",
+        "pair.offer_hint",
+        "pair.offer_title",
+        "pair.reject",
+        "pair.request_button",
+        "pair.safety_none",
+        "pair.title"
+      ],
+      "actions": [
+        "pair_answer_cb",
+        "pair_cancel_cb",
+        "pair_offer_cb",
+        "pair_request_cb",
+        "pair_timer_cb"
+      ]
+    },
+    {
+      "id": "more.backup",
+      "enum": "PAGE_BACKUP",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_backup",
+      "label": "Backup",
+      "summary": "per-card inline statuses, passphrase kept for Daily copy, Choose file via OS document picker with Advanced filename fallback",
+      "title_key": "backup.title",
+      "controls": [
+        "backup.choose_file",
+        "backup.daily_hint",
+        "backup.daily_title",
+        "backup.file",
+        "backup.hint",
+        "backup.note",
+        "backup.pass_placeholder",
+        "backup.restore_button",
+        "backup.restore_hint",
+        "backup.restore_title",
+        "backup.save_button",
+        "backup.save_hint",
+        "backup.save_title",
+        "backup.title",
+        "sync.passphrase",
+        "ui.advanced"
+      ],
+      "actions": [
+        "backup_choose_cb",
+        "backup_export_cb",
+        "backup_pick_timer_cb",
+        "backup_restore_cb",
+        "backup_sched_cb"
+      ]
+    },
+    {
+      "id": "more.conflicts",
+      "enum": "PAGE_CONFLICTS",
+      "tab": "more",
+      "kind": "detail",
+      "source": "ui_more.c",
+      "builder": "build_conflicts",
+      "label": "Conflicts",
+      "summary": "one D54 conflict at a time, recommended option, preview, decide later",
+      "title_key": "conflict.title",
+      "controls": [
+        "conflict.alternative",
+        "conflict.generic_body",
+        "conflict.keep_button",
+        "conflict.keep_preview",
+        "conflict.keep_title",
+        "conflict.recommended",
+        "conflict.recount_button",
+        "conflict.recount_preview",
+        "conflict.recount_title",
+        "conflict.title",
+        "conflict.type.foreign",
+        "conflict.type.local",
+        "conflict.wait_button",
+        "conflict.wait_preview",
+        "conflict.wait_title",
+        "conflict.what_happened",
+        "sync.no_conflicts"
+      ],
+      "actions": [
+        "conflict_choice_cb"
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "title": "Collapsible sections",
+      "text": "A shared disclosure widget with a chevron is collapsed by default for optional/advanced functionality: optional fields (batch, expiry, serial, rate, note, other amount), paste-as-lines, rare stock operations, all catalog/admin forms, order history, diagnostics and lab tools. Primary actions, errors and warnings are never collapsed."
+    },
+    {
+      "title": "Shared pickers",
+      "text": "Every Item, Place and Account field is the same autocomplete widget over the store's views, with a chevron, 48 dp rows and an inline «Add name» modal (name, base unit, tracking; piece default) when nothing matches. Place/account pickers show all choices on focus (filtered once the user types); an empty item field shows kinds alphabetically and a prefilled item field shows matching suggestions. Places show their human name in the primary flow (codes stay for labels/admin). Paying accounts list asset/liability accounts only; spending categories list expense accounts only; internal in-transit/equity rows are hidden in Money and Accounts."
+    },
+    {
+      "title": "Units and money",
+      "text": "Quantity captions show the item's unit and price captions show the currency; cart, review, order, wish and deliver lines carry units; cart/review prices use ICU money formatting (same decimal separator as totals); order detail uses a date/status/total hierarchy and Pay shows the order total. Dates are ICU short dates without a time part; optional/needed/expiry dates use a day + localized month + year dropdown picker whose day list follows the chosen month and leap year. No YYYY-MM-DD typing."
+    },
+    {
+      "title": "Validation and feedback",
+      "text": "Failing fields get a red 2 dp border where a field is identifiable and a short form message; editing a field clears its error and the form error. Focused fields get a 2 dp teal border; placeholder text uses readable muted contrast. Success flashes at the top of the next page (green banner); action errors are inline statuses or red banners. Destructive actions (write-off, cancel order/wish, merge, clear basket) open a centred confirmation card with a red danger button; restoring a backup (which keeps existing records) uses the normal primary button. Android Back or Escape closes an open dialog first, then pops the page stack. No modal dialogs for ordinary information; no toast stack."
+    },
+    {
+      "title": "Onboarding",
+      "text": "A fresh store starts with an empty-state card and a Setup page that records standard measure units, the chosen currency as preferred, a main asset account, a spending category and an inbox place as signed events, then opens Stock. Fresh Stock offers only Set up; fresh Shop shows only the setup card."
+    },
+    {
+      "title": "Language",
+      "text": "Language is the More menu card showing the current language («Сейчас: Русский»); tapping it toggles Russian/English immediately and rebuilds the current page in place. Saved purchase draft/preferences survive. No form text is kept hidden across tabs: pages are built lazily when shown."
+    },
+    {
+      "title": "Refresh",
+      "text": "Event-count driven: visible pages update their data every 1 s only when the store's event count moves (pairing 300 ms; Stock item and Money overview refresh labels/timers rather than rebuilding fields)."
+    },
+    {
+      "title": "Accessibility",
+      "text": "D36 still rules out a screen reader. The redesign compensates with a larger type scale (23 dp titles, 19 dp headings, 16 dp body, 13 dp captions/tabs), 48 dp touch targets (including picker rows and dropdowns), 16 dp margins, contrast colours, readable placeholders, visible focus borders, plain wording, a ●/○ marker on delivery choices so colour is not the only selection signal, and predictable back/detail structure."
+    },
+    {
+      "title": "Lab switches",
+      "text": "HC_AUTOTABS=1 cycles the four destinations; HC_AUTOSCROLL=1 scrolls the Stock list for the frame measurement; service-only test data (+10/+500 events) sits under collapsed Diagnostics; the aggressive search is shown only while a peer is missing, inside The phone cannot be found, behind the warning + second tap of D53."
+    }
+  ],
+  "diagrams": [
+    {
+      "file": "01-shell",
+      "area": "Shell and navigation",
+      "title": "Housecraft UI — shell and navigation (v3, 2026-12-21)",
+      "header": "four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)",
+      "footer": "Bottom destinations: Запасы · Купить · Деньги · Ещё (Stock · Shop · Money · More)",
+      "rows": [
+        [
+          {
+            "title": "Root page (Stock shown) — 360 dp",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Запасы"
+              },
+              {
+                "t": "field",
+                "text": "Найти товар",
+                "w": 46
+              },
+              {
+                "t": "card",
+                "title": "Список товаров",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "Дрель — 0 шт. · Нет в наличии"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Мука — 500 г · Входящие"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Мыло — 5 шт. · Входящие и ещё 1"
+                  }
+                ]
+              },
+              {
+                "t": "prose",
+                "text": "."
+              },
+              {
+                "t": "tabs",
+                "items": [
+                  "Запасы",
+                  "Купить",
+                  "Деньги",
+                  "Ещё"
+                ],
+                "active": 0
+              }
+            ]
+          },
+          {
+            "title": "Shell facts",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Four equal bottom destinations, 13 dp labels, active destination highlighted; 48+ dp touch targets."
+              },
+              {
+                "t": "prose",
+                "text": "• Header: 23 dp title; detail pages add a back arrow (48 dp). Android Back or Escape closes an open dialog first, then pops the page stack."
+              },
+              {
+                "t": "prose",
+                "text": "• Root pages: Stock, Shop, Money, More. Detail pages sit on a small stack above the tab root; switching tab resets the stack."
+              },
+              {
+                "t": "prose",
+                "text": "• Pages are built lazily when shown; the page body scrolls vertically (Stock root keeps its list in its own virtualized scroll below search)."
+              },
+              {
+                "t": "prose",
+                "text": "• Primary actions that must stay reachable live in a fixed page footer (Purchase, Stock operations); the form body scrolls behind it."
+              },
+              {
+                "t": "prose",
+                "text": "• Form drafts that matter live outside the page: basket lines, last accounts/place and the new kind picker survive navigation and a language switch. A page rebuild clears transient fields."
+              },
+              {
+                "t": "prose",
+                "text": "• Language is toggled by the More menu card that shows the current language («Сейчас: Русский»); tapping it switches immediately and rebuilds the current page in place, keeping the purchase draft and preferences."
+              },
+              {
+                "t": "prose",
+                "text": "• Feedback is a banner at the top of the next page (green success, red error) or an inline status line inside the card that raised it."
+              },
+              {
+                "t": "prose",
+                "text": "• Destructive confirmations use the red danger button; ordinary confirmations use the teal primary button."
+              },
+              {
+                "t": "prose",
+                "text": "• Timers refresh visible data on event change (1 s, pairing 300 ms) instead of rebuilding the page."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "02-stock",
+      "area": "Stock: search, item page and operations",
+      "title": "Housecraft UI — Stock: search, item page and operations (v3, 2026-12-21)",
+      "header": "search-first list · item page with contextual actions · advanced operations collapsed by default",
+      "rows": [
+        [
+          {
+            "title": "Stock root",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Запасы"
+              },
+              {
+                "t": "field",
+                "text": "Найти товар",
+                "w": 46
+              },
+              {
+                "t": "card",
+                "title": "Список товаров",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "Дрель — 0 шт. · Нет в наличии"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Мука — 500 г · Входящие"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Мыло — 5 шт. · Входящие и ещё 1"
+                  }
+                ]
+              },
+              {
+                "t": "muted",
+                "text": "No match: Record a purchase with this item"
+              }
+            ]
+          },
+          {
+            "title": "Item page (Мыло)",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "←  Мыло"
+              },
+              {
+                "t": "muted",
+                "text": "Сколько есть дома"
+              },
+              {
+                "t": "heading",
+                "text": "5 шт."
+              },
+              {
+                "t": "text",
+                "text": "Входящие — 2 шт."
+              },
+              {
+                "t": "text",
+                "text": "Кладовая — 3 шт."
+              },
+              {
+                "t": "divider"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Пересчитать",
+                  "Списать"
+                ]
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Добавить",
+                  "Переложить"
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Купить ещё",
+                "after": "(secondary)"
+              },
+              {
+                "t": "text",
+                "text": "Дополнительно  ›"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Operation page (Списать shown)",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "Товар"
+              },
+              {
+                "t": "heading",
+                "text": "Мыло"
+              },
+              {
+                "t": "muted",
+                "text": "Есть дома: 5 шт. — Входящие: 2 шт. · Кладовая: 3 шт."
+              },
+              {
+                "t": "muted",
+                "text": "Где?"
+              },
+              {
+                "t": "select",
+                "text": "Входящие",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Сколько? (шт.)"
+              },
+              {
+                "t": "field",
+                "text": "например, 2",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Партия (не обязательно)"
+              },
+              {
+                "t": "select",
+                "text": "Без партии",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Причина"
+              },
+              {
+                "t": "select",
+                "text": "Израсходовано",
+                "w": 48
+              },
+              {
+                "t": "divider"
+              },
+              {
+                "t": "button",
+                "text": "Сохранить",
+                "after": "(fixed footer)"
+              },
+              {
+                "t": "muted",
+                "text": "Inline status (empty or error)"
+              }
+            ]
+          },
+          {
+            "title": "Confirmation and states",
+            "lines": [
+              {
+                "t": "card",
+                "title": "Write-off confirmation (modal, danger button)",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Списать со склада?"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Списать 3 шт. товара «Мыло»? Сейчас здесь 2 шт.; остаток станет отрицательным (-1 шт.)."
+                  },
+                  {
+                    "t": "buttons",
+                    "items": [
+                      "Отмена",
+                      "Да, списать"
+                    ],
+                    "after": "(red danger)"
+                  }
+                ]
+              },
+              {
+                "t": "prose",
+                "text": "• Search filters live from the store (up to 12 suggestions); a row shows name, quantity with localized unit and the human place name; no match offers Record a purchase with this item."
+              },
+              {
+                "t": "prose",
+                "text": "• List rows: name, place name (never the code) + others, quantity; virtualized pool of 40 rows over a 64-row window."
+              },
+              {
+                "t": "prose",
+                "text": "• Item page: total quantity with unit, place names (not codes) and grouped identical place rows; lots with batch/expiry shown separately; units show serial and status; Show more button when more rows exist."
+              },
+              {
+                "t": "prose",
+                "text": "• Contextual actions: Recount (the single primary action), Used or wrote off, Received, Move, Buy more (secondary); the advanced disclosure holds Open a batch, Move one item, Make something."
+              },
+              {
+                "t": "prose",
+                "text": "• Operation forms show an At home stock summary, prefill the first place, put the item unit in the quantity caption, and label lots/units by batch, expiry, serial, status and place (never Партия 1 / Вещь 1). No lots/units hides Save."
+              },
+              {
+                "t": "prose",
+                "text": "• Write-off warns when the quantity exceeds the stock at the chosen place and shows the resulting negative balance in the confirmation."
+              },
+              {
+                "t": "prose",
+                "text": "• Validations mark the failing field red and show a short status line; editing clears the error."
+              },
+              {
+                "t": "prose",
+                "text": "• Destructive write-off goes through a danger confirm card; success flashes and returns to the item page."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "03-shop",
+      "area": "Shopping: list, orders in transit, wishes",
+      "title": "Housecraft UI — Shopping: list, orders in transit, wishes (v3, 2026-12-21)",
+      "header": "one destination for what to buy and what is on the way · tap an item or order for its page",
+      "rows": [
+        [
+          {
+            "title": "Shop root",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Купить"
+              },
+              {
+                "t": "button",
+                "text": "Записать покупку"
+              },
+              {
+                "t": "card",
+                "title": "Что купить",
+                "lines": [
+                  {
+                    "t": "muted",
+                    "text": "Список покупок пуст."
+                  },
+                  {
+                    "t": "button",
+                    "text": "Добавить в список"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "В пути",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "Сахар × 30 шт."
+                  },
+                  {
+                    "t": "text",
+                    "text": "20.12.2026 · Пришло частично · 3,00 EUR"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Новый заказ"
+                  }
+                ]
+              },
+              {
+                "t": "text",
+                "text": "История заказов  ›"
+              }
+            ]
+          },
+          {
+            "title": "Wish detail",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Что нужно купить"
+              },
+              {
+                "t": "heading",
+                "text": "Мука"
+              },
+              {
+                "t": "text",
+                "text": "Количество: 2 г · Нужно купить"
+              },
+              {
+                "t": "text",
+                "text": "Нужно к 25.12.2026"
+              },
+              {
+                "t": "button",
+                "text": "Купить"
+              },
+              {
+                "t": "button",
+                "text": "Отметить «заказано»"
+              },
+              {
+                "t": "button",
+                "text": "Уже есть"
+              },
+              {
+                "t": "button",
+                "text": "Убрать из списка"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Add to the shopping list",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "Товар"
+              },
+              {
+                "t": "select",
+                "text": "Мука",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Количество (г)"
+              },
+              {
+                "t": "field",
+                "text": "1",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Нужно к дате (не обязательно)"
+              },
+              {
+                "t": "select",
+                "text": "Без даты",
+                "w": 48
+              },
+              {
+                "t": "text",
+                "text": "[ 20 ] [ Декабрь ] [ 2026 ]   (days clamped to the month)"
+              },
+              {
+                "t": "button",
+                "text": "Добавить в список"
+              }
+            ]
+          },
+          {
+            "title": "Behaviour",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Root lists active wishes (wanted, ordered) and orders that are open or partially delivered; orders show what with unit, date, supplier, status, total. Order history is collapsed (chevron)."
+              },
+              {
+                "t": "prose",
+                "text": "• A dated wish keeps its status and shows the date («Нужно купить · к 25.12.2026»); an undated wish shows the status only; quantities carry units."
+              },
+              {
+                "t": "prose",
+                "text": "• Add wish: item picker (all kinds shown on focus, inline add when unknown), numeric quantity with the item's unit in the caption, optional date picker (day list follows month/year); success flashes and returns to Shopping."
+              },
+              {
+                "t": "prose",
+                "text": "• Wish detail: Buy opens the purchase flow with the item and quantity prefilled and marks the wish received on confirmation; other buttons set ordered/received/cancelled (cancel asks with a danger button)."
+              },
+              {
+                "t": "prose",
+                "text": "• Empty states point to the next action; a fresh store with no accounts shows only the setup card."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "04-purchase",
+      "area": "Purchase draft, basket, review",
+      "title": "Housecraft UI — Purchase draft: a real basket, review and confirmation (v3, 2026-12-21)",
+      "header": "one-item and multi-line purchases share the cart · expert paste collapsed · review before writing",
+      "rows": [
+        [
+          {
+            "title": "Purchase draft",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Покупка"
+              },
+              {
+                "t": "card",
+                "title": "From which account and where to?",
+                "lines": [
+                  {
+                    "t": "muted",
+                    "text": "Pay from account"
+                  },
+                  {
+                    "t": "select",
+                    "text": "Банк",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Spending category"
+                  },
+                  {
+                    "t": "select",
+                    "text": "Продукты",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Put in"
+                  },
+                  {
+                    "t": "select",
+                    "text": "Входящие",
+                    "w": 48
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Shopping basket",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Корзина"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Мыло — 1 шт.                         [ Убрать ]"
+                  },
+                  {
+                    "t": "text",
+                    "text": "100,50 EUR"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "Итого: 100,50 EUR"
+                  }
+                ]
+              },
+              {
+                "t": "text",
+                "text": "Вставить списком  ›"
+              },
+              {
+                "t": "divider"
+              },
+              {
+                "t": "button",
+                "text": "Проверить покупку",
+                "after": "(fixed footer)"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Добавить товар",
+                  "Очистить корзину"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Add an item",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "Item"
+              },
+              {
+                "t": "select",
+                "text": "Мука",
+                "w": 48
+              },
+              {
+                "t": "card",
+                "title": "Suggestions on focus / while typing",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "[ Мука ]"
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Add «тест» ]  (when nothing matches)"
+                  }
+                ]
+              },
+              {
+                "t": "muted",
+                "text": "Quantity (г)   (unit of the chosen item)"
+              },
+              {
+                "t": "field",
+                "text": "1",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Unit price (EUR)   (currency of paying account)"
+              },
+              {
+                "t": "field",
+                "text": "120.50",
+                "w": 48
+              },
+              {
+                "t": "button",
+                "text": "Add to purchase"
+              },
+              {
+                "t": "muted",
+                "text": "Error border clears as soon as the field is edited"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Review and confirm",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Проверьте покупку"
+              },
+              {
+                "t": "heading",
+                "text": "Что будет записано"
+              },
+              {
+                "t": "text",
+                "text": "Мука — 1 г × 120,50 EUR"
+              },
+              {
+                "t": "heading",
+                "text": "Итого: 120,50 EUR"
+              },
+              {
+                "t": "muted",
+                "text": "Pay from account"
+              },
+              {
+                "t": "text",
+                "text": "Банк"
+              },
+              {
+                "t": "muted",
+                "text": "Spending category"
+              },
+              {
+                "t": "text",
+                "text": "Продукты"
+              },
+              {
+                "t": "muted",
+                "text": "Put in"
+              },
+              {
+                "t": "text",
+                "text": "Входящие"
+              },
+              {
+                "t": "button",
+                "text": "Хватит ли денег?"
+              },
+              {
+                "t": "button",
+                "text": "Подтвердить покупку"
+              }
+            ]
+          },
+          {
+            "title": "Rules",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Accounts, category and place default to saved preferences (or first matching accounts + inbox); all three use the shared autocomplete picker: arrow shown, all choices on focus, 48 dp rows."
+              },
+              {
+                "t": "prose",
+                "text": "• Unit price shown with the paying account's currency in its caption; quantity caption shows the chosen item's unit once an item is picked."
+              },
+              {
+                "t": "prose",
+                "text": "• Cart and review format prices through ICU money formatting (same decimal separator as the total) and show the item's unit; the cart line puts the price on a second line so an amount never splits."
+              },
+              {
+                "t": "prose",
+                "text": "• The primary action is a fixed footer: Add an item on an empty cart, Review the purchase once lines exist. Add/Clear stay in the scrolling body."
+              },
+              {
+                "t": "prose",
+                "text": "• Add line: validation marks fields and clears the error as the user edits; unknown item offers an inline new-item modal (name, base unit — piece default, tracking); new-item modal confirms with a short Add label."
+              },
+              {
+                "t": "prose",
+                "text": "• Paste dialog is collapsed: lines of item | quantity | price, parsed whole or rejected with the line number."
+              },
+              {
+                "t": "prose",
+                "text": "• Review resolves accounts, place/inbox, kinds and prices; errors become a red banner; success writes one basket group (order, payment, delivery, stock), marks a linked wish received, saves preferences, clears the draft and flashes the total."
+              },
+              {
+                "t": "prose",
+                "text": "• What-if opens with the basket total (shown in the locale's decimal separator) and paying account prefilled."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "05-orders",
+      "area": "Orders: order page, pay, deliver, cancel",
+      "title": "Housecraft UI — Orders: order page, pay, deliver, cancel (v3, 2026-12-21)",
+      "header": "list → order page → one action per page · no internal ids in the primary flow",
+      "rows": [
+        [
+          {
+            "title": "Order page",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "←  Заказ"
+              },
+              {
+                "t": "muted",
+                "text": "О заказе"
+              },
+              {
+                "t": "text",
+                "text": "20.12.2026"
+              },
+              {
+                "t": "heading",
+                "text": "Пришло частично"
+              },
+              {
+                "t": "heading",
+                "text": "3,00 EUR"
+              },
+              {
+                "t": "text",
+                "text": "Сахар — 30 шт. (пришло: 10 шт.) · 3,00 EUR"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Оплатить",
+                  "Поступление"
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Отменить заказ",
+                "after": "(danger)"
+              }
+            ]
+          },
+          {
+            "title": "Create order",
+            "lines": [
+              {
+                "t": "muted",
+                "text": "Item"
+              },
+              {
+                "t": "select",
+                "text": "Мука",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Quantity (г)"
+              },
+              {
+                "t": "field",
+                "text": "1",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Unit price (EUR)"
+              },
+              {
+                "t": "field",
+                "text": "",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Spending category"
+              },
+              {
+                "t": "select",
+                "text": "Продукты",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Currency"
+              },
+              {
+                "t": "select",
+                "text": "EUR",
+                "w": 48
+              },
+              {
+                "t": "button",
+                "text": "Создать заказ"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Record delivery",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Выберите, что пришло"
+              },
+              {
+                "t": "button",
+                "text": "● Всё сразу",
+                "after": "(selected marker)"
+              },
+              {
+                "t": "button",
+                "text": "○ Сахар — осталось 20 шт. (заказано: 30 шт.)"
+              },
+              {
+                "t": "muted",
+                "text": "Куда положить?"
+              },
+              {
+                "t": "select",
+                "text": "Входящие",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Сколько пришло? (шт.)  (when a line is selected)"
+              },
+              {
+                "t": "field",
+                "text": "Пусто — всё количество по строке",
+                "w": 48
+              },
+              {
+                "t": "text",
+                "text": "Дополнительно  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Партия; Срок годности (date picker); Серийный №"
+              },
+              {
+                "t": "button",
+                "text": "Записать поступление"
+              }
+            ]
+          },
+          {
+            "title": "Rules",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Order page shows date caption, status heading, total in title style, supplier and lines with item units; refreshes on event change; closed orders hide the action block."
+              },
+              {
+                "t": "prose",
+                "text": "• Pay: paying-account picker (asset/liability only), order total shown («Сумма заказа: …»), blank pays all remaining, Другая сумма is collapsed and its amount caption shows the currency; validates amount and marks fields."
+              },
+              {
+                "t": "prose",
+                "text": "• Deliver: radio-style markers ● / ○ make the selected choice clear without relying on colour; Всё сразу is default; choosing a line reveals quantity with the line's unit (blank = all of that line); batch, expiry date picker and serial are collapsed under Дополнительно; place defaults to inbox; works for one or many lines."
+              },
+              {
+                "t": "prose",
+                "text": "• Cancel asks with a danger confirm card and a plain explanation, records the cancel and returns to Shopping."
+              },
+              {
+                "t": "prose",
+                "text": "• Every success flashes at the top of the next page; failures show inline with field marking; errors clear on edit."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "06-money",
+      "area": "Money: overview and secondary operations",
+      "title": "Housecraft UI — Money: readable overview, secondary operations (v3, 2026-12-21)",
+      "header": "available and locked money in words · accounts and recent spending · rare forms behind a disclosure",
+      "rows": [
+        [
+          {
+            "title": "Money root",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Деньги"
+              },
+              {
+                "t": "card",
+                "title": "Summary",
+                "lines": [
+                  {
+                    "t": "muted",
+                    "text": "Свободно сейчас"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "480,80 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Оплачено, ждём доставку"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "2,00 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Деньги за заказы, которые ещё не пришли."
+                  },
+                  {
+                    "t": "text",
+                    "text": "Открытых заказов: 1"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Самый старый — 20.12.2026 (1 дн.)"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Курсы на 21.12.2026"
+                  },
+                  {
+                    "t": "orange",
+                    "text": "Не для всех валют есть курс"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Задать курс"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Accounts (asset/liability only)",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Счета"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Банк                                       0,00 EUR"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Банк, доллары                              0,00 USD"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Наличные                                 480,80 EUR"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Показать ещё (N)",
+                    "after": "(only when more exist)"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Recent spending",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Последние траты"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Заказ"
+                  },
+                  {
+                    "t": "text",
+                    "text": "20.12.2026                                 1,20 EUR"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Доставка"
+                  },
+                  {
+                    "t": "text",
+                    "text": "20.12.2026                                 1,20 EUR"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Показать ещё (N)",
+                    "after": "(only when more exist)"
+                  }
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Добавить счёт"
+              },
+              {
+                "t": "text",
+                "text": "Ещё операции  ›"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Перевод",
+                  "Курс валют"
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Хватит ли денег?"
+              }
+            ]
+          },
+          {
+            "title": "Rules and feedback",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Overview, accounts and spending refresh on event change (1 s); internal in-transit, equity and income rows are hidden."
+              },
+              {
+                "t": "prose",
+                "text": "• Dates are localized short dates (ICU) with no time part; money uses ICU currency formatting."
+              },
+              {
+                "t": "prose",
+                "text": "• Locked money is explained as «paid, waiting for delivery»; per-currency locked totals appear when different from the preferred currency."
+              },
+              {
+                "t": "prose",
+                "text": "• Open orders and the oldest date are two lines so a date never splits across lines; the flagged line is plural-aware."
+              },
+              {
+                "t": "prose",
+                "text": "• Transaction origins are localized (Заказ, Доставка, Перевод, Операция) or show the supplier; never raw wire words. Rows are right-aligned amount with a date caption."
+              },
+              {
+                "t": "prose",
+                "text": "• Показать ещё (N) expands accounts or transactions in place; no dead «… ещё» captions."
+              },
+              {
+                "t": "prose",
+                "text": "• The missing-rate warning offers Задать курс directly."
+              },
+              {
+                "t": "prose",
+                "text": "• Ещё операции is collapsed by default: Transfer, Exchange rate and What-if are secondary pages with the same back arrow and inline status."
+              },
+              {
+                "t": "prose",
+                "text": "• Accounts and categories screen splits user accounts and expense categories into two sections with right-aligned balances; add form is titled Добавить счёт или категорию."
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "What-if page",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Хватит ли денег?"
+              },
+              {
+                "t": "muted",
+                "text": "С какого счёта считать?"
+              },
+              {
+                "t": "select",
+                "text": "Банк",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Сумма"
+              },
+              {
+                "t": "field",
+                "text": "100,50",
+                "w": 48
+              },
+              {
+                "t": "muted",
+                "text": "Повтор"
+              },
+              {
+                "t": "select",
+                "text": "Один раз",
+                "w": 48
+              },
+              {
+                "t": "button",
+                "text": "Предпросмотр"
+              },
+              {
+                "t": "card",
+                "title": "Result card (hidden before first preview)",
+                "lines": [
+                  {
+                    "t": "muted",
+                    "text": "Что будет, если купить"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "Денег хватит",
+                    "color": "green"
+                  },
+                  {
+                    "t": "text",
+                    "text": "В первый месяц: 100,50 EUR"
+                  },
+                  {
+                    "t": "text",
+                    "text": "За год: 100,50 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "1 мес. — потрачено 100,50 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "остаток 380,30 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "без покупки: 480,80 EUR"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "…  (one block per horizon, each line short)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Exchange rate / Transfer",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "Exchange rate: Base, Quote, Rate (e.g. 92,50); [ Set rate ], inline status."
+              },
+              {
+                "t": "prose",
+                "text": "Transfer: From/To account pickers, Amount; optional Rate and Note under Optional details; [ Transfer ], inline status."
+              },
+              {
+                "t": "prose",
+                "text": "What-if from purchase review opens with amount and account prefilled; verdict is a coloured heading (Денег хватит green / Денег не хватит: через N мес. … red) above short lines."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "07-more",
+      "area": "More: setup, accounts, catalog",
+      "title": "Housecraft UI — More: settings, setup, accounts, catalog (v3, 2026-12-21)",
+      "header": "rare home setup and catalog maintenance live here · advanced forms collapsed by default",
+      "rows": [
+        [
+          {
+            "title": "More root",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Ещё"
+              },
+              {
+                "t": "orange",
+                "text": "Clock warning (hidden unless skew / future events)"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Time settings",
+                  "Repair"
+                ]
+              },
+              {
+                "t": "orange",
+                "text": "Open conflicts: N (hidden when none)"
+              },
+              {
+                "t": "button",
+                "text": "Decide"
+              },
+              {
+                "t": "card",
+                "title": "Menu rows (whole card tappable, chevron)",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "[ Семья и устройства              › ]"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Ищем другие телефоны"
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Товары и места                  › ]"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Названия товаров, места хранения и этикетки."
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Счета и категории               › ]"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Где лежат деньги и на что они тратятся."
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Язык                            › ]"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Сейчас: Русский"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "First run / setup",
+            "lines": [
+              {
+                "t": "card",
+                "title": "Empty home — Stock / Shop / More",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Начните с настройки дома"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Add a paying account and a spending category once — then purchases can be recorded."
+                  },
+                  {
+                    "t": "button",
+                    "text": "Настроить"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Fresh Stock shows only this action; fresh Shop shows only this setup card (no dead-end purchase or list actions)."
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Setup page",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Настройка дома"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Currency (three letters)"
+                  },
+                  {
+                    "t": "field",
+                    "text": "RUB",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Main account name"
+                  },
+                  {
+                    "t": "field",
+                    "text": "Наличные",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Spending category"
+                  },
+                  {
+                    "t": "field",
+                    "text": "Продукты",
+                    "w": 48
+                  },
+                  {
+                    "t": "button",
+                    "text": "Начать"
+                  }
+                ]
+              },
+              {
+                "t": "prose",
+                "text": "Creates standard units (g, kg, ml, l, pc), the preferred currency, the two accounts and an inbox place in one go, then flashes and opens Stock."
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Accounts and categories",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Счета и категории"
+              },
+              {
+                "t": "heading",
+                "text": "Счета"
+              },
+              {
+                "t": "text",
+                "text": "Банк                                         0,00 EUR"
+              },
+              {
+                "t": "text",
+                "text": "Банк, доллары                                0,00 USD"
+              },
+              {
+                "t": "text",
+                "text": "Наличные                                   480,80 EUR"
+              },
+              {
+                "t": "heading",
+                "text": "Категории расходов"
+              },
+              {
+                "t": "text",
+                "text": "Продукты                                    12,70 EUR"
+              },
+              {
+                "t": "text",
+                "text": "Продукты, доллары                            0,00 USD"
+              },
+              {
+                "t": "text",
+                "text": "Хозяйство                                    4,50 EUR"
+              },
+              {
+                "t": "button",
+                "text": "Показать ещё (N)",
+                "after": "(only when more exist)"
+              },
+              {
+                "t": "card",
+                "title": "Add a card",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Добавить счёт или категорию"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Название"
+                  },
+                  {
+                    "t": "field",
+                    "text": "",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Что это?"
+                  },
+                  {
+                    "t": "select",
+                    "text": "Кошелёк или счёт",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Валюта"
+                  },
+                  {
+                    "t": "select",
+                    "text": "RUB",
+                    "w": 48
+                  },
+                  {
+                    "t": "button",
+                    "text": "Добавить"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Items and places (all collapsed by default)",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Товары и места"
+              },
+              {
+                "t": "prose",
+                "text": "Редкие изменения: новые товары, места, объединение одинаковых названий и этикетки."
+              },
+              {
+                "t": "text",
+                "text": "Добавить товар  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Name; base unit dropdown (грамм, килограмм, миллилитр, литр, штука; piece default); tracking dropdown (Просто количество / Партиями (со сроком) / Поштучно / Партиями и поштучно); [ Добавить товар ]."
+              },
+              {
+                "t": "text",
+                "text": "Добавить место  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Name; parent picker; localized Type and Environment dropdowns; Для чего место? (Обычное место / Сюда класть новые покупки); optional short code (auto generated when blank); [ Добавить место ]."
+              },
+              {
+                "t": "text",
+                "text": "Объединить  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Survivor picker; picker + Add to merge; selected list label; [ Объединить товары ] opens a danger confirmation card (names and stock move to survivor)."
+              },
+              {
+                "t": "text",
+                "text": "Метка места  ›"
+              },
+              {
+                "t": "muted",
+                "text": "Place picker; whether to print the name; [ Make label ] shows «Label is ready» and opens the share sheet (no filesystem path in the UI)."
+              },
+              {
+                "t": "prose",
+                "text": "All places card lists code — name (no extra inbox mark) and a Show more button when needed."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "08-sync",
+      "area": "Devices, backup, pairing, conflicts, diagnostics",
+      "title": "Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v3, 2026-12-21)",
+      "header": "household screens are task cards · technical counters, log and lab tools collapsed under Diagnostics",
+      "rows": [
+        [
+          {
+            "title": "Family and devices",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Семья и устройства"
+              },
+              {
+                "t": "card",
+                "title": "Simple status card",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "Ищем другие телефоны"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Open «Connect a phone» on this and the other phone to set up sharing once."
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Подключённые телефоны  (when known)"
+                  },
+                  {
+                    "t": "text",
+                    "text": "a1b2c3d4 · 5 минут назад"
+                  }
+                ]
+              },
+              {
+                "t": "orange",
+                "text": "Clock warning + Time settings / Repair (hidden unless needed)"
+              },
+              {
+                "t": "button",
+                "text": "Подключить телефон"
+              },
+              {
+                "t": "button",
+                "text": "Резервная копия"
+              },
+              {
+                "t": "button",
+                "text": "Проверить конфликты"
+              },
+              {
+                "t": "text",
+                "text": "Телефон не находится  ›"
+              },
+              {
+                "t": "text",
+                "text": "Диагностика  ›"
+              }
+            ]
+          },
+          {
+            "title": "Connect a phone",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Подключить телефон"
+              },
+              {
+                "t": "card",
+                "title": "Show a code on this phone",
+                "lines": [
+                  {
+                    "t": "prose",
+                    "text": "On the other phone open Connect a phone, type this phone's address and the code below."
+                  },
+                  {
+                    "t": "text",
+                    "text": "Адрес этого устройства:"
+                  },
+                  {
+                    "t": "text",
+                    "text": "172.29.152.233"
+                  },
+                  {
+                    "t": "text",
+                    "text": "172.17.0.1"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "Код: 847567"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Показать код"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Отменить",
+                    "after": "(only after the code is open)"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Enter the code from the other phone",
+                "lines": [
+                  {
+                    "t": "muted",
+                    "text": "Адрес другого телефона"
+                  },
+                  {
+                    "t": "field",
+                    "text": "например, 192.168.1.20",
+                    "w": 48
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Шестизначный код с другого телефона"
+                  },
+                  {
+                    "t": "field",
+                    "text": "123456",
+                    "w": 48
+                  },
+                  {
+                    "t": "button",
+                    "text": "Подключить"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Compare on both screens",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Safety number: ……"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Compare hint; [ They match ] [ They do not match ]"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Backup",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Резервная копия"
+              },
+              {
+                "t": "muted",
+                "text": "Passphrase is case-sensitive."
+              },
+              {
+                "t": "card",
+                "title": "Save a copy",
+                "lines": [
+                  {
+                    "t": "prose",
+                    "text": "Dated file offered to the share sheet."
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Passphrase (masked)"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Сохранить копию"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Inline status in this card"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Daily copy",
+                "lines": [
+                  {
+                    "t": "prose",
+                    "text": "Once a day into the app's folder; uses the passphrase above (kept after saving a copy)."
+                  },
+                  {
+                    "t": "button",
+                    "text": "Ежедневная копия: выкл"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Inline status in this card"
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Restore from a copy",
+                "lines": [
+                  {
+                    "t": "button",
+                    "text": "Выбрать файл",
+                    "after": "(system document picker)"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Inline status / selected file name"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Passphrase (masked)"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Дополнительно  ›"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Имя файла (fallback when no file was chosen; defaults to today's dated file)"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Восстановить",
+                    "after": "→ confirmation card"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Conflicts (one at a time)",
+            "lines": [
+              {
+                "t": "card",
+                "title": "Needs a decision",
+                "lines": [
+                  {
+                    "t": "prose",
+                    "text": "What happened: Two phones recorded different changes under the same number (N). Nothing is lost."
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Recommended"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "Keep this phone's records"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "This phone keeps its own records; conflicting changes from the other phone are not applied."
+                  },
+                  {
+                    "t": "button",
+                    "text": "Keep this phone's records"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Another option"
+                  },
+                  {
+                    "t": "heading",
+                    "text": "Use the other phone's version"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Use the other version"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "Decide later"
+                  },
+                  {
+                    "t": "button",
+                    "text": "Decide later"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "title": "Not finding / Diagnostics",
+            "lines": [
+              {
+                "t": "card",
+                "title": "Телефон не находится  › (collapsed)",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "The phone searches by itself."
+                  },
+                  {
+                    "t": "button",
+                    "text": "Check now"
+                  },
+                  {
+                    "t": "muted",
+                    "text": "(shown only while a peer is missing)"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Search more persistently. Warning shown on first tap; second tap confirms."
+                  }
+                ]
+              },
+              {
+                "t": "card",
+                "title": "Диагностика  › (collapsed by default)",
+                "lines": [
+                  {
+                    "t": "prose",
+                    "text": "Device id, key fingerprint, listener state, addresses, event counts, session/search counters."
+                  },
+                  {
+                    "t": "text",
+                    "text": "Test data (service only): [+10 events] [+500 events]"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Log tail. The status/clock/aggressive timers refresh every 1 s."
+                  }
+                ]
+              },
+              {
+                "t": "prose",
+                "text": "• Pairing refresh 300 ms; safety number shown large; match/reject buttons appear only while a pairing is in flight."
+              },
+              {
+                "t": "prose",
+                "text": "• Backup status messages live in the card that raised them; choosing a restore file opens the OS document picker and copies the selected file into the app's state folder for import."
+              }
+            ]
+          },
+          {
+            "title": "State notes",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• A paired device appears under Подключённые телефоны with a localized last-seen time; the raw peer list is no longer shown as English diagnostic text."
+              },
+              {
+                "t": "prose",
+                "text": "• Backup save offers the share sheet; daily copy requires the passphrase field; restore asks once and keeps existing records."
+              },
+              {
+                "t": "prose",
+                "text": "• Conflict resolution reloads the next conflict; diagnostics hides service-only test data and lab tools."
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "file": "09-patterns",
+      "area": "Shared patterns and widget vocabulary",
+      "title": "Housecraft UI — shared patterns and widget vocabulary (v3, 2026-12-21)",
+      "header": "one visual language: warm paper background, white cards, dark teal accent, clear type scale and spacing",
+      "rows": [
+        [
+          {
+            "title": "Widgets",
+            "lines": [
+              {
+                "t": "heading",
+                "text": "Page title 23 dp"
+              },
+              {
+                "t": "teal",
+                "text": "Section heading 19 dp"
+              },
+              {
+                "t": "prose",
+                "text": "Body text 16 dp, wraps to width"
+              },
+              {
+                "t": "muted",
+                "text": "Caption 13 dp (muted)"
+              },
+              {
+                "t": "muted",
+                "text": "Field caption"
+              },
+              {
+                "t": "field",
+                "text": "one-line field, 48 dp tall (120 chars)",
+                "w": 48
+              },
+              {
+                "t": "field",
+                "text": "focused field: 2 dp teal border",
+                "w": 48
+              },
+              {
+                "t": "field",
+                "text": "error field: 2 dp red border",
+                "w": 48
+              },
+              {
+                "t": "select",
+                "text": "picker/autocomplete field",
+                "w": 48
+              },
+              {
+                "t": "field",
+                "text": "digits / price field (accepted chars, 16 max)",
+                "w": 48
+              },
+              {
+                "t": "field",
+                "text": "masked passphrase field",
+                "w": 48
+              },
+              {
+                "t": "select",
+                "text": "Closed dropdown / date field",
+                "w": 48
+              },
+              {
+                "t": "card",
+                "title": "Autocomplete suggestions (48 dp rows)",
+                "lines": [
+                  {
+                    "t": "text",
+                    "text": "[ Batch ]"
+                  },
+                  {
+                    "t": "text",
+                    "text": "[ Add «new item» ]  (inline creation)"
+                  }
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Primary button 48+ dp"
+              },
+              {
+                "t": "buttons",
+                "items": [
+                  "Secondary",
+                  "Danger"
+                ]
+              },
+              {
+                "t": "button",
+                "text": "Sticky page footer button"
+              },
+              {
+                "t": "text",
+                "text": "Дополнительно  ›"
+              },
+              {
+                "t": "muted",
+                "text": "collapsible body card (chevron rotates when open)"
+              },
+              {
+                "t": "muted",
+                "text": "Status label (muted / green / red / orange)"
+              },
+              {
+                "t": "orange",
+                "text": "Warning banner"
+              },
+              {
+                "t": "teal",
+                "text": "Success banner"
+              },
+              {
+                "t": "card",
+                "title": "Confirmation card",
+                "lines": [
+                  {
+                    "t": "heading",
+                    "text": "Title?"
+                  },
+                  {
+                    "t": "prose",
+                    "text": "Plain explanation"
+                  },
+                  {
+                    "t": "buttons",
+                    "items": [
+                      "Cancel",
+                      "Confirm"
+                    ],
+                    "after": "(danger=red for destructive)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Interaction rules",
+            "lines": [
+              {
+                "t": "prose",
+                "text": "• Background #F4F2EC; cards white, 12 dp radius, 1 dp warm-grey border, 14 dp padding, 8–12 dp vertical gaps; 16 dp page margins."
+              },
+              {
+                "t": "prose",
+                "text": "• Accent dark teal #0E6256; muted #5D6863; error #9B2525; warning #8A4B05; success #1D6337. The default LVGL theme primary is the same teal, so dropdown popups highlight in teal, not blue."
+              },
+              {
+                "t": "prose",
+                "text": "• Four 13 dp bottom destinations, 64 dp bar; active destination in soft teal pill; no icon dependency."
+              },
+              {
+                "t": "prose",
+                "text": "• Detail pages have a 48 dp back arrow. Android Back and Escape first close an open modal, then pop the page stack; a root tab ignores the key."
+              },
+              {
+                "t": "prose",
+                "text": "• Primary actions can use a fixed footer so the main next step never falls below the fold (Purchase draft, stock operations)."
+              },
+              {
+                "t": "prose",
+                "text": "• Collapsible sections (disclosures) use a chevron and are collapsed by default for optional/advanced functionality: optional fields, paste-as-lines, rare stock ops, catalog forms, diagnostics and lab tools."
+              },
+              {
+                "t": "prose",
+                "text": "• Every Kind, Place and Account field uses the same picker: arrow indicator, 48 dp rows, inline creation for unknown items; place/account pickers show all choices on focus (filtered once typing), an empty item field shows kinds alphabetically and a prefilled item field shows matching suggestions; places show human names instead of internal codes in the primary flow."
+              },
+              {
+                "t": "prose",
+                "text": "• Dates are chosen with day / localized month / year dropdowns (optional if a date is not required); the day list follows the chosen month and leap year; displayed with ICU short dates; no time part."
+              },
+              {
+                "t": "prose",
+                "text": "• Every input and status does one job in one visual language; focus shows a teal border, error a red border, and editing a field clears the error."
+              },
+              {
+                "t": "prose",
+                "text": "• Validation marks failing fields (red 2 dp border) where a field is identifiable and shows a short message under the form; success flashes at the top of the destination page."
+              },
+              {
+                "t": "prose",
+                "text": "• Destructive actions (write-off, cancel order/wish, merge, clear basket) confirm with a red danger button; restoring a backup (which keeps existing records) uses the ordinary primary button."
+              },
+              {
+                "t": "prose",
+                "text": "• Quantity captions show the item's unit when known and price captions show the currency; order choices (deliver) carry a ● / ○ marker so colour is not the only selection signal."
+              },
+              {
+                "t": "prose",
+                "text": "• Placeholder hints use muted text with readable contrast; 48 dp minimum touch target for picker rows and dropdowns."
+              },
+              {
+                "t": "prose",
+                "text": "• No in-app modal for ordinary info; no screen reader (D36) so type size, contrast and plain language are the accessibility path."
+              }
+            ]
+          }
+        ]
+      ]
+    }
+  ]
+}

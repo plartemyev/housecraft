@@ -64,6 +64,18 @@ include(cmake/mbedtls.cmake)
 
 add_subdirectory(app)
 
+# --- UI model generator (host only) ----------------------------------------
+# client/ui/model.json is the source of truth for the client's page
+# inventory, shared behaviour facts and Salt wireframes; uigen validates it
+# against the sources/catalogs and writes docs/design/ui. Mirrors decgen's
+# role for the core: generated files are committed, client/check.sh fails
+# on a difference.
+if(NOT ANDROID)
+    add_executable(uigen tools/uigen.c)
+    target_compile_definitions(uigen PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+    target_link_libraries(uigen PRIVATE hc_json hc_flags)
+endif()
+
 # --- the APK (no Gradle), following SDL's own test packaging ---------------
 
 if(ANDROID)

@@ -133,7 +133,9 @@ defects it found — localized ledger origins, working what-if prefill and
 readable results, unit/currency captions and formatting, styled pickers with
 chevrons and all choices on focus, dialog back handling and danger styling,
 backup file picking and inline statuses, stock context and over-write-off
-warnings, and account/category and device layouts (docs/design/ui/README.md). All writes still pass through the core's
+warnings, and account/category and device layouts (docs/design/ui/README.md).
+The interface model and its Salt wireframes are generated from
+`client/ui/model.json` and checked by `client/check.sh`. All writes still pass through the core's
 `hc_view` and `hc_action` (stock counts, receipts, write-offs, moves, unit
 moves, lot openings, purchases/baskets, stock transforms, wishes, merges,
 kind/location/currency/unit/account setup); a fresh store can be set up from

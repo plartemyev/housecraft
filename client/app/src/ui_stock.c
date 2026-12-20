@@ -926,6 +926,15 @@ static void op_save_cb(lv_event_t *e)
     char out_qty_text[32], out_place_text[128], out_loc_id[64];
     long long qty = 0, out_qty = 0;
     const ui_stock_op_t op = ui_stock_ctx.op;
+    ui_field_error(op_place_ta, false);
+    ui_field_error(op_from_ta, false);
+    ui_field_error(op_to_ta, false);
+    ui_field_error(op_qty_ta, false);
+    ui_field_error(op_lot_dd, false);
+    ui_field_error(op_unit_dd, false);
+    ui_field_error(op_out_kind_ta, false);
+    ui_field_error(op_out_qty_ta, false);
+    ui_field_error(op_out_place_ta, false);
 
     memset(&op_pending, 0, sizeof(op_pending));
     op_pending.op = op;
@@ -941,12 +950,14 @@ static void op_save_cb(lv_event_t *e)
     }
     if(op == STOCK_OP_LOT_OPEN) {
         if(op_pending.lot_id[0] == '\0') {
+            ui_field_error(op_lot_dd, true);
             ui_status_set(op_status, T("op.need_lot"), 2);
             return;
         }
     }
     if(op == STOCK_OP_UNIT_MOVE) {
         if(op_unit_dd == NULL || op_unit_n == 0) {
+            ui_field_error(op_unit_dd, true);
             ui_status_set(op_status, T("op.need_unit"), 2);
             return;
         }
@@ -956,6 +967,7 @@ static void op_save_cb(lv_event_t *e)
                 sizeof(op_pending.unit_id), "%s", op_unit_ids[sel]);
         }
         if(op_pending.unit_id[0] == '\0') {
+            ui_field_error(op_unit_dd, true);
             ui_status_set(op_status, T("op.need_unit"), 2);
             return;
         }
@@ -963,11 +975,15 @@ static void op_save_cb(lv_event_t *e)
     if(op == STOCK_OP_MOVE) {
         ui_trim_copy(lv_textarea_get_text(op_from_ta), place, sizeof(place));
         ui_trim_copy(lv_textarea_get_text(op_to_ta), to, sizeof(to));
-        if(place[0] == '\0' || to[0] == '\0'
-            || !net_view_find_location(place, op_pending.loc_id,
-                sizeof(op_pending.loc_id))
-            || !net_view_find_location(to, op_pending.to_id,
-                sizeof(op_pending.to_id))) {
+        const bool from_ok = place[0] != '\0'
+            && net_view_find_location(place, op_pending.loc_id,
+                sizeof(op_pending.loc_id));
+        const bool to_ok = to[0] != '\0'
+            && net_view_find_location(to, op_pending.to_id,
+                sizeof(op_pending.to_id));
+        if(!from_ok) ui_field_error(op_from_ta, true);
+        if(!to_ok) ui_field_error(op_to_ta, true);
+        if(!from_ok || !to_ok) {
             ui_status_set(op_status, T("op.bad_place"), 2);
             return;
         }
@@ -979,6 +995,7 @@ static void op_save_cb(lv_event_t *e)
         ui_trim_copy(lv_textarea_get_text(op_place_ta), place, sizeof(place));
         if(!net_view_find_location(place, op_pending.loc_id,
             sizeof(op_pending.loc_id))) {
+            ui_field_error(op_place_ta, true);
             ui_status_set(op_status, T("op.bad_place"), 2);
             return;
         }
@@ -988,6 +1005,7 @@ static void op_save_cb(lv_event_t *e)
         ui_query_init(&vq, 0, 1);
         if(!net_view_find_kind(&vq, out_kind_text, op_pending.out_kind_id,
             sizeof(op_pending.out_kind_id))) {
+            ui_field_error(op_out_kind_ta, true);
             ui_status_set(op_status, T("op.bad_kind"), 2);
             return;
         }
@@ -996,6 +1014,7 @@ static void op_save_cb(lv_event_t *e)
         if(out_place_text[0] != '\0') {
             if(!net_view_find_location(out_place_text, out_loc_id,
                 sizeof(out_loc_id))) {
+                ui_field_error(op_out_place_ta, true);
                 ui_status_set(op_status, T("op.bad_place"), 2);
                 return;
             }
@@ -1012,6 +1031,7 @@ static void op_save_cb(lv_event_t *e)
         errno = 0;
         out_qty = strtoll(out_qty_text, &end, 10);
         if(errno != 0 || end == out_qty_text || *end != '\0' || out_qty <= 0) {
+            ui_field_error(op_out_qty_ta, true);
             ui_status_set(op_status, T("form.err.output_qty"), 2);
             return;
         }
@@ -1023,6 +1043,7 @@ static void op_save_cb(lv_event_t *e)
                 sizeof(place));
             if(!net_view_find_location(place, op_pending.loc_id,
                 sizeof(op_pending.loc_id))) {
+                ui_field_error(op_place_ta, true);
                 ui_status_set(op_status, T("op.bad_place"), 2);
                 return;
             }
@@ -1037,6 +1058,7 @@ static void op_save_cb(lv_event_t *e)
         qty = strtoll(qtytext, &end, 10);
         if(errno != 0 || end == qtytext || *end != '\0' || qty < 0
             || (op != STOCK_OP_COUNT && qty == 0)) {
+            ui_field_error(op_qty_ta, true);
             ui_status_set(op_status,
                 op == STOCK_OP_COUNT ? T("form.err.whole_count")
                     : T("form.err.positive_qty"), 2);

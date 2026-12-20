@@ -1,20 +1,20 @@
 @startsalt
-title Housecraft UI — shared patterns and widget vocabulary (v2.1)
+title Housecraft UI — shared patterns and widget vocabulary (v3, 2026-12-21)
 header one visual language: warm paper background, white cards, dark teal accent, clear type scale and spacing
 {
   {^ "Widgets"
-    <b>Page title 23 dp</b>
+    <b>Page title 23 dp
     <color:teal>Section heading 19 dp
-    <b>Body text 16 dp, wraps to width
+    Body text 16 dp, wraps to width
     <color:gray>Caption 13 dp (muted)
-    " Field caption
-    " one-line field, 48 dp tall (120 chars)            "
-    " focused field: 2 dp teal border                   "
-    " error field: 2 dp red border                      "
-    " picker/autocomplete field                    ⌄    "
-    " digits / price field (accepted chars, 16 max)     "
-    " masked passphrase field                           "
-    ^Closed dropdown / date field                 ⌄^
+    <color:gray>Field caption
+    " one-line field, 48 dp tall (120 chars)         "
+    " focused field: 2 dp teal border                "
+    " error field: 2 dp red border                   "
+    ^ picker/autocomplete field                      ^
+    " digits / price field (accepted chars, 16 max)  "
+    " masked passphrase field                        "
+    ^ Closed dropdown / date field                   ^
     {^ "Autocomplete suggestions (48 dp rows)"
       [ Batch ]
       [ Add «new item» ]  (inline creation)
@@ -23,7 +23,7 @@ header one visual language: warm paper background, white cards, dark teal accent
     [ Secondary ] [ Danger ]
     [ Sticky page footer button ]
     Дополнительно  ›
-      collapsible body card (chevron rotates when open)
+    <color:gray>collapsible body card (chevron rotates when open)
     <color:gray>Status label (muted / green / red / orange)
     <color:orange>Warning banner
     <color:teal>Success banner
@@ -33,56 +33,47 @@ header one visual language: warm paper background, white cards, dark teal accent
       [ Cancel ] [ Confirm ]   (danger=red for destructive)
     }
   } | {^ "Interaction rules"
-    • Background #F4F2EC; cards white, 12 dp radius,
-      1 dp warm-grey border, 14 dp padding, 8–12 dp
-      vertical gaps; 16 dp page margins.
-    • Accent dark teal #0E6256; muted #5D6863; error
-      #9B2525; warning #8A4B05; success #1D6337.
-      The default LVGL theme primary is the same teal,
-      so dropdown popups highlight in teal, not blue.
-    • Four 13 dp bottom destinations, 64 dp bar; active
-      destination in soft teal pill; no icon dependency.
-    • Detail pages have a 48 dp back arrow. Android
-      Back and Escape first close an open modal, then
-      pop the page stack; a root tab ignores the key.
-    • Primary actions can use a fixed footer so the
-      main next step never falls below the fold
-      (Purchase draft, stock operations).
-    • Collapsible sections (disclosures) use a chevron
-      and are collapsed by default for optional/advanced
-      functionality: optional fields, paste-as-lines,
-      rare stock ops, catalog forms, diagnostics and lab
-      tools.
-    • Every Kind, Place and Account field uses the same
-      picker: arrow indicator, all choices shown on
-      focus (not filtered until typing), 48 dp rows,
-      inline creation for unknown items; places show
-      human names instead of internal codes in the
-      primary flow.
-    • Dates are chosen with day / localized month / year
-      dropdowns (optional if a date is not required);
-      the day list follows the chosen month and leap
-      year; displayed with ICU short dates; no time part.
-    • Every input and status does one job in one visual
-      language; focus shows a teal border, error a red
-      border, and editing a field clears the error.
-    • Validation marks failing fields (red 2 dp border)
-      and shows a short message under the form; success
-      flashes at the top of the destination page.
-    • Destructive actions (write-off, cancel order/wish,
-      merge, clear basket) confirm with a red danger
-      button; restoring a backup (which keeps existing
-      records) uses the ordinary primary button.
-    • Quantity captions show the item's unit when known
-      and price captions show the currency; order
-      choices (deliver) carry a ● / ○ marker so colour
-      is not the only selection signal.
-    • Placeholder hints use muted text with readable
-      contrast; 48 dp minimum touch target for picker
-      rows and dropdowns.
-    • No in-app modal for ordinary info; no screen reader
-      (D36) so type size, contrast and plain language are
-      the accessibility path.
+    • Background #F4F2EC; cards white, 12 dp radius, 1 dp warm-grey
+    border, 14 dp padding, 8–12 dp vertical gaps; 16 dp page margins.
+    • Accent dark teal #0E6256; muted #5D6863; error #9B2525; warning
+    #8A4B05; success #1D6337. The default LVGL theme primary is the same
+    teal, so dropdown popups highlight in teal, not blue.
+    • Four 13 dp bottom destinations, 64 dp bar; active destination in
+    soft teal pill; no icon dependency.
+    • Detail pages have a 48 dp back arrow. Android Back and Escape first
+    close an open modal, then pop the page stack; a root tab ignores the
+    key.
+    • Primary actions can use a fixed footer so the main next step never
+    falls below the fold (Purchase draft, stock operations).
+    • Collapsible sections (disclosures) use a chevron and are collapsed
+    by default for optional/advanced functionality: optional fields,
+    paste-as-lines, rare stock ops, catalog forms, diagnostics and lab
+    tools.
+    • Every Kind, Place and Account field uses the same picker: arrow
+    indicator, 48 dp rows, inline creation for unknown items; place/account
+    pickers show all choices on focus (filtered once typing), an empty item
+    field shows kinds alphabetically and a prefilled item field shows
+    matching suggestions; places show human names instead of internal codes
+    in the primary flow.
+    • Dates are chosen with day / localized month / year dropdowns
+    (optional if a date is not required); the day list follows the chosen
+    month and leap year; displayed with ICU short dates; no time part.
+    • Every input and status does one job in one visual language; focus
+    shows a teal border, error a red border, and editing a field clears the
+    error.
+    • Validation marks failing fields (red 2 dp border) where a field is
+    identifiable and shows a short message under the form; success flashes
+    at the top of the destination page.
+    • Destructive actions (write-off, cancel order/wish, merge, clear
+    basket) confirm with a red danger button; restoring a backup (which
+    keeps existing records) uses the ordinary primary button.
+    • Quantity captions show the item's unit when known and price
+    captions show the currency; order choices (deliver) carry a ● / ○
+    marker so colour is not the only selection signal.
+    • Placeholder hints use muted text with readable contrast; 48 dp
+    minimum touch target for picker rows and dropdowns.
+    • No in-app modal for ordinary info; no screen reader (D36) so type
+    size, contrast and plain language are the accessibility path.
   }
 }
 @endsalt

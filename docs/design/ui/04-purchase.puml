@@ -1,89 +1,78 @@
 @startsalt
-title Housecraft UI — Purchase draft: a real basket, review and confirmation (v2.1)
+title Housecraft UI — Purchase draft: a real basket, review and confirmation (v3, 2026-12-21)
 header one-item and multi-line purchases share the cart · expert paste collapsed · review before writing
 {
   {^ "Purchase draft"
-    {
-      <b>Покупка
-      {^ "From which account and where to?"
-        <color:gray>Pay from account
-        " Банк                                          ⌄   "
-        <color:gray>Spending category
-        " Продукты                                      ⌄   "
-        <color:gray>Put in
-        " Входящие                                      ⌄   "
-      }
-      {^ "Shopping basket"
-        <b>Корзина
-        Мыло — 1 шт.                         [ Убрать ]
-        100,50 EUR
-        <b>Итого: 100,50 EUR
-      }
-      Вставить списком  ›
-      ==
-      [ Проверить покупку ]   (fixed footer)
-      [ Добавить товар ] [ Очистить корзину ]  (in body)
+    <b>Покупка
+    {^ "From which account and where to?"
+      <color:gray>Pay from account
+      ^ Банк                                       ^
+      <color:gray>Spending category
+      ^ Продукты                               ^
+      <color:gray>Put in
+      ^ Входящие                               ^
     }
+    {^ "Shopping basket"
+      <b>Корзина
+      Мыло — 1 шт.                         [ Убрать ]
+      100,50 EUR
+      <b>Итого: 100,50 EUR
+    }
+    Вставить списком  ›
+    ==
+    [ Проверить покупку ]   (fixed footer)
+    [ Добавить товар ] [ Очистить корзину ]
   } | {^ "Add an item"
     <color:gray>Item
-    " Мука                                              ⌄ "
+    ^ Мука                                       ^
     {^ "Suggestions on focus / while typing"
       [ Мука ]
       [ Add «тест» ]  (when nothing matches)
     }
     <color:gray>Quantity (г)   (unit of the chosen item)
-    " 1                                                  "
+    " 1                                              "
     <color:gray>Unit price (EUR)   (currency of paying account)
-    " 120.50                                             "
+    " 120.50                                         "
     [ Add to purchase ]
     <color:gray>Error border clears as soon as the field is edited
   }
   {^ "Review and confirm"
-    {
-      <b>Проверьте покупку
-      <b>Что будет записано
-      Мука — 1 г × 120,50 EUR
-      <b>Итого: 120,50 EUR
-      <color:gray>Pay from account
-      Банк
-      <color:gray>Spending category
-      Продукты
-      <color:gray>Put in
-      Входящие
-      [ Хватит ли денег? ]
-      [ Подтвердить покупку ]
-    }
+    <b>Проверьте покупку
+    <b>Что будет записано
+    Мука — 1 г × 120,50 EUR
+    <b>Итого: 120,50 EUR
+    <color:gray>Pay from account
+    Банк
+    <color:gray>Spending category
+    Продукты
+    <color:gray>Put in
+    Входящие
+    [ Хватит ли денег? ]
+    [ Подтвердить покупку ]
   } | {^ "Rules"
-    • Accounts, category and place default to saved
-      preferences (or first matching accounts + inbox);
-      all three use the shared autocomplete picker:
-      arrow shown, all choices on focus, 48 dp rows.
-    • Unit price shown with the paying account's
-      currency in its caption; quantity caption shows
-      the chosen item's unit once an item is picked.
-    • Cart and review format prices through ICU money
-      formatting (same decimal separator as the total)
-      and show the item's unit; the cart line puts the
-      price on a second line so an amount never splits.
-    • The primary action is a fixed footer: "Add an
-      item" on an empty cart, "Review the purchase" once
-      lines exist. Add/Clear stay in the scrolling body.
-    • Add line: validation marks fields and clears the
-      error as the user edits; unknown item offers an
-      inline new-item modal (name, base unit — piece
-      default, tracking); new-item modal confirms with
-      a short "Add" label.
-    • Paste dialog is collapsed: lines of
-      item \| quantity \| price, parsed whole or rejected
-      with the line number.
-    • Review resolves accounts, place/inbox, kinds and
-      prices; errors become a red banner; success writes
-      one basket group (order, payment, delivery, stock),
-      marks a linked wish received, saves preferences,
-      clears the draft and flashes the total.
-    • What-if opens with the basket total (shown in the
-      locale's decimal separator) and paying account
-      prefilled.
+    • Accounts, category and place default to saved preferences (or first
+    matching accounts + inbox); all three use the shared autocomplete
+    picker: arrow shown, all choices on focus, 48 dp rows.
+    • Unit price shown with the paying account's currency in its caption;
+    quantity caption shows the chosen item's unit once an item is picked.
+    • Cart and review format prices through ICU money formatting (same
+    decimal separator as the total) and show the item's unit; the cart line
+    puts the price on a second line so an amount never splits.
+    • The primary action is a fixed footer: Add an item on an empty cart,
+    Review the purchase once lines exist. Add/Clear stay in the scrolling
+    body.
+    • Add line: validation marks fields and clears the error as the user
+    edits; unknown item offers an inline new-item modal (name, base unit
+    — piece default, tracking); new-item modal confirms with a short Add
+    label.
+    • Paste dialog is collapsed: lines of item | quantity | price, parsed
+    whole or rejected with the line number.
+    • Review resolves accounts, place/inbox, kinds and prices; errors
+    become a red banner; success writes one basket group (order, payment,
+    delivery, stock), marks a linked wish received, saves preferences,
+    clears the draft and flashes the total.
+    • What-if opens with the basket total (shown in the locale's decimal
+    separator) and paying account prefilled.
   }
 }
 @endsalt

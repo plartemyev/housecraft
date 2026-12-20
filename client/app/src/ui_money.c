@@ -305,15 +305,22 @@ static void fx_submit_cb(lv_event_t *e)
     char base[16], quote[16], rate_text[32], err[256], why[UI_STATUS_LEN];
     char date[11];
     long long rate_micro = 0;
+    ui_field_error(fx_base_ta, false);
+    ui_field_error(fx_quote_ta, false);
+    ui_field_error(fx_rate_ta, false);
     upper_copy(lv_textarea_get_text(fx_base_ta), base, sizeof(base));
     upper_copy(lv_textarea_get_text(fx_quote_ta), quote, sizeof(quote));
     ui_trim_copy(lv_textarea_get_text(fx_rate_ta), rate_text,
         sizeof(rate_text));
     if(base[0] == '\0' || quote[0] == '\0' || rate_text[0] == '\0') {
+        if(base[0] == '\0') ui_field_error(fx_base_ta, true);
+        if(quote[0] == '\0') ui_field_error(fx_quote_ta, true);
+        if(rate_text[0] == '\0') ui_field_error(fx_rate_ta, true);
         ui_status_set(fx_status, T("form.err.fill"), 2);
         return;
     }
     if(!ui_parse_amount(rate_text, 6, &rate_micro) || rate_micro <= 0) {
+        ui_field_error(fx_rate_ta, true);
         ui_status_set(fx_status, T("form.status.bad_price"), 2);
         return;
     }
@@ -353,6 +360,11 @@ static void transfer_submit_cb(lv_event_t *e)
     char from_text[128], to_text[128], amt_text[32], rate_text[32], note[128];
     char from_id[64], to_id[64], err[256], why[UI_STATUS_LEN], date[11];
     long long exponent = 0, amount = 0, rate_micro = 0;
+    ui_field_error(tr_from_ta, false);
+    ui_field_error(tr_to_ta, false);
+    ui_field_error(tr_amt_ta, false);
+    ui_field_error(tr_rate_ta, false);
+    ui_field_error(tr_note_ta, false);
     ui_trim_copy(lv_textarea_get_text(tr_from_ta), from_text,
         sizeof(from_text));
     ui_trim_copy(lv_textarea_get_text(tr_to_ta), to_text, sizeof(to_text));
@@ -361,6 +373,9 @@ static void transfer_submit_cb(lv_event_t *e)
         sizeof(rate_text));
     ui_trim_copy(lv_textarea_get_text(tr_note_ta), note, sizeof(note));
     if(from_text[0] == '\0' || to_text[0] == '\0' || amt_text[0] == '\0') {
+        if(from_text[0] == '\0') ui_field_error(tr_from_ta, true);
+        if(to_text[0] == '\0') ui_field_error(tr_to_ta, true);
+        if(amt_text[0] == '\0') ui_field_error(tr_amt_ta, true);
         ui_status_set(tr_status, T("form.err.fill"), 2);
         return;
     }
@@ -368,20 +383,24 @@ static void transfer_submit_cb(lv_event_t *e)
     ui_query_init(&q, 0, 1);
     if(!net_view_find_account(&q, from_text, from_id, sizeof(from_id),
         &exponent)) {
+        ui_field_error(tr_from_ta, true);
         ui_status_set(tr_status, T("form.status.paying_account_not_found"),
             2);
         return;
     }
     if(!net_view_find_account(&q, to_text, to_id, sizeof(to_id), NULL)) {
+        ui_field_error(tr_to_ta, true);
         ui_status_set(tr_status, T("form.status.destination_not_found"), 2);
         return;
     }
     if(!ui_parse_amount(amt_text, exponent, &amount) || amount <= 0) {
+        ui_field_error(tr_amt_ta, true);
         ui_status_set(tr_status, T("form.status.bad_price"), 2);
         return;
     }
     if(rate_text[0] != '\0'
         && (!ui_parse_amount(rate_text, 6, &rate_micro) || rate_micro <= 0)) {
+        ui_field_error(tr_rate_ta, true);
         ui_status_set(tr_status, T("form.status.bad_price"), 2);
         return;
     }
@@ -451,9 +470,13 @@ static void whatif_submit_cb(lv_event_t *e)
     char acct[128], amt_text[32], err[256];
     char acct_id[64], cur[16], date[11];
     long long exponent = 0, amount = 0;
+    ui_field_error(wf_acct_ta, false);
+    ui_field_error(wf_amt_ta, false);
     ui_trim_copy(lv_textarea_get_text(wf_acct_ta), acct, sizeof(acct));
     ui_trim_copy(lv_textarea_get_text(wf_amt_ta), amt_text, sizeof(amt_text));
     if(acct[0] == '\0' || amt_text[0] == '\0') {
+        if(acct[0] == '\0') ui_field_error(wf_acct_ta, true);
+        if(amt_text[0] == '\0') ui_field_error(wf_amt_ta, true);
         ui_status_set(wf_status, T("whatif.enter_short"), 2);
         return;
     }
@@ -461,16 +484,19 @@ static void whatif_submit_cb(lv_event_t *e)
     ui_query_init(&q, 0, 1);
     if(!net_view_find_account(&q, acct, acct_id, sizeof(acct_id),
         &exponent)) {
+        ui_field_error(wf_acct_ta, true);
         ui_status_set(wf_status, T("form.status.paying_account_not_found"), 2);
         return;
     }
     if(!ui_parse_amount(amt_text, exponent, &amount) || amount <= 0) {
+        ui_field_error(wf_amt_ta, true);
         ui_status_set(wf_status, T("form.status.bad_price"), 2);
         return;
     }
     {
         long long exp2 = 2;
         if(!account_currency_by_id(acct_id, cur, &exp2)) {
+            ui_field_error(wf_acct_ta, true);
             ui_status_set(wf_status, T("form.status.paying_account_not_found"),
                 2);
             return;

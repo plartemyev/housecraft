@@ -1,42 +1,39 @@
 @startsalt
-title Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v2.1)
+title Housecraft UI — Devices, backup, pairing, conflicts and diagnostics (v3, 2026-12-21)
 header household screens are task cards · technical counters, log and lab tools collapsed under Diagnostics
 {
   {^ "Family and devices"
-    {
-      <b>Семья и устройства
-      {^ "Simple status card"
-        Ищем другие телефоны
-        Open “Connect a phone” on this and the other
-        phone to set up sharing once.
-        <color:gray>Подключённые телефоны  (when known)
-        a1b2c3d4 · 5 минут назад
-      }
-      <color:orange>Clock warning + Time settings / Repair
-        (hidden unless needed)
-      [ Подключить телефон ]
-      [ Резервная копия ]
-      [ Проверить конфликты ]
-      Телефон не находится  ›
-      Диагностика  ›
+    <b>Семья и устройства
+    {^ "Simple status card"
+      Ищем другие телефоны
+      Open «Connect a phone» on this and the other phone to set up sharing
+      once.
+      <color:gray>Подключённые телефоны  (when known)
+      a1b2c3d4 · 5 минут назад
     }
+    <color:orange>Clock warning + Time settings / Repair (hidden unless needed)
+    [ Подключить телефон ]
+    [ Резервная копия ]
+    [ Проверить конфликты ]
+    Телефон не находится  ›
+    Диагностика  ›
   } | {^ "Connect a phone"
     <b>Подключить телефон
     {^ "Show a code on this phone"
-      On the other phone open Connect a phone, type
-      this phone's address and the code below.
+      On the other phone open Connect a phone, type this phone's address and
+      the code below.
       Адрес этого устройства:
       172.29.152.233
       172.17.0.1
       <b>Код: 847567
       [ Показать код ]
-      [ Отменить ]  (only after the code is open)
+      [ Отменить ]   (only after the code is open)
     }
     {^ "Enter the code from the other phone"
-      Адрес другого телефона
-      " например, 192.168.1.20                            "
-      Шестизначный код с другого телефона
-      " 123456                                             "
+      <color:gray>Адрес другого телефона
+      " например, 192.168.1.20                 "
+      <color:gray>Шестизначный код с другого телефона
+      " 123456                                         "
       [ Подключить ]
     }
     {^ "Compare on both screens"
@@ -45,40 +42,36 @@ header household screens are task cards · technical counters, log and lab tools
     }
   }
   {^ "Backup"
-    {
-      <b>Резервная копия
-      <color:gray>Passphrase is case-sensitive.
-      {^ "Save a copy"
-        Dated file offered to the share sheet.
-        Passphrase (masked)
-        [ Сохранить копию ]
-        <color:gray>Inline status in this card
-      }
-      {^ "Daily copy"
-        Once a day into the app's folder; uses the
-        passphrase above (kept after saving a copy).
-        [ Ежедневная копия: выкл ]
-        <color:gray>Inline status in this card
-      }
-      {^ "Restore from a copy"
-        [ Выбрать файл ]   (system document picker)
-        <color:gray>Inline status / selected file name
-        Passphrase (masked)
-        [ Восстановить ] → confirmation card
-        Дополнительно  ›
-          Имя файла (fallback when no file was chosen;
-          defaults to today's dated file)
-      }
+    <b>Резервная копия
+    <color:gray>Passphrase is case-sensitive.
+    {^ "Save a copy"
+      Dated file offered to the share sheet.
+      <color:gray>Passphrase (masked)
+      [ Сохранить копию ]
+      <color:gray>Inline status in this card
+    }
+    {^ "Daily copy"
+      Once a day into the app's folder; uses the passphrase above (kept after
+      saving a copy).
+      [ Ежедневная копия: выкл ]
+      <color:gray>Inline status in this card
+    }
+    {^ "Restore from a copy"
+      [ Выбрать файл ]   (system document picker)
+      <color:gray>Inline status / selected file name
+      <color:gray>Passphrase (masked)
+      Дополнительно  ›
+      <color:gray>Имя файла (fallback when no file was chosen; defaults to today's dated file)
+      [ Восстановить ]   → confirmation card
     }
   } | {^ "Conflicts (one at a time)"
     {^ "Needs a decision"
-      What happened:
-      Two phones recorded different changes under the
-      same number (N). Nothing is lost.
+      What happened: Two phones recorded different changes under the same
+      number (N). Nothing is lost.
       <color:gray>Recommended
       <b>Keep this phone's records
-      This phone keeps its own records; conflicting
-      changes from the other phone are not applied.
+      This phone keeps its own records; conflicting changes from the other
+      phone are not applied.
       [ Keep this phone's records ]
       <color:gray>Another option
       <b>Use the other phone's version
@@ -87,30 +80,33 @@ header household screens are task cards · technical counters, log and lab tools
       [ Decide later ]
     }
   }
-}
-{
   {^ "Not finding / Diagnostics"
     {^ "Телефон не находится  › (collapsed)"
       The phone searches by itself.
       [ Check now ]
-      (shown only while a peer is missing)
-      Search more persistently
-      Warning shown on first tap; second tap confirms.
+      <color:gray>(shown only while a peer is missing)
+      Search more persistently. Warning shown on first tap; second tap
+      confirms.
     }
     {^ "Диагностика  › (collapsed by default)"
-      Device id, key fingerprint, listener state,
-      addresses, event counts, session/search counters.
+      Device id, key fingerprint, listener state, addresses, event counts,
+      session/search counters.
       Test data (service only): [+10 events] [+500 events]
-      Log tail.
-      The status/clock/aggressive timers refresh every 1 s.
+      Log tail. The status/clock/aggressive timers refresh every 1 s.
     }
-    • Pairing refresh 300 ms; safety number shown large;
-      match/reject buttons appear only while a pairing
-      is in flight.
-    • Backup status messages live in the card that
-      raised them; choosing a restore file opens the
-      OS document picker and copies the selected file
-      into the app's state folder for import.
+    • Pairing refresh 300 ms; safety number shown large; match/reject
+    buttons appear only while a pairing is in flight.
+    • Backup status messages live in the card that raised them; choosing
+    a restore file opens the OS document picker and copies the selected
+    file into the app's state folder for import.
+  } | {^ "State notes"
+    • A paired device appears under Подключённые
+    телефоны with a localized last-seen time; the raw peer list is
+    no longer shown as English diagnostic text.
+    • Backup save offers the share sheet; daily copy requires the
+    passphrase field; restore asks once and keeps existing records.
+    • Conflict resolution reloads the next conflict; diagnostics hides
+    service-only test data and lab tools.
   }
 }
 @endsalt

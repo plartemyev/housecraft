@@ -1,54 +1,41 @@
 @startsalt
-title Housecraft UI — shell and navigation (v2.1, 2026-12-21)
+title Housecraft UI — shell and navigation (v3, 2026-12-21)
 header four bottom destinations · header with back arrow · detail stack · 360 dp design width (dp scaled by density)
 {
   {^ "Root page (Stock shown) — 360 dp"
-    {
-      <b>Запасы
-      " Найти товар                                       "
-      {
-        Дрель                                          0 шт.
-        Нет в наличии
-        Мука                                          500 г
-        Входящие
-        Мыло                                          5 шт.
-        Входящие и ещё 1
-        .
-      }
-      .
+    <b>Запасы
+    " Найти товар                        "
+    {^ "Список товаров"
+      Дрель — 0 шт. · Нет в наличии
+      Мука — 500 г · Входящие
+      Мыло — 5 шт. · Входящие и ещё 1
     }
-    {/ [Запасы] | Купить | Деньги | Ещё }
+    .
+    {/ [ Запасы ] | Купить | Деньги | Ещё }
   } | {^ "Shell facts"
-    • Four equal bottom destinations, 13 dp labels,
-      active destination highlighted; 48+ dp touch targets.
-    • Header: 23 dp title; detail pages add a back
-      arrow (48 dp). Android Back / Escape closes an
-      open dialog first, then pops the page stack.
-    • Root pages: Stock, Shop, Money, More.
-      Detail pages sit on a small stack above the tab
-      root; switching tab resets the stack.
-    • Pages are built lazily when shown; the page body
-      scrolls vertically (Stock root keeps its list in
-      its own virtualized scroll below search).
-    • Primary actions that must stay reachable live in
-      a fixed page footer (Purchase, Stock operations);
-      the form body scrolls behind it.
-    • Form drafts that matter live outside the page:
-      basket lines, last accounts/place and the new
-      kind picker survive navigation and a language
-      switch. A page rebuild clears transient fields.
-    • Language is switched in More → Language (menu
-      card shows the current language: "Сейчас:
-      Русский"); the current page is rebuilt in place,
-      keeping the purchase draft and preferences.
-    • Feedback is a banner at the top of the next page
-      (green success, red error) or an inline status
-      line inside the card that raised it.
-    • Destructive confirmations use the red danger
-      button; ordinary confirmations use the teal
-      primary button.
-    • Timers refresh visible data on event change (1 s,
-      pairing 300 ms) instead of rebuilding the page.
+    • Four equal bottom destinations, 13 dp labels, active destination
+    highlighted; 48+ dp touch targets.
+    • Header: 23 dp title; detail pages add a back arrow (48 dp). Android
+    Back or Escape closes an open dialog first, then pops the page stack.
+    • Root pages: Stock, Shop, Money, More. Detail pages sit on a small
+    stack above the tab root; switching tab resets the stack.
+    • Pages are built lazily when shown; the page body scrolls vertically
+    (Stock root keeps its list in its own virtualized scroll below search).
+    • Primary actions that must stay reachable live in a fixed page
+    footer (Purchase, Stock operations); the form body scrolls behind it.
+    • Form drafts that matter live outside the page: basket lines, last
+    accounts/place and the new kind picker survive navigation and a
+    language switch. A page rebuild clears transient fields.
+    • Language is toggled by the More menu card that shows the current
+    language («Сейчас: Русский»); tapping it switches
+    immediately and rebuilds the current page in place, keeping the
+    purchase draft and preferences.
+    • Feedback is a banner at the top of the next page (green success,
+    red error) or an inline status line inside the card that raised it.
+    • Destructive confirmations use the red danger button; ordinary
+    confirmations use the teal primary button.
+    • Timers refresh visible data on event change (1 s, pairing 300 ms)
+    instead of rebuilding the page.
   }
 }
 footer Bottom destinations: Запасы · Купить · Деньги · Ещё (Stock · Shop · Money · More)

@@ -8,6 +8,16 @@ into the app afterwards.
 
 ## Layout
 
+- `ui/model.json` — the source of truth for the interface model: four
+  destinations, all 25 pages with enum/title/builder/summary, shared
+  behavioural facts and the typed Salt wireframe nodes. `tools/uigen.c`
+  validates it against `app/src` and `core/catalogs/`, generates
+  `docs/design/ui/*.puml` and updates the marked blocks of
+  `docs/design/ui/README.md`; page `controls` (catalog keys) and `actions`
+  (`*_cb` callbacks) are checked against each builder body. `client/check.sh`
+  verifies the generated files, rendered SVGs (PlantUML required) and host
+  tests; edit the model, not the generated wireframes or README blocks.
+  Build `uigen` with the host target (below).
 - `CMakeLists.txt` — one build for the host (a Linux SDL3 window) and for
   Android (libmain.so + a signed APK without Gradle). The APK machinery is
   SDL's own (`third_party/SDL/cmake/android/`): aapt2, javac, d8, zip,
@@ -122,10 +132,20 @@ into the app afterwards.
 ## Build
 
 ```
-./build.sh host              # a window on Linux, and the tests
-ctest --test-dir tmp/build-host/app
+./build.sh host              # a window on Linux, the tests and the uigen tool
+./check.sh                   # regenerate the UI model into tmp and check it + tests
 ./build.sh android           # APKs for armeabi-v7a and arm64-v8a
 ./build.sh android armeabi-v7a
+```
+
+To change the interface model, edit `ui/model.json` and regenerate the
+wireframes and README blocks:
+
+```
+tmp/build-host/uigen --model ui/model.json --catalogs ../core/catalogs \
+  --ui app/src --ui-header app/src/ui.h --out ../docs/design/ui \
+  --readme ../docs/design/ui/README.md
+plantuml -tsvg ../docs/design/ui/*.puml
 ```
 
 Requirements: cmake ≥ 3.21, ninja, a JDK (javac), the autotools and make
